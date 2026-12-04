@@ -21,7 +21,6 @@ from voxrigor.plugin_worker.protocol import (
 from voxrigor.plugins import PLUGIN_API_VERSION, PluginMetadata
 from voxrigor.testing import TestContext, TestOutcome, TestRegistry
 
-
 REQUEST_ID = "123e4567-e89b-42d3-a456-426614174000"
 EXECUTE_ID = "223e4567-e89b-42d3-a456-426614174001"
 
