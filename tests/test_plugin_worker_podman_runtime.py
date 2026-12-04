@@ -24,6 +24,7 @@ from voxrigor.plugin_worker.podman import (
     HostStagedInput,
     PodmanBackendError,
     RootlessPodmanBackend,
+    WorkerExecutionCancelled,
     WorkerExecutionError,
     WorkerExecutionSpec,
     _WorkerSession,
@@ -32,6 +33,8 @@ from voxrigor.plugin_worker.podman import (
 from voxrigor.plugin_worker.protocol import (
     WORKER_PROTOCOL_VERSION,
     StagedInputReference,
+    WorkerCancelRequest,
+    WorkerCancelled,
     WorkerDescribeRequest,
     WorkerDescribeResponse,
     WorkerExecuteRequest,
@@ -201,6 +204,8 @@ class _FakeSession:
                     sample_accounting=WorkerSampleAccounting(),
                 )
             self.responses.append(response)
+        elif isinstance(message, WorkerCancelRequest):
+            self.responses.append(WorkerCancelled(request_id=message.request_id))
         elif isinstance(message, WorkerShutdownRequest):
             self.responses.append(self.shutdown)
 
@@ -813,3 +818,79 @@ def test_execute_isolated_plugin_test_rejects_bad_worker_response_ids(
     monkeypatch.setattr(backend, "launch", lambda _spec: fake)
     with pytest.raises(WorkerExecutionError, match="description response"):
         execute_isolated_plugin_test(backend, _spec())
+
+
+
+def test_execute_isolated_plugin_test_sends_cooperative_cancel_and_discards_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _backend()
+    fake = _FakeSession()
+    cancellation_event = threading.Event()
+    cancellation_event.set()
+    monkeypatch.setattr(
+        podman_module,
+        "verify_isolation_backend",
+        lambda *_args: IsolationReadiness(
+            backend_id=backend.backend_id,
+            runtime_version="test",
+            verified=True,
+            enforced_controls=tuple(sorted(REQUIRED_ISOLATION_CONTROLS)),
+        ),
+    )
+    monkeypatch.setattr(backend, "launch", lambda _spec: fake)
+
+    with pytest.raises(WorkerExecutionCancelled, match="acknowledged"):
+        execute_isolated_plugin_test(
+            backend,
+            _spec(),
+            cancellation_event=cancellation_event,
+        )
+
+    assert any(isinstance(item, WorkerCancelRequest) for item in fake.sent)
+    assert not any(isinstance(item, WorkerShutdownRequest) for item in fake.sent)
+    assert fake.closed is True
+
+
+def test_execute_isolated_plugin_test_terminates_non_cooperative_worker_after_grace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _backend()
+
+    class NonCooperativeSession(_FakeSession):
+        def send(self, message: object) -> None:
+            self.sent.append(message)
+            if isinstance(message, WorkerDescribeRequest):
+                self.responses.append(
+                    WorkerDescribeResponse(
+                        request_id=message.request_id,
+                        metadata=_metadata(),
+                        tests=[_descriptor()],
+                    )
+                )
+
+    fake = NonCooperativeSession()
+    cancellation_event = threading.Event()
+    cancellation_event.set()
+    monkeypatch.setattr(podman_module, "_CANCEL_GRACE_SECONDS", 0.02)
+    monkeypatch.setattr(
+        podman_module,
+        "verify_isolation_backend",
+        lambda *_args: IsolationReadiness(
+            backend_id=backend.backend_id,
+            runtime_version="test",
+            verified=True,
+            enforced_controls=tuple(sorted(REQUIRED_ISOLATION_CONTROLS)),
+        ),
+    )
+    monkeypatch.setattr(backend, "launch", lambda _spec: fake)
+
+    with pytest.raises(WorkerExecutionCancelled, match="will be terminated"):
+        execute_isolated_plugin_test(
+            backend,
+            _spec(),
+            cancellation_event=cancellation_event,
+        )
+
+    assert any(isinstance(item, WorkerCancelRequest) for item in fake.sent)
+    assert fake.closed is True
