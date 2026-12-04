@@ -33,8 +33,8 @@ from voxrigor.plugin_worker.podman import (
 from voxrigor.plugin_worker.protocol import (
     WORKER_PROTOCOL_VERSION,
     StagedInputReference,
-    WorkerCancelRequest,
     WorkerCancelled,
+    WorkerCancelRequest,
     WorkerDescribeRequest,
     WorkerDescribeResponse,
     WorkerExecuteRequest,

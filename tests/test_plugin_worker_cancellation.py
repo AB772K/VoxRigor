@@ -9,8 +9,8 @@ from voxrigor.models import TestDescriptor
 from voxrigor.plugin_worker import worker_main
 from voxrigor.plugin_worker.protocol import (
     WORKER_PROTOCOL_VERSION,
-    WorkerCancelRequest,
     WorkerCancelled,
+    WorkerCancelRequest,
     WorkerDescribeRequest,
     WorkerExecuteRequest,
     WorkerHello,
@@ -19,7 +19,7 @@ from voxrigor.plugin_worker.protocol import (
     read_worker_message,
 )
 from voxrigor.plugins import PLUGIN_API_VERSION, PluginMetadata
-from voxrigor.testing import TestCancelledError, TestOutcome, TestRegistry
+from voxrigor.testing import TestOutcome, TestRegistry
 
 
 REQUEST_ID = "123e4567-e89b-42d3-a456-426614174000"

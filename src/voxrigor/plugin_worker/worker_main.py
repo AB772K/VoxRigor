@@ -31,11 +31,10 @@ from voxrigor.plugin_worker.protocol import (
     WorkerExecuteResponse,
     WorkerFailure,
     WorkerHello,
-    WorkerProtocolError,
     WorkerSampleAccounting,
+    WorkerMessage,
     WorkerShutdownRequest,
     WorkerShutdownResponse,
-    WorkerMessage,
     read_worker_message,
     write_worker_message,
 )
