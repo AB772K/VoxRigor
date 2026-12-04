@@ -235,10 +235,7 @@ def serve() -> int:
                 return
             if isinstance(message, WorkerCancelRequest):
                 with active_lock:
-                    if (
-                        active_request_id == message.request_id
-                        and active_cancel_event is not None
-                    ):
+                    if active_request_id == message.request_id and active_cancel_event is not None:
                         active_cancel_event.set()
                         continue
                     if active_request_id is None:

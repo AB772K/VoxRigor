@@ -820,7 +820,6 @@ def test_execute_isolated_plugin_test_rejects_bad_worker_response_ids(
         execute_isolated_plugin_test(backend, _spec())
 
 
-
 def test_execute_isolated_plugin_test_sends_cooperative_cancel_and_discards_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -905,7 +904,6 @@ def test_execute_isolated_plugin_test_terminates_non_cooperative_worker_after_gr
 
     assert any(isinstance(item, WorkerCancelRequest) for item in fake.sent)
     assert fake.closed is True
-
 
 
 def test_execute_isolated_plugin_test_discards_result_when_cancel_is_requested_during_receive(

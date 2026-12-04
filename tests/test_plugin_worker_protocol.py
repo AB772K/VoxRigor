@@ -324,7 +324,6 @@ def test_complete_fake_preflight_contract_is_accepted_but_is_not_a_real_sandbox(
     assert backend.calls == 1
 
 
-
 def test_worker_cancellation_messages_round_trip_with_matching_request_ids() -> None:
     request = WorkerCancelRequest(request_id=REQUEST_ID)
     acknowledgement = WorkerCancelled(request_id=REQUEST_ID)
