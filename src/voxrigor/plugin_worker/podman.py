@@ -38,6 +38,8 @@ from voxrigor.plugin_worker.protocol import (
     StagedInputReference,
     WorkerDescribeRequest,
     WorkerDescribeResponse,
+    WorkerCancelRequest,
+    WorkerCancelled,
     WorkerExecuteRequest,
     WorkerExecuteResponse,
     WorkerFailure,
@@ -57,6 +59,7 @@ _CONTAINER_UID = 10001
 _CONTAINER_GID = 10001
 _CPU_RATE = 1.0
 _STDERR_CAPTURE_BYTES = 16_384
+_CANCEL_GRACE_SECONDS = 2.0
 
 
 class PodmanBackendError(IsolationBackendUnavailable):
@@ -85,6 +88,10 @@ class WorkerExecutionSpec:
 
 class WorkerExecutionError(RuntimeError):
     """Raised when a worker fails protocol validation or execution."""
+
+
+class WorkerExecutionCancelled(WorkerExecutionError):
+    """Raised when an operator cancels a worker execution."""
 
 
 class _WorkerSession:
@@ -967,8 +974,15 @@ class RootlessPodmanBackend:
 def execute_isolated_plugin_test(
     backend: RootlessPodmanBackend,
     spec: WorkerExecutionSpec,
+    *,
+    cancellation_event: threading.Event | None = None,
 ) -> tuple[WorkerDescribeResponse, WorkerExecuteResponse]:
-    """Perform a complete describe/execute/shutdown exchange in a verified worker."""
+    """Perform a verified worker exchange with cooperative and forced cancellation.
+
+    Plugins may poll TestContext.cancellation and stop at safe checkpoints.
+    If a plugin ignores cancellation, the host waits only for a short grace
+    period; exiting the session then kills and removes the container.
+    """
 
     backend._validate_spec_permissions(spec)
     readiness = verify_isolation_backend(backend, spec.policy)
@@ -992,6 +1006,70 @@ def execute_isolated_plugin_test(
         if value <= 0:
             raise TimeoutError("Plugin worker exceeded its wall-clock budget")
         return value
+
+    def receive_execution_result(session: _WorkerSession) -> WorkerMessage:
+        cancellation_reason: str | None = None
+        cancellation_deadline: float | None = None
+        while True:
+            now = time.monotonic()
+            if cancellation_reason is None:
+                if cancellation_event is not None and cancellation_event.is_set():
+                    cancellation_reason = "requested"
+                elif now >= deadline:
+                    cancellation_reason = "wall_clock"
+                if cancellation_reason is not None:
+                    session.send(WorkerCancelRequest(request_id=execute_id))
+                    cancellation_deadline = now + _CANCEL_GRACE_SECONDS
+
+            if cancellation_reason is None:
+                wait_for = min(0.1, max(0.001, deadline - now))
+            else:
+                assert cancellation_deadline is not None
+                wait_for = cancellation_deadline - time.monotonic()
+                if wait_for <= 0:
+                    if cancellation_reason == "requested":
+                        raise WorkerExecutionCancelled(
+                            "Worker did not acknowledge cancellation within the grace period; "
+                            "the isolated container will be terminated."
+                        )
+                    raise TimeoutError(
+                        "Worker exceeded its wall-clock budget and did not acknowledge "
+                        "cancellation; the isolated container will be terminated."
+                    )
+
+            try:
+                response = session.receive(wait_for)
+            except TimeoutError:
+                continue
+
+            if isinstance(response, WorkerCancelled):
+                if response.request_id != execute_id:
+                    raise WorkerExecutionError(
+                        "Worker cancellation acknowledgement did not match the execution request"
+                    )
+                if cancellation_reason == "requested":
+                    raise WorkerExecutionCancelled(
+                        "Worker acknowledged the operator's cooperative cancellation request."
+                    )
+                if cancellation_reason == "wall_clock":
+                    raise TimeoutError(
+                        "Worker exceeded its wall-clock budget; cooperative cancellation "
+                        "was acknowledged."
+                    )
+                raise WorkerExecutionError(
+                    "Worker cancelled execution without a matching host cancellation request"
+                )
+
+            if cancellation_reason is not None:
+                if cancellation_reason == "requested":
+                    raise WorkerExecutionCancelled(
+                        "Worker returned a result after cancellation was requested; "
+                        "the result was discarded."
+                    )
+                raise TimeoutError(
+                    "Worker returned a result after its wall-clock budget; the result was discarded."
+                )
+            return response
 
     with backend.launch(spec) as session:
         hello = session.receive(remaining())
@@ -1036,7 +1114,7 @@ def execute_isolated_plugin_test(
                 limits=limits,
             )
         )
-        result = session.receive(remaining())
+        result = receive_execution_result(session)
         if isinstance(result, WorkerFailure):
             raise WorkerExecutionError(f"Worker test failed ({result.code}): {result.message}")
         if not isinstance(result, WorkerExecuteResponse):
