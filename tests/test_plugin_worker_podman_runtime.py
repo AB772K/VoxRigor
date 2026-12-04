@@ -879,6 +879,12 @@ def test_execute_isolated_plugin_test_terminates_non_cooperative_worker_after_gr
                     )
                 )
 
+        def receive(self, timeout: float) -> object:
+            if not self.responses:
+                time.sleep(timeout)
+                raise TimeoutError("fake worker did not respond")
+            return super().receive(timeout)
+
     fake = NonCooperativeSession()
     cancellation_event = threading.Event()
     cancellation_event.set()
