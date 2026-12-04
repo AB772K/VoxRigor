@@ -905,3 +905,40 @@ def test_execute_isolated_plugin_test_terminates_non_cooperative_worker_after_gr
 
     assert any(isinstance(item, WorkerCancelRequest) for item in fake.sent)
     assert fake.closed is True
+
+
+
+def test_execute_isolated_plugin_test_discards_result_when_cancel_is_requested_during_receive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _backend()
+    cancellation_event = threading.Event()
+
+    class CancelDuringReceiveSession(_FakeSession):
+        def receive(self, timeout: float) -> object:
+            response = super().receive(timeout)
+            if any(isinstance(item, WorkerExecuteRequest) for item in self.sent):
+                cancellation_event.set()
+            return response
+
+    fake = CancelDuringReceiveSession()
+    monkeypatch.setattr(
+        podman_module,
+        "verify_isolation_backend",
+        lambda *_args: IsolationReadiness(
+            backend_id=backend.backend_id,
+            runtime_version="test",
+            verified=True,
+            enforced_controls=tuple(sorted(REQUIRED_ISOLATION_CONTROLS)),
+        ),
+    )
+    monkeypatch.setattr(backend, "launch", lambda _spec: fake)
+
+    with pytest.raises(WorkerExecutionCancelled, match="as cancellation was requested"):
+        execute_isolated_plugin_test(
+            backend,
+            _spec(),
+            cancellation_event=cancellation_event,
+        )
+
+    assert fake.closed is True

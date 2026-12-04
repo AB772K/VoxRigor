@@ -1042,6 +1042,22 @@ def execute_isolated_plugin_test(
             except TimeoutError:
                 continue
 
+            # Re-check immediately after receiving a frame. A cancellation
+            # or deadline can race with a result becoming readable between
+            # the pre-receive check and this point; such a result is untrusted
+            # for the run and must be discarded.
+            if cancellation_reason is None:
+                if cancellation_event is not None and cancellation_event.is_set():
+                    raise WorkerExecutionCancelled(
+                        "Worker returned a result as cancellation was requested; "
+                        "the result was discarded."
+                    )
+                if time.monotonic() >= deadline:
+                    raise TimeoutError(
+                        "Worker returned a result after its wall-clock budget; "
+                        "the result was discarded."
+                    )
+
             if isinstance(response, WorkerCancelled):
                 if response.request_id != execute_id:
                     raise WorkerExecutionError(
