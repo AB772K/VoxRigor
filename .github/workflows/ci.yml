@@ -17,6 +17,7 @@ jobs:
   test:
     name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -38,4 +39,4 @@ jobs:
       - name: Type check
         run: mypy src/voxrigor
       - name: Test
-        run: pytest --cov=voxrigor --cov-report=term-missing
+        run: pytest -vv --cov=voxrigor --cov-report=term-missing
