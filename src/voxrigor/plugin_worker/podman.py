@@ -36,10 +36,10 @@ from voxrigor.plugin_worker.isolation import (
 from voxrigor.plugin_worker.protocol import (
     MAX_WORKER_FRAME_BYTES,
     StagedInputReference,
-    WorkerDescribeRequest,
-    WorkerDescribeResponse,
     WorkerCancelled,
     WorkerCancelRequest,
+    WorkerDescribeRequest,
+    WorkerDescribeResponse,
     WorkerExecuteRequest,
     WorkerExecuteResponse,
     WorkerFailure,

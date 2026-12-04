@@ -19,7 +19,7 @@ from voxrigor.plugin_worker.protocol import (
     read_worker_message,
 )
 from voxrigor.plugins import PLUGIN_API_VERSION, PluginMetadata
-from voxrigor.testing import TestOutcome, TestRegistry
+from voxrigor.testing import TestContext, TestOutcome, TestRegistry
 
 
 REQUEST_ID = "123e4567-e89b-42d3-a456-426614174000"
@@ -38,10 +38,10 @@ class _CancellableExamplePlugin:
     def __init__(self, started: threading.Event) -> None:
         self.started = started
 
-    def execute(self, context: object) -> TestOutcome:
+    def execute(self, context: TestContext) -> TestOutcome:
         self.started.set()
         while True:
-            cancellation = getattr(context, "cancellation")
+            cancellation = context.cancellation
             cancellation.raise_if_cancelled()
             time.sleep(0.005)
 
