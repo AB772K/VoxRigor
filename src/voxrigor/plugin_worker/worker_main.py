@@ -221,9 +221,10 @@ def serve() -> int:
     active_lock = threading.Lock()
     active_request_id: str | None = None
     active_cancel_event: threading.Event | None = None
+    pending_cancel_request_id: str | None = None
 
     def read_host_messages() -> None:
-        nonlocal active_request_id, active_cancel_event
+        nonlocal active_request_id, active_cancel_event, pending_cancel_request_id
         while True:
             try:
                 message = read_worker_message(sys.stdin.buffer)
@@ -240,6 +241,13 @@ def serve() -> int:
                         and active_cancel_event is not None
                     ):
                         active_cancel_event.set()
+                        continue
+                    if active_request_id is None:
+                        # The host may send cancel immediately after execute.
+                        # Retain one pending request so scheduling cannot make
+                        # the cancellation frame arrive before the main loop
+                        # registers the active request.
+                        pending_cancel_request_id = message.request_id
                         continue
             incoming.put(message)
 
@@ -351,6 +359,9 @@ def serve() -> int:
                         "This worker already has an active test execution.",
                     )
                     return 2
+                if pending_cancel_request_id == message.request_id:
+                    cancel_event.set()
+                pending_cancel_request_id = None
                 active_request_id = message.request_id
                 active_cancel_event = cancel_event
 

@@ -825,7 +825,18 @@ def test_execute_isolated_plugin_test_sends_cooperative_cancel_and_discards_resu
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     backend = _backend()
-    fake = _FakeSession()
+
+    class CooperativeCancelSession(_FakeSession):
+        def send(self, message: object) -> None:
+            if isinstance(message, WorkerExecuteRequest):
+                self.sent.append(message)
+            elif isinstance(message, WorkerCancelRequest):
+                self.sent.append(message)
+                self.responses.append(WorkerCancelled(request_id=message.request_id))
+            else:
+                super().send(message)
+
+    fake = CooperativeCancelSession()
     cancellation_event = threading.Event()
     cancellation_event.set()
     monkeypatch.setattr(
