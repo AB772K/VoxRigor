@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import socket
 import subprocess
@@ -11,6 +12,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 import pytest
 
 from voxrigor.plugin_worker.isolation import IsolationPolicy
+from voxrigor.plugins import PluginPermission
 from voxrigor.plugins import PluginPermission
 from voxrigor.plugin_worker.podman import (
     RootlessPodmanBackend,
@@ -159,3 +161,36 @@ def test_real_rootless_worker_terminates_non_cooperative_plugin() -> None:
         "demo.voice.noncooperative-cancellation-probe",
         "did not acknowledge cancellation within the grace period",
     )
+
+
+
+def test_real_rootless_worker_exports_host_validated_artifact(tmp_path) -> None:
+    image = os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
+    backend = RootlessPodmanBackend(worker_image=image)
+    destination = tmp_path / "artifact-output"
+    expected = b'{"artifact":"voxrigor","validated":true}\n'
+
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Real rootless Podman artifact-export probe",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        policy=IsolationPolicy(output_bytes=1_048_576),
+        artifact_directory=destination,
+    )
+    description, result, artifacts = execute_isolated_plugin_test(backend, spec)
+
+    assert description.metadata.plugin_id == "demo.artifacts"
+    assert result.plugin_id == "demo.artifacts"
+    assert result.artifacts[0].relative_path == "evidence/probe.json"
+    assert len(artifacts) == 1
+    exported = artifacts[0]
+    assert exported.path.is_file()
+    assert not exported.path.is_symlink()
+    assert exported.path.read_bytes() == expected
+    assert exported.reference.sha256 == hashlib.sha256(expected).hexdigest()
+    assert exported.reference.size_bytes == len(expected)
+    assert exported.reference.media_type == "application/json"
+    assert exported.path.parent.name == "evidence"
+    assert exported.path.is_relative_to(destination)
+    assert exported.path.stat().st_mode & 0o777 == 0o600
