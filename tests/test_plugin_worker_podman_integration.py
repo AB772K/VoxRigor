@@ -52,7 +52,6 @@ def test_real_rootless_worker_denies_host_file_and_host_loopback_access() -> Non
     assert result.status.value == "inconclusive"
 
 
-
 def _request_cancellation_when_worker_is_running(
     cancellation_event: threading.Event,
     worker_future: Future[object],
