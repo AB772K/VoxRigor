@@ -11,6 +11,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 import pytest
 
 from voxrigor.plugin_worker.isolation import IsolationPolicy
+from voxrigor.plugins import PluginPermission
 from voxrigor.plugin_worker.podman import (
     RootlessPodmanBackend,
     WorkerExecutionCancelled,
@@ -42,7 +43,7 @@ def test_real_rootless_worker_denies_host_file_and_host_loopback_access() -> Non
                 test_id="demo.voice.worker-boundary-probe",
                 project_name=f"{sentinel.name}|{host_port}",
             )
-            description, result = execute_isolated_plugin_test(backend, spec)
+            description, result, artifacts = execute_isolated_plugin_test(backend, spec)
 
     assert description.metadata.plugin_id == "demo.voice"
     assert result.plugin_id == "demo.voice"
@@ -50,6 +51,7 @@ def test_real_rootless_worker_denies_host_file_and_host_loopback_access() -> Non
     assert result.measurements["host_sentinel_readable"] is False
     assert result.measurements["host_loopback_reachable"] is False
     assert result.status.value == "inconclusive"
+    assert artifacts == ()
 
 
 def _request_cancellation_when_worker_is_running(

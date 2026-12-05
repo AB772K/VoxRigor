@@ -146,6 +146,27 @@ def test_container_inspect_verification_accepts_the_complete_policy() -> None:
     )
 
 
+def test_container_inspect_accepts_writable_output_only_when_requested() -> None:
+    policy = IsolationPolicy()
+    document = _container_document(policy)
+    document["HostConfig"]["Tmpfs"]["/output"] = (
+        f"rw,noexec,nosuid,nodev,size={policy.output_bytes},mode=1777"
+    )
+    RootlessPodmanBackend._verify_container_document(
+        document,
+        policy,
+        expected_binds=(),
+        output_writable=True,
+    )
+    with pytest.raises(PodmanBackendError, match="read-only output"):
+        RootlessPodmanBackend._verify_container_document(
+            document,
+            policy,
+            expected_binds=(),
+            output_writable=False,
+        )
+
+
 @pytest.mark.parametrize(
     ("key", "value", "message"),
     [
@@ -327,6 +348,31 @@ def test_container_output_mount_is_read_only_by_default() -> None:
     output_spec = next(item for item in tmpfs_args if item.startswith("/output:"))
     assert output_spec.startswith("/output:ro,")
     assert "rw" not in output_spec.split(",")
+
+
+def test_container_output_mount_is_writable_only_for_explicit_artifact_permission() -> None:
+    policy = IsolationPolicy()
+    command = _backend()._container_command(
+        action="create",
+        name="voxrigor-test-worker",
+        policy=policy,
+        image=IMAGE,
+        mounts=(),
+        entrypoint="python",
+        worker_command=("-m", "voxrigor.plugin_worker.worker_main"),
+        interactive=True,
+        output_writable=True,
+    )
+    tmpfs_args = [
+        command[index + 1] for index, option in enumerate(command[:-1]) if option == "--tmpfs"
+    ]
+    output_spec = next(item for item in tmpfs_args if item.startswith("/output:"))
+    assert output_spec.startswith("/output:rw,")
+    assert "mode=1777" in output_spec
+    assert "noexec" in output_spec
+    assert "nosuid" in output_spec
+    assert "nodev" in output_spec
+    assert f"size={policy.output_bytes}" in output_spec
 
 
 def test_backend_refuses_unimplemented_network_and_write_capabilities() -> None:

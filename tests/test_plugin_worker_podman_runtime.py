@@ -45,6 +45,7 @@ from voxrigor.plugin_worker.protocol import (
     WorkerResourceLimits,
     WorkerSampleAccounting,
     WorkerShutdownRequest,
+    WorkerArtifactReference,
     WorkerShutdownResponse,
     encode_worker_frame,
 )
@@ -748,11 +749,12 @@ def test_execute_isolated_plugin_test_completes_host_worker_exchange(
     )
     monkeypatch.setattr(backend, "launch", lambda _spec: fake)
 
-    description, result = execute_isolated_plugin_test(backend, _spec())
+    description, result, artifacts = execute_isolated_plugin_test(backend, _spec())
 
     assert description.metadata.plugin_id == "demo.voice"
     assert result.status is ResultStatus.NO_ISSUE_OBSERVED
     assert result.measurements == {"passed": True}
+    assert artifacts == ()
     assert [type(item) for item in fake.sent] == [
         WorkerDescribeRequest,
         WorkerExecuteRequest,
