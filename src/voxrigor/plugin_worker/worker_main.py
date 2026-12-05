@@ -272,9 +272,7 @@ def _artifact_references(
                 descriptors.append(file_fd)
                 file_stat = os.fstat(file_fd)
                 if not stat.S_ISREG(file_stat.st_mode):
-                    raise WorkerBootstrapError(
-                        "Declared output artifact must be a regular file"
-                    )
+                    raise WorkerBootstrapError("Declared output artifact must be a regular file")
                 if file_stat.st_size > remaining_bytes:
                     raise WorkerBootstrapError(
                         "Declared output artifacts exceed the configured byte quota"
@@ -317,17 +315,11 @@ def _artifact_references(
                 resolved = candidate.resolve(strict=True)
                 file_stat = candidate.lstat()
             except OSError as exc:
-                raise WorkerBootstrapError(
-                    "Declared output artifact is unavailable"
-                ) from exc
+                raise WorkerBootstrapError("Declared output artifact is unavailable") from exc
             if not resolved.is_relative_to(root_resolved):
-                raise WorkerBootstrapError(
-                    "Declared output artifact escaped the output directory"
-                )
+                raise WorkerBootstrapError("Declared output artifact escaped the output directory")
             if not stat.S_ISREG(file_stat.st_mode):
-                raise WorkerBootstrapError(
-                    "Declared output artifact must be a regular file"
-                )
+                raise WorkerBootstrapError("Declared output artifact must be a regular file")
             if file_stat.st_size > remaining_bytes:
                 raise WorkerBootstrapError(
                     "Declared output artifacts exceed the configured byte quota"
@@ -340,9 +332,7 @@ def _artifact_references(
                 with os.fdopen(descriptor, "rb") as stream:
                     opened_stat = os.fstat(stream.fileno())
                     if not stat.S_ISREG(opened_stat.st_mode):
-                        raise WorkerBootstrapError(
-                            "Opened output artifact is not a regular file"
-                        )
+                        raise WorkerBootstrapError("Opened output artifact is not a regular file")
                     while block := stream.read(1024 * 1024):
                         counted += len(block)
                         if counted > remaining_bytes:

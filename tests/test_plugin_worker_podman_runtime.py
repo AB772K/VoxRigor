@@ -963,7 +963,6 @@ def test_execute_isolated_plugin_test_discards_result_when_cancel_is_requested_d
     assert fake.closed is True
 
 
-
 def _artifact_reference(
     payload: bytes, relative_path: str = "evidence/report.json"
 ) -> WorkerArtifactReference:
