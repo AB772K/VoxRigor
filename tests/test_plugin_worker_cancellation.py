@@ -125,7 +125,6 @@ def test_worker_accepts_host_cancellation_during_plugin_execution(monkeypatch) -
     assert messages[2].request_id == EXECUTE_ID
 
 
-
 def test_worker_stops_protocol_reader_before_acknowledging_shutdown(monkeypatch) -> None:
     shutdown_frame = encode_worker_frame(WorkerShutdownRequest())
 
