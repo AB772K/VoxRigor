@@ -1,6 +1,6 @@
 # Phase 7 — Isolated Plugin Worker Design
 
-**Status:** the bounded IPC protocol, worker bootstrap, host-side supervisor and an experimental Linux-only rootless-Podman backend are implemented. The backend actively checks runtime/container configuration and performs in-container kernel-visible probes. Its dedicated real-runtime CI workflow is being added; it must pass on a supported runner and the remaining adversarial gates must be completed before any production-security claim. No Windows backend exists. The normal `voxrigor run --plugin-config ...` path still imports and executes plugin code in the VoxRigor process and is not sandboxed.
+**Status:** the bounded IPC protocol, worker bootstrap, host-side supervisor and an experimental Linux-only rootless-Podman backend are implemented. The dedicated real-runtime CI workflow passes on a supported Linux runner, including host-file/loopback denial, cooperative cancellation, forced termination of a non-cooperative plugin and container cleanup. This validates a narrow subset only; broader adversarial gates remain before any production-security claim. No Windows backend exists. The normal `voxrigor run --plugin-config ...` path still imports and executes plugin code in the VoxRigor process and is not sandboxed.
 
 ## 1. Security decision
 
@@ -96,9 +96,9 @@ A fail-closed backend contract exists in `src/voxrigor/plugin_worker/isolation.p
 
 The host protocol queue is bounded to one unconsumed frame, stderr retention is capped, and worker/container cleanup errors are surfaced. The initial backend rejects network, microphone, general host-filesystem and filesystem-write grants; `/output` is currently read-only and there is no artifact-export broker. The normal CLI is not wired to this API and still uses the in-process loader when `--plugin-config` is supplied.
 
-`tests/test_plugin_worker_protocol.py`, `tests/test_plugin_worker_podman.py` and `tests/test_plugin_worker_podman_runtime.py` cover the protocol, command construction, container-inspect policy, staging, lifecycle and supervisor response validation using unit/fake-process tests. `tests/test_plugin_worker_podman_integration.py` adds an opt-in real runtime test that verifies one host sentinel file and one host-loopback listener cannot be reached from the worker. The new dedicated workflow builds the worker image and runs this test using rootless Podman; only a successful real-runtime workflow can satisfy that validation gate.
+`tests/test_plugin_worker_protocol.py`, `tests/test_plugin_worker_podman.py` and `tests/test_plugin_worker_podman_runtime.py` cover the protocol, command construction, container-inspect policy, staging, lifecycle and supervisor response validation using unit/fake-process tests. `tests/test_plugin_worker_podman_integration.py` adds opt-in real-runtime tests for host sentinel/host-loopback denial, cooperative cancellation, forced termination of a non-cooperative plugin and container removal. The dedicated workflow builds the worker image and runs all three probes using rootless Podman; the current Linux runtime gate passes.
 
-This remains an experimental Linux backend, not a stable production sandbox guarantee. A successful probe covers a narrow set of controls; it does not replace broader adversarial review. Windows AppContainer/Job Object support, artifact export, cooperative cancellation, comprehensive failure-recovery probes, signed publisher provenance and normal CLI integration remain open.
+This remains an experimental Linux backend, not a stable production sandbox guarantee. A successful probe covers a narrow set of controls; it does not replace broader adversarial review. Windows AppContainer/Job Object support, output artifact brokering, comprehensive crash/timeout/OOM recovery, signed publisher provenance and normal CLI integration remain open. Cooperative cancellation is implemented and exercised against the real Linux worker.
 
 ## 5. Capability model and data brokering
 
@@ -155,7 +155,9 @@ Lifecycle:
 7. terminate the worker and every child process;
 8. remove scratch state and emit a final provenance record.
 
-On timeout, cancellation, malformed IPC, crash, OOM, resource-limit breach or backend error, terminate the entire job/container/process tree, clean up and report a non-success execution state. No partial plugin registration or partially validated result is committed. Cleanup failure is itself a visible error and must not be hidden.
+On operator cancellation, the host sends a request tied to the active execution ID. The worker reader sets the test's cancellation token; the host accepts only a matching cancellation acknowledgement and discards results racing with cancellation or the wall-clock deadline. If a plugin ignores the token, the host waits a bounded grace period, then terminates and removes the isolated container. Real rootless-Podman probes exercise both cooperative and forced paths.
+
+Comprehensive recovery from crash, timeout, OOM, runtime loss and cleanup failure remains an open acceptance gate. The required outcome is to terminate the entire worker process tree, clean up, and report a non-success execution state without committing partial results. Cleanup failure remains visible and must not be hidden.
 
 ## 8. Migration from the current in-process SDK
 

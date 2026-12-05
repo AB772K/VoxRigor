@@ -1,6 +1,6 @@
 # Phase 7 — Plugin SDK, integrations and usability
 
-**Status:** First plugin-contract slice implemented. The API is experimental (0.1) and is not yet a stable compatibility guarantee.
+**Status:** The experimental plugin contract and the separate Linux rootless-Podman worker/cancellation slice are implemented. The API remains experimental (0.1) and is not yet a stable compatibility guarantee.
 
 ## Design boundary
 
@@ -96,7 +96,7 @@ The plugin API is currently experimental at `0.1`; its version is independent of
 
 The bounded worker protocol, worker bootstrap, host-side supervisor and an experimental Linux-only rootless-Podman backend are implemented. The backend requires a native Linux host, rootless Podman, seccomp, cgroups v2 and an immutable worker image. It performs preflight/container-inspect checks before a worker starts, stages and verifies read-only inputs, bounds IPC buffering and resource use, and validates the worker response before returning it. See [Isolated Plugin Worker Design](PLUGIN_WORKER_ISOLATION_DESIGN.md) for controls and limitations.
 
-A dedicated workflow now builds the worker image and runs a real Podman preflight plus host-file/host-loopback boundary probe. This runtime workflow must pass; synthetic/unit CI alone is not evidence of OS enforcement. The Linux backend remains experimental and is not a production security guarantee. Windows AppContainer/Job Object support, output artifact brokering, cooperative cancellation, comprehensive recovery tests and normal CLI integration remain open. The existing `--plugin-config` CLI path still runs plugins in-process and is not sandboxed.
+A dedicated rootless-Podman workflow has passed on a supported Linux runner. It builds the worker image, verifies runtime preflight, denies a host sentinel file and host-loopback listener, exercises cooperative cancellation, forces termination when a plugin ignores cancellation, and checks container cleanup. The Linux backend remains experimental and is not a production security guarantee. Windows AppContainer/Job Object support, output artifact brokering, comprehensive crash/timeout/OOM recovery, auditable execution provenance, broader adversarial review and normal CLI integration remain open. The existing `--plugin-config` CLI path still runs plugins in-process and is not sandboxed.
 
 ## Worker protocol, Linux backend and current validation boundary
 
@@ -106,6 +106,6 @@ The current implementation includes:
 - `src/voxrigor/plugin_worker/isolation.py`: finite policy/readiness models and a fail-closed backend contract.
 - `src/voxrigor/plugin_worker/podman.py`: experimental native-Linux rootless Podman backend, image pinning, runtime preflight, container inspection, external in-container control probes, staged-input broker, one-shot worker supervisor, bounded host IPC buffering and cleanup.
 - `src/voxrigor/plugin_worker/worker_main.py`: isolated worker bootstrap that loads the selected plugin inside the worker, registers its tests, executes one selected test and returns bounded structured data.
-- `tests/test_plugin_worker_podman_integration.py` and `.github/workflows/podman-worker-integration.yml`: opt-in real Podman validation for the host-file and host-loopback boundary. The workflow result is required before marking the Linux runtime gate complete.
+- `tests/test_plugin_worker_podman_integration.py` and `.github/workflows/podman-worker-integration.yml`: opt-in real Podman validation for host-file/host-loopback denial, cooperative cancellation, forced termination of a non-cooperative plugin and cleanup. The current Linux runtime gate passes on the supported CI runner.
 
-The backend explicitly refuses unsupported network, microphone, general host-filesystem and filesystem-write capabilities. Its current output mount is read-only; no artifact-export broker is implemented. The normal `--plugin-config` CLI path still uses the in-process plugin loader. No Windows backend, production guarantee, full cancellation/recovery implementation or signed publisher verification is claimed.
+The backend explicitly refuses unsupported network, microphone, general host-filesystem and filesystem-write capabilities. Its current output mount is read-only; no artifact-export broker is implemented. Cooperative cancellation and bounded forced termination are implemented and tested against real rootless Podman, but comprehensive crash/timeout/OOM recovery remains open. The normal `--plugin-config` CLI path still uses the in-process plugin loader. No Windows backend or production security guarantee is claimed; signed publisher verification is not implemented.
