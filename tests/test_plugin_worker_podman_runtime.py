@@ -707,7 +707,9 @@ def test_worker_session_start_inspects_before_attaching_and_close_cleans(
     monkeypatch.setattr(
         backend,
         "_verify_container",
-        lambda container, _policy, *, expected_binds: inspected.append((container, expected_binds)),
+        lambda container, _policy, *, expected_binds, output_writable=False: inspected.append(
+            (container, expected_binds)
+        ),
     )
     process = _FakeProcess()
     monkeypatch.setattr(podman_module.subprocess, "Popen", lambda *_args, **_kwargs: process)

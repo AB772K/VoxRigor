@@ -8,6 +8,7 @@ bounded protocol frames; plugin print/log output is redirected to stderr.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import math
 import os
@@ -292,6 +293,10 @@ def _artifact_references(
                         "Output artifact changed while its metadata was collected"
                     )
             except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    raise WorkerBootstrapError(
+                        "Symbolic links are not permitted in output artifacts"
+                    ) from exc
                 raise WorkerBootstrapError(
                     "Could not safely open declared output artifact beneath /output"
                 ) from exc
