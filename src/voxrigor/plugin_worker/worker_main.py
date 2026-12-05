@@ -278,7 +278,7 @@ def _artifact_references(
                                 follow_symlinks=False,
                             )
                         except OSError:
-                            raise exc
+                            raise exc from None
                         if stat.S_ISLNK(component_stat.st_mode):
                             raise WorkerBootstrapError(
                                 "Symbolic links are not permitted in output artifacts"
