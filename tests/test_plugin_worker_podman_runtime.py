@@ -5,6 +5,8 @@ import io
 import json
 import subprocess
 import tempfile
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
@@ -23,6 +25,7 @@ from voxrigor.plugin_worker.podman import (
     HostStagedInput,
     PodmanBackendError,
     RootlessPodmanBackend,
+    WorkerExecutionCancelled,
     WorkerExecutionError,
     WorkerExecutionSpec,
     _WorkerSession,
@@ -31,6 +34,8 @@ from voxrigor.plugin_worker.podman import (
 from voxrigor.plugin_worker.protocol import (
     WORKER_PROTOCOL_VERSION,
     StagedInputReference,
+    WorkerCancelled,
+    WorkerCancelRequest,
     WorkerDescribeRequest,
     WorkerDescribeResponse,
     WorkerExecuteRequest,
@@ -89,6 +94,10 @@ def _limits(policy: IsolationPolicy | None = None) -> WorkerResourceLimits:
 
 def _container_document(policy: IsolationPolicy | None = None) -> dict[str, object]:
     selected = policy or IsolationPolicy()
+    temporary_size = max(
+        16 * 1024 * 1024,
+        min(selected.memory_bytes // 4, 64 * 1024 * 1024),
+    )
     return {
         "HostConfig": {
             "ReadonlyRootfs": True,
@@ -96,11 +105,18 @@ def _container_document(policy: IsolationPolicy | None = None) -> dict[str, obje
             "PidMode": "private",
             "IpcMode": "private",
             "Memory": selected.memory_bytes,
+            "MemorySwap": selected.memory_bytes + 1,
             "PidsLimit": selected.process_count,
             "NanoCpus": 1_000_000_000,
-            "UsernsMode": "auto",
+            "UsernsMode": "private",
+            "IDMappings": {
+                "UidMap": ["0:1:65536"],
+                "GidMap": ["0:1:65536"],
+            },
             "CapDrop": ["ALL"],
+            "CapAdd": [],
             "SecurityOpt": ["no-new-privileges"],
+            "LogConfig": {"Type": "none"},
             "Devices": [],
             "Ulimits": [
                 {
@@ -115,8 +131,8 @@ def _container_document(policy: IsolationPolicy | None = None) -> dict[str, obje
                 },
             ],
             "Tmpfs": {
-                "/tmp": "rw,noexec,nosuid,nodev,size=16777216",
-                "/output": f"ro,noexec,nosuid,nodev,size={selected.output_bytes}",
+                "/tmp": f"rw,noexec,nosuid,nodev,size={temporary_size},mode=1777",
+                "/output": f"ro,noexec,nosuid,nodev,size={selected.output_bytes},mode=0555",
             },
             "Binds": [],
             "VolumesFrom": [],
@@ -194,6 +210,8 @@ class _FakeSession:
                     sample_accounting=WorkerSampleAccounting(),
                 )
             self.responses.append(response)
+        elif isinstance(message, WorkerCancelRequest):
+            self.responses.append(WorkerCancelled(request_id=message.request_id))
         elif isinstance(message, WorkerShutdownRequest):
             self.responses.append(self.shutdown)
 
@@ -399,11 +417,27 @@ def test_create_and_inspect_removes_container_when_verification_fails(
     assert removed == ["container-id"]
 
 
-def test_remove_container_swallows_cleanup_process_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_remove_container_reports_cleanup_process_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     def fail(*_args: object, **_kwargs: object) -> object:
-        raise OSError("podman already gone")
+        raise OSError("podman runtime unavailable")
 
     monkeypatch.setattr(podman_module.subprocess, "run", fail)
+    with pytest.raises(PodmanBackendError, match="Could not remove isolated worker container"):
+        _backend()._remove_container("container-id")
+
+
+def test_remove_container_accepts_an_already_missing_container(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        podman_module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=1, stdout="", stderr="no such container: container-id"
+        ),
+    )
     _backend()._remove_container("container-id")
 
 
@@ -553,10 +587,17 @@ def test_worker_session_protocol_reader_stderr_and_send_receive(
         worker_version="0.2.0",
         plugin_api_version=PLUGIN_API_VERSION,
     )
-    session._read_protocol(io.BytesIO(encode_worker_frame(hello)))
+    reader = threading.Thread(
+        target=session._read_protocol,
+        args=(io.BytesIO(encode_worker_frame(hello)),),
+        daemon=True,
+    )
+    reader.start()
     assert session.receive(0.2) == hello
     with pytest.raises(WorkerExecutionError, match="closed"):
         session.receive(0.2)
+    reader.join(timeout=1)
+    assert not reader.is_alive()
 
     session._read_stderr(io.BytesIO(b"diagnostic output"))
     assert "diagnostic output" in session.stderr_excerpt
@@ -569,6 +610,39 @@ def test_worker_session_protocol_reader_stderr_and_send_receive(
     session.close()
     session.close()
     assert not Path(directory.name).exists()
+
+
+def test_worker_session_protocol_queue_is_bounded_and_backpressures() -> None:
+    directory = tempfile.TemporaryDirectory()
+    session = _WorkerSession(_backend(), "worker-name", _spec(), directory, ())
+    first = WorkerHello(
+        protocol_version=WORKER_PROTOCOL_VERSION,
+        worker_version="0.2.0",
+        plugin_api_version=PLUGIN_API_VERSION,
+    )
+    second = WorkerShutdownResponse()
+
+    assert session._messages.maxsize == 1
+    assert session._enqueue_message(first) is True
+
+    started = threading.Event()
+    finished = threading.Event()
+
+    def enqueue_second() -> None:
+        started.set()
+        session._enqueue_message(second)
+        finished.set()
+
+    thread = threading.Thread(target=enqueue_second)
+    thread.start()
+    assert started.wait(1)
+    assert finished.wait(0.05) is False
+    assert session.receive(1) == first
+    assert finished.wait(1) is True
+    assert session.receive(1) == second
+    session._closed = True
+    thread.join(timeout=1)
+    directory.cleanup()
 
 
 def test_worker_session_reader_surfaces_invalid_frames_and_send_requires_live_process() -> None:
@@ -757,3 +831,131 @@ def test_execute_isolated_plugin_test_rejects_bad_worker_response_ids(
     monkeypatch.setattr(backend, "launch", lambda _spec: fake)
     with pytest.raises(WorkerExecutionError, match="description response"):
         execute_isolated_plugin_test(backend, _spec())
+
+
+def test_execute_isolated_plugin_test_sends_cooperative_cancel_and_discards_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _backend()
+
+    class CooperativeCancelSession(_FakeSession):
+        def send(self, message: object) -> None:
+            if isinstance(message, WorkerExecuteRequest):
+                self.sent.append(message)
+            elif isinstance(message, WorkerCancelRequest):
+                self.sent.append(message)
+                self.responses.append(WorkerCancelled(request_id=message.request_id))
+            else:
+                super().send(message)
+
+    fake = CooperativeCancelSession()
+    cancellation_event = threading.Event()
+    cancellation_event.set()
+    monkeypatch.setattr(
+        podman_module,
+        "verify_isolation_backend",
+        lambda *_args: IsolationReadiness(
+            backend_id=backend.backend_id,
+            runtime_version="test",
+            verified=True,
+            enforced_controls=tuple(sorted(REQUIRED_ISOLATION_CONTROLS)),
+        ),
+    )
+    monkeypatch.setattr(backend, "launch", lambda _spec: fake)
+
+    with pytest.raises(WorkerExecutionCancelled, match="acknowledged"):
+        execute_isolated_plugin_test(
+            backend,
+            _spec(),
+            cancellation_event=cancellation_event,
+        )
+
+    assert any(isinstance(item, WorkerCancelRequest) for item in fake.sent)
+    assert not any(isinstance(item, WorkerShutdownRequest) for item in fake.sent)
+    assert fake.closed is True
+
+
+def test_execute_isolated_plugin_test_terminates_non_cooperative_worker_after_grace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _backend()
+
+    class NonCooperativeSession(_FakeSession):
+        def send(self, message: object) -> None:
+            self.sent.append(message)
+            if isinstance(message, WorkerDescribeRequest):
+                self.responses.append(
+                    WorkerDescribeResponse(
+                        request_id=message.request_id,
+                        metadata=_metadata(),
+                        tests=[_descriptor()],
+                    )
+                )
+
+        def receive(self, timeout: float) -> object:
+            if not self.responses:
+                time.sleep(timeout)
+                raise TimeoutError("fake worker did not respond")
+            return super().receive(timeout)
+
+    fake = NonCooperativeSession()
+    cancellation_event = threading.Event()
+    cancellation_event.set()
+    monkeypatch.setattr(podman_module, "_CANCEL_GRACE_SECONDS", 0.02)
+    monkeypatch.setattr(
+        podman_module,
+        "verify_isolation_backend",
+        lambda *_args: IsolationReadiness(
+            backend_id=backend.backend_id,
+            runtime_version="test",
+            verified=True,
+            enforced_controls=tuple(sorted(REQUIRED_ISOLATION_CONTROLS)),
+        ),
+    )
+    monkeypatch.setattr(backend, "launch", lambda _spec: fake)
+
+    with pytest.raises(WorkerExecutionCancelled, match="will be terminated"):
+        execute_isolated_plugin_test(
+            backend,
+            _spec(),
+            cancellation_event=cancellation_event,
+        )
+
+    assert any(isinstance(item, WorkerCancelRequest) for item in fake.sent)
+    assert fake.closed is True
+
+
+def test_execute_isolated_plugin_test_discards_result_when_cancel_is_requested_during_receive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _backend()
+    cancellation_event = threading.Event()
+
+    class CancelDuringReceiveSession(_FakeSession):
+        def receive(self, timeout: float) -> object:
+            response = super().receive(timeout)
+            if any(isinstance(item, WorkerExecuteRequest) for item in self.sent):
+                cancellation_event.set()
+            return response
+
+    fake = CancelDuringReceiveSession()
+    monkeypatch.setattr(
+        podman_module,
+        "verify_isolation_backend",
+        lambda *_args: IsolationReadiness(
+            backend_id=backend.backend_id,
+            runtime_version="test",
+            verified=True,
+            enforced_controls=tuple(sorted(REQUIRED_ISOLATION_CONTROLS)),
+        ),
+    )
+    monkeypatch.setattr(backend, "launch", lambda _spec: fake)
+
+    with pytest.raises(WorkerExecutionCancelled, match="as cancellation was requested"):
+        execute_isolated_plugin_test(
+            backend,
+            _spec(),
+            cancellation_event=cancellation_event,
+        )
+
+    assert fake.closed is True

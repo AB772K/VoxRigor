@@ -18,6 +18,8 @@ from voxrigor.plugin_worker.protocol import (
     MAX_WORKER_FRAME_BYTES,
     WORKER_PROTOCOL_VERSION,
     StagedInputReference,
+    WorkerCancelled,
+    WorkerCancelRequest,
     WorkerDescribeResponse,
     WorkerExecuteRequest,
     WorkerExecuteResponse,
@@ -320,3 +322,14 @@ def test_complete_fake_preflight_contract_is_accepted_but_is_not_a_real_sandbox(
     assert readiness.verified is True
     assert readiness.backend_id == backend.backend_id
     assert backend.calls == 1
+
+
+def test_worker_cancellation_messages_round_trip_with_matching_request_ids() -> None:
+    request = WorkerCancelRequest(request_id=REQUEST_ID)
+    acknowledgement = WorkerCancelled(request_id=REQUEST_ID)
+
+    assert decode_worker_frame(encode_worker_frame(request)) == request
+    assert decode_worker_frame(encode_worker_frame(acknowledgement)) == acknowledgement
+
+    with pytest.raises(ValidationError):
+        WorkerCancelRequest(request_id="not-a-request-id")

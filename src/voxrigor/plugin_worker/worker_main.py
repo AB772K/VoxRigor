@@ -11,7 +11,9 @@ import contextlib
 import hashlib
 import math
 import os
+import queue
 import sys
+import threading
 from collections.abc import Callable
 from importlib.metadata import EntryPoint, entry_points
 from pathlib import Path
@@ -29,7 +31,7 @@ from voxrigor.plugin_worker.protocol import (
     WorkerExecuteResponse,
     WorkerFailure,
     WorkerHello,
-    WorkerProtocolError,
+    WorkerMessage,
     WorkerSampleAccounting,
     WorkerShutdownRequest,
     WorkerShutdownResponse,
@@ -43,7 +45,14 @@ from voxrigor.plugins import (
     PluginPermission,
     PluginRegistrationContext,
 )
-from voxrigor.testing import StagedTestInput, TestContext, TestOutcome, TestRegistry
+from voxrigor.testing import (
+    CancellationToken,
+    StagedTestInput,
+    TestCancelledError,
+    TestContext,
+    TestOutcome,
+    TestRegistry,
+)
 
 
 class WorkerBootstrapError(RuntimeError):
@@ -187,7 +196,12 @@ def _send_failure(request_id: str, code: str, message: str) -> None:
 
 
 def serve() -> int:
-    """Serve one plugin session over stdin/stdout JSONL."""
+    """Serve one plugin session over stdin/stdout JSONL.
+
+    A bounded reader thread stays active while plugin code runs. It consumes
+    a matching cancellation frame and sets the test's cooperative token.
+    The main worker thread remains the sole writer to stdout.
+    """
 
     write_worker_message(
         sys.stdout.buffer,
@@ -202,22 +216,80 @@ def serve() -> int:
     active_plugin_id: str | None = None
     active_limits: dict[str, int] | None = None
 
+    incoming: queue.Queue[WorkerMessage | BaseException | None] = queue.Queue(maxsize=1)
+    active_lock = threading.Lock()
+    active_request_id: str | None = None
+    active_cancel_event: threading.Event | None = None
+    pending_cancel_request_id: str | None = None
+
+    def read_host_messages() -> None:
+        nonlocal active_request_id, active_cancel_event, pending_cancel_request_id
+        while True:
+            try:
+                message = read_worker_message(sys.stdin.buffer)
+            except BaseException as exc:
+                incoming.put(exc)
+                return
+            if message is None:
+                incoming.put(None)
+                return
+            if isinstance(message, WorkerCancelRequest):
+                with active_lock:
+                    if active_request_id == message.request_id and active_cancel_event is not None:
+                        active_cancel_event.set()
+                        continue
+                    if active_request_id is None:
+                        # The host may send cancel immediately after execute.
+                        # Retain one pending request so scheduling cannot make
+                        # the cancellation frame arrive before the main loop
+                        # registers the active request.
+                        pending_cancel_request_id = message.request_id
+                        continue
+            incoming.put(message)
+            if isinstance(message, WorkerShutdownRequest):
+                # A one-shot worker must not leave a daemon thread blocked on
+                # buffered stdin while the interpreter shuts down.
+                return
+
+    reader = threading.Thread(
+        target=read_host_messages,
+        name="voxrigor-worker-host-reader",
+        daemon=True,
+    )
+    reader.start()
+
+    def finish_active_request(
+        request_id: str,
+        cancel_event: threading.Event,
+    ) -> bool:
+        nonlocal active_request_id, active_cancel_event
+        with active_lock:
+            cancelled = cancel_event.is_set()
+            if active_request_id == request_id and active_cancel_event is cancel_event:
+                active_request_id = None
+                active_cancel_event = None
+            return cancelled
+
     while True:
-        try:
-            message = read_worker_message(sys.stdin.buffer)
-        except WorkerProtocolError:
-            return 2
-        if message is None:
+        item = incoming.get()
+        if item is None:
             return 0
+        if isinstance(item, BaseException):
+            return 2
+        message = item
 
         if isinstance(message, WorkerShutdownRequest):
+            reader.join(timeout=1.0)
+            if reader.is_alive():
+                return 2
             write_worker_message(sys.stdout.buffer, WorkerShutdownResponse())
             return 0
 
         if isinstance(message, WorkerCancelRequest):
-            write_worker_message(
-                sys.stdout.buffer,
-                WorkerCancelled(request_id=message.request_id),
+            _send_failure(
+                message.request_id,
+                "cancel_not_active",
+                "The cancellation request does not match an active test execution.",
             )
             continue
 
@@ -280,6 +352,22 @@ def serve() -> int:
                     "Execution limits differ from the limits applied during worker startup.",
                 )
                 return 2
+
+            cancel_event = threading.Event()
+            with active_lock:
+                if active_request_id is not None:
+                    _send_failure(
+                        message.request_id,
+                        "execution_already_active",
+                        "This worker already has an active test execution.",
+                    )
+                    return 2
+                if pending_cancel_request_id == message.request_id:
+                    cancel_event.set()
+                pending_cancel_request_id = None
+                active_request_id = message.request_id
+                active_cancel_event = cancel_event
+
             try:
                 plugin_test = registry.get(message.test_id)
                 staged_inputs = _staged_test_inputs(message)
@@ -287,6 +375,7 @@ def serve() -> int:
                     run_id=uuid4(),
                     project=ProjectManifest(name=message.project_name),
                     staged_inputs=staged_inputs,
+                    cancellation=CancellationToken(cancel_event),
                 )
                 with contextlib.redirect_stdout(sys.stderr):
                     outcome = plugin_test.execute(context)
@@ -294,6 +383,42 @@ def serve() -> int:
                     raise WorkerBootstrapError("Plugin test returned an invalid outcome object")
                 if not outcome.sample_accounting.is_reconciled():
                     raise WorkerBootstrapError("Plugin sample accounting does not reconcile")
+            except TestCancelledError:
+                cancelled = finish_active_request(message.request_id, cancel_event)
+                if cancelled:
+                    write_worker_message(
+                        sys.stdout.buffer,
+                        WorkerCancelled(request_id=message.request_id),
+                    )
+                else:
+                    _send_failure(
+                        message.request_id,
+                        "cancel_not_requested",
+                        "The plugin stopped using its cancellation path without a host request.",
+                    )
+                continue
+            except Exception as exc:
+                cancelled = finish_active_request(message.request_id, cancel_event)
+                if cancelled:
+                    write_worker_message(
+                        sys.stdout.buffer,
+                        WorkerCancelled(request_id=message.request_id),
+                    )
+                else:
+                    _send_failure(
+                        message.request_id,
+                        "plugin_execution_error",
+                        f"Plugin test failed ({type(exc).__name__}); details were not returned over IPC.",
+                    )
+                continue
+
+            cancelled = finish_active_request(message.request_id, cancel_event)
+            if cancelled:
+                write_worker_message(
+                    sys.stdout.buffer,
+                    WorkerCancelled(request_id=message.request_id),
+                )
+            else:
                 write_worker_message(
                     sys.stdout.buffer,
                     WorkerExecuteResponse(
@@ -310,17 +435,8 @@ def serve() -> int:
                         ),
                     ),
                 )
-            except Exception as exc:
-                _send_failure(
-                    message.request_id,
-                    "plugin_execution_error",
-                    f"Plugin test failed ({type(exc).__name__}); details were not returned over IPC.",
-                )
-                continue
             continue
 
-        # The remaining variants are worker-to-host messages and must never
-        # be accepted from the host. They do not all carry a request ID.
         return 2
 
 

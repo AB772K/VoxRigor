@@ -2,9 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main, "phase-*", "feature/**"]
+    branches: [main, "feature/**"]
   pull_request:
   workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -13,6 +17,7 @@ jobs:
   test:
     name: Python ${{ matrix.python-version }} / ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -34,4 +39,4 @@ jobs:
       - name: Type check
         run: mypy src/voxrigor
       - name: Test
-        run: pytest --cov=voxrigor --cov-report=term-missing
+        run: pytest -vv --cov=voxrigor --cov-report=term-missing

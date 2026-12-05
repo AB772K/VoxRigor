@@ -76,6 +76,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+faulthandler_timeout = 60
 
 [tool.ruff]
 line-length = 100

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import platform
+import threading
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,6 +42,29 @@ class StagedTestInput:
     size_bytes: int
 
 
+class TestCancelledError(RuntimeError):
+    """Raised when a test voluntarily stops after the host requests cancellation."""
+
+
+@dataclass(frozen=True)
+class CancellationToken:
+    """Read-only cooperative cancellation signal passed to a test implementation."""
+
+    _event: threading.Event = field(default_factory=threading.Event, repr=False, compare=False)
+
+    @property
+    def is_cancelled(self) -> bool:
+        """Return whether the host has requested this test to stop."""
+
+        return self._event.is_set()
+
+    def raise_if_cancelled(self) -> None:
+        """Raise TestCancelledError when a host cancellation request is pending."""
+
+        if self._event.is_set():
+            raise TestCancelledError("Test execution was cancelled by the host.")
+
+
 @dataclass(frozen=True)
 class TestContext:
     """Minimal context passed to a test implementation.
@@ -52,6 +76,11 @@ class TestContext:
     run_id: UUID
     project: ProjectManifest
     staged_inputs: tuple[StagedTestInput, ...] = ()
+    cancellation: CancellationToken = field(
+        default_factory=CancellationToken,
+        repr=False,
+        compare=False,
+    )
 
 
 @dataclass(frozen=True)
