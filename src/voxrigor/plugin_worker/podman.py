@@ -1352,9 +1352,7 @@ def execute_isolated_plugin_test(
             raise WorkerExecutionError("Isolated worker exited with a non-zero status")
         if result.artifacts:
             if session.container_id is None:
-                raise WorkerExecutionError(
-                    "Worker session has no container ID for artifact export"
-                )
+                raise WorkerExecutionError("Worker session has no container ID for artifact export")
             artifacts = backend._export_artifacts(
                 session.container_id,
                 spec,
