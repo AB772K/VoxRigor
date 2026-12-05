@@ -42,6 +42,15 @@ class StagedTestInput:
     size_bytes: int
 
 
+@dataclass(frozen=True)
+class TestArtifact:
+    """One plugin-declared file to export through the host artifact broker."""
+
+    relative_path: str
+    display_name: str
+    media_type: str
+
+
 class TestCancelledError(RuntimeError):
     """Raised when a test voluntarily stops after the host requests cancellation."""
 
@@ -81,6 +90,7 @@ class TestContext:
         repr=False,
         compare=False,
     )
+    output_dir: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -91,6 +101,7 @@ class TestOutcome:
     measurements: dict[str, object]
     limitations: tuple[str, ...] = ()
     sample_accounting: SampleAccounting = field(default_factory=SampleAccounting)
+    artifacts: tuple[TestArtifact, ...] = ()
 
 
 class TestPlugin(Protocol):

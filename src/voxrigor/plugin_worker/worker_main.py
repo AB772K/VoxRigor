@@ -11,12 +11,13 @@ import contextlib
 import hashlib
 import math
 import os
+import stat
 import queue
 import sys
 import threading
 from collections.abc import Callable
 from importlib.metadata import EntryPoint, entry_points
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NoReturn, cast
 from uuid import uuid4
 
@@ -28,6 +29,7 @@ from voxrigor.plugin_worker.protocol import (
     WorkerDescribeRequest,
     WorkerDescribeResponse,
     WorkerExecuteRequest,
+    WorkerArtifactReference,
     WorkerExecuteResponse,
     WorkerFailure,
     WorkerHello,
@@ -47,6 +49,7 @@ from voxrigor.plugins import (
 )
 from voxrigor.testing import (
     CancellationToken,
+    TestArtifact,
     StagedTestInput,
     TestCancelledError,
     TestContext,
@@ -186,6 +189,109 @@ def _scalar_measurements(values: dict[str, object]) -> dict[str, str | int | flo
                 "Worker protocol v0.1 accepts only finite scalar measurement values"
             )
     return output
+
+
+def _artifact_references(
+    artifacts: tuple[TestArtifact, ...],
+    output_dir: Path | None,
+    output_limit_bytes: int,
+) -> tuple[WorkerArtifactReference, ...]:
+    """Hash and validate only declared regular files beneath the bounded output tmpfs."""
+
+    if not artifacts:
+        return ()
+    if output_dir is None:
+        raise WorkerBootstrapError(
+            "Plugin declared output artifacts without the filesystem.write capability"
+        )
+    root = Path(output_dir)
+    try:
+        root_stat = root.lstat()
+        root_resolved = root.resolve(strict=True)
+    except OSError as exc:
+        raise WorkerBootstrapError("Worker output directory is unavailable") from exc
+    if not stat.S_ISDIR(root_stat.st_mode) or stat.S_ISLNK(root_stat.st_mode):
+        raise WorkerBootstrapError("Worker output directory is not a real directory")
+    if len(artifacts) > 32:
+        raise WorkerBootstrapError("Plugin declared too many output artifacts")
+
+    references: list[WorkerArtifactReference] = []
+    seen_paths: set[str] = set()
+    total_bytes = 0
+    for artifact in artifacts:
+        if not isinstance(artifact, TestArtifact):
+            raise WorkerBootstrapError("Plugin returned an invalid artifact declaration")
+        relative_path = artifact.relative_path
+        pure = PurePosixPath(relative_path)
+        parts = relative_path.split("/")
+        if (
+            not relative_path
+            or len(relative_path) > 240
+            or relative_path.startswith("/")
+            or "\\\\" in relative_path
+            or ":" in relative_path
+            or pure.as_posix() != relative_path
+            or any(part in {"", ".", ".."} for part in parts)
+            or any(ord(character) < 32 for character in relative_path)
+        ):
+            raise WorkerBootstrapError("Plugin artifact path is not a normalized path beneath /output")
+        if relative_path in seen_paths:
+            raise WorkerBootstrapError("Plugin declared a duplicate artifact path")
+        seen_paths.add(relative_path)
+
+        candidate = root.joinpath(*parts)
+        current = root
+        for part in parts:
+            current = current / part
+            try:
+                current_stat = current.lstat()
+            except OSError as exc:
+                raise WorkerBootstrapError("Declared output artifact does not exist") from exc
+            if stat.S_ISLNK(current_stat.st_mode):
+                raise WorkerBootstrapError("Symbolic links are not permitted in output artifacts")
+        try:
+            resolved = candidate.resolve(strict=True)
+            file_stat = candidate.lstat()
+        except OSError as exc:
+            raise WorkerBootstrapError("Declared output artifact is unavailable") from exc
+        if not resolved.is_relative_to(root_resolved):
+            raise WorkerBootstrapError("Declared output artifact escaped the output directory")
+        if not stat.S_ISREG(file_stat.st_mode):
+            raise WorkerBootstrapError("Declared output artifact must be a regular file")
+        if file_stat.st_size > output_limit_bytes - total_bytes:
+            raise WorkerBootstrapError("Declared output artifacts exceed the configured byte quota")
+
+        try:
+            descriptor = os.open(candidate, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            digest = hashlib.sha256()
+            counted = 0
+            with os.fdopen(descriptor, "rb") as stream:
+                opened_stat = os.fstat(stream.fileno())
+                if not stat.S_ISREG(opened_stat.st_mode):
+                    raise WorkerBootstrapError("Opened output artifact is not a regular file")
+                while block := stream.read(1024 * 1024):
+                    counted += len(block)
+                    if counted > output_limit_bytes - total_bytes:
+                        raise WorkerBootstrapError("Output artifact exceeded the configured byte quota")
+                    digest.update(block)
+        except OSError as exc:
+            raise WorkerBootstrapError("Could not read declared output artifact safely") from exc
+        if counted != file_stat.st_size:
+            raise WorkerBootstrapError("Output artifact changed while its metadata was collected")
+        total_bytes += counted
+        try:
+            reference = WorkerArtifactReference(
+                relative_path=relative_path,
+                display_name=artifact.display_name,
+                media_type=artifact.media_type,
+                size_bytes=counted,
+                sha256=digest.hexdigest(),
+            )
+        except ValueError as exc:
+            raise WorkerBootstrapError("Plugin declared invalid output artifact metadata") from exc
+        references.append(reference)
+
+    return tuple(references)
 
 
 def _send_failure(request_id: str, code: str, message: str) -> None:
@@ -371,16 +477,27 @@ def serve() -> int:
             try:
                 plugin_test = registry.get(message.test_id)
                 staged_inputs = _staged_test_inputs(message)
+                output_dir = (
+                    Path("/output")
+                    if PluginPermission.FILESYSTEM_WRITE in message.granted_permissions
+                    else None
+                )
                 context = TestContext(
                     run_id=uuid4(),
                     project=ProjectManifest(name=message.project_name),
                     staged_inputs=staged_inputs,
                     cancellation=CancellationToken(cancel_event),
+                    output_dir=output_dir,
                 )
                 with contextlib.redirect_stdout(sys.stderr):
                     outcome = plugin_test.execute(context)
                 if not isinstance(outcome, TestOutcome):
                     raise WorkerBootstrapError("Plugin test returned an invalid outcome object")
+                artifact_references = _artifact_references(
+                    outcome.artifacts,
+                    output_dir,
+                    message.limits.output_bytes,
+                )
                 if not outcome.sample_accounting.is_reconciled():
                     raise WorkerBootstrapError("Plugin sample accounting does not reconcile")
             except TestCancelledError:
@@ -433,6 +550,7 @@ def serve() -> int:
                             evaluated=outcome.sample_accounting.evaluated,
                             excluded=outcome.sample_accounting.excluded,
                         ),
+                        artifacts=artifact_references,
                     ),
                 )
             continue
