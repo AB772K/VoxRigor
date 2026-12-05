@@ -34,8 +34,8 @@ from voxrigor.plugin_worker.podman import (
 from voxrigor.plugin_worker.protocol import (
     WORKER_PROTOCOL_VERSION,
     StagedInputReference,
-    WorkerCancelled,
     WorkerArtifactReference,
+    WorkerCancelled,
     WorkerCancelRequest,
     WorkerDescribeRequest,
     WorkerDescribeResponse,
@@ -46,7 +46,6 @@ from voxrigor.plugin_worker.protocol import (
     WorkerResourceLimits,
     WorkerSampleAccounting,
     WorkerShutdownRequest,
-    WorkerArtifactReference,
     WorkerShutdownResponse,
     encode_worker_frame,
 )

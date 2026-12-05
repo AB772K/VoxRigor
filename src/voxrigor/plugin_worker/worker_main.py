@@ -11,8 +11,8 @@ import contextlib
 import hashlib
 import math
 import os
-import stat
 import queue
+import stat
 import sys
 import threading
 from collections.abc import Callable
@@ -24,12 +24,12 @@ from uuid import uuid4
 from voxrigor import __version__
 from voxrigor.models import ProjectManifest
 from voxrigor.plugin_worker.protocol import (
+    WorkerArtifactReference,
     WorkerCancelled,
     WorkerCancelRequest,
     WorkerDescribeRequest,
     WorkerDescribeResponse,
     WorkerExecuteRequest,
-    WorkerArtifactReference,
     WorkerExecuteResponse,
     WorkerFailure,
     WorkerHello,
@@ -49,8 +49,8 @@ from voxrigor.plugins import (
 )
 from voxrigor.testing import (
     CancellationToken,
-    TestArtifact,
     StagedTestInput,
+    TestArtifact,
     TestCancelledError,
     TestContext,
     TestOutcome,

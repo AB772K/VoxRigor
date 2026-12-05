@@ -12,14 +12,13 @@ from concurrent.futures import Future, ThreadPoolExecutor
 import pytest
 
 from voxrigor.plugin_worker.isolation import IsolationPolicy
-from voxrigor.plugins import PluginPermission
-from voxrigor.plugins import PluginPermission
 from voxrigor.plugin_worker.podman import (
     RootlessPodmanBackend,
     WorkerExecutionCancelled,
     WorkerExecutionSpec,
     execute_isolated_plugin_test,
 )
+from voxrigor.plugins import PluginPermission
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("VOXRIGOR_PODMAN_WORKER_IMAGE"),
