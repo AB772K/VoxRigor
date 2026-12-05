@@ -399,3 +399,38 @@ def test_worker_execute_response_rejects_duplicate_artifact_paths() -> None:
             status=ResultStatus.INCONCLUSIVE,
             artifacts=(artifact, artifact),
         )
+
+
+
+@pytest.mark.parametrize(
+    ("display_name", "media_type"),
+    [
+        ("../report.json", "application/json"),
+        ("folder/report.json", "application/json"),
+        ("report\\\\file.json", "application/json"),
+        ("report.json", "not a media type"),
+    ],
+)
+def test_worker_artifact_reference_rejects_invalid_display_names_and_media_types(
+    display_name: str,
+    media_type: str,
+) -> None:
+    with pytest.raises(ValidationError):
+        WorkerArtifactReference(
+            relative_path="report.json",
+            display_name=display_name,
+            media_type=media_type,
+            size_bytes=1,
+            sha256="a" * 64,
+        )
+
+
+def test_worker_artifact_reference_rejects_oversized_file_declaration() -> None:
+    with pytest.raises(ValidationError):
+        WorkerArtifactReference(
+            relative_path="report.bin",
+            display_name="report.bin",
+            media_type="application/octet-stream",
+            size_bytes=536_870_913,
+            sha256="a" * 64,
+        )

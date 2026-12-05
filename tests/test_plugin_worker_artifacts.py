@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 
 from voxrigor.plugin_worker.worker_main import WorkerBootstrapError, _artifact_references
-from voxrigor.testing import TestArtifact
+from voxrigor.testing import TestArtifact as ArtifactDeclaration
 
 
-def _declaration(relative_path: str = "evidence/report.json") -> TestArtifact:
-    return TestArtifact(
+def _declaration(relative_path: str = "evidence/report.json") -> ArtifactDeclaration:
+    return ArtifactDeclaration(
         relative_path=relative_path,
         display_name="report.json",
         media_type="application/json",
@@ -94,3 +94,93 @@ def test_worker_rejects_symlinked_artifact_files(tmp_path: Path) -> None:
 
     with pytest.raises(WorkerBootstrapError, match="Symbolic links"):
         _artifact_references((_declaration("link.json"),), output_dir, 4096)
+
+
+
+def test_worker_rejects_missing_or_non_directory_output_roots(tmp_path: Path) -> None:
+    missing_root = tmp_path / "missing"
+    with pytest.raises(WorkerBootstrapError, match="output directory is unavailable"):
+        _artifact_references((_declaration(),), missing_root, 4096)
+
+    regular_file = tmp_path / "not-a-directory"
+    regular_file.write_text("not a directory", encoding="utf-8")
+    with pytest.raises(WorkerBootstrapError, match="not a real directory"):
+        _artifact_references((_declaration(),), regular_file, 4096)
+
+
+def test_worker_rejects_symlinked_output_root(tmp_path: Path) -> None:
+    real_root = tmp_path / "real-output"
+    real_root.mkdir()
+    linked_root = tmp_path / "linked-output"
+    try:
+        linked_root.symlink_to(real_root, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+
+    with pytest.raises(WorkerBootstrapError, match="not a real directory"):
+        _artifact_references((_declaration(),), linked_root, 4096)
+
+
+def test_worker_rejects_more_than_32_artifact_declarations(tmp_path: Path) -> None:
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+
+    with pytest.raises(WorkerBootstrapError, match="too many output artifacts"):
+        _artifact_references(tuple(_declaration() for _ in range(33)), output_dir, 4096)
+
+
+def test_worker_rejects_invalid_artifact_declaration_objects(tmp_path: Path) -> None:
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+
+    with pytest.raises(WorkerBootstrapError, match="invalid artifact declaration"):
+        _artifact_references((object(),), output_dir, 4096)  # type: ignore[arg-type]
+
+
+def test_worker_rejects_missing_and_non_regular_artifact_files(tmp_path: Path) -> None:
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+
+    with pytest.raises(WorkerBootstrapError, match="artifact"):
+        _artifact_references((_declaration("missing.json"),), output_dir, 4096)
+
+    directory_artifact = output_dir / "folder"
+    directory_artifact.mkdir()
+    with pytest.raises(WorkerBootstrapError, match="regular file"):
+        _artifact_references((_declaration("folder"),), output_dir, 4096)
+
+
+def test_worker_rejects_symlinked_parent_directory(tmp_path: Path) -> None:
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "report.json").write_text("secret", encoding="utf-8")
+    try:
+        (output_dir / "evidence").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+
+    with pytest.raises(WorkerBootstrapError, match="Symbolic links"):
+        _artifact_references((_declaration("evidence/report.json"),), output_dir, 4096)
+
+
+def test_worker_rejects_invalid_artifact_display_name_and_media_type(tmp_path: Path) -> None:
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    (output_dir / "report.json").write_text("{}", encoding="utf-8")
+    invalid_display = ArtifactDeclaration(
+        relative_path="report.json",
+        display_name="../report.json",
+        media_type="application/json",
+    )
+    with pytest.raises(WorkerBootstrapError, match="invalid output artifact metadata"):
+        _artifact_references((invalid_display,), output_dir, 4096)
+
+    invalid_media_type = ArtifactDeclaration(
+        relative_path="report.json",
+        display_name="report.json",
+        media_type="not a media type",
+    )
+    with pytest.raises(WorkerBootstrapError, match="invalid output artifact metadata"):
+        _artifact_references((invalid_media_type,), output_dir, 4096)

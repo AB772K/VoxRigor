@@ -1077,3 +1077,213 @@ def test_host_artifact_broker_rejects_artifacts_without_write_permission(
     )
     with pytest.raises(WorkerExecutionError, match="filesystem.write"):
         _backend()._export_artifacts("container-id", spec, (_artifact_reference(b"x"),))
+
+
+
+def test_host_artifact_path_components_reject_unsafe_paths() -> None:
+    assert RootlessPodmanBackend._safe_artifact_parts("evidence/report.json") == (
+        "evidence",
+        "report.json",
+    )
+    for path in ("", "../secret", "/absolute", "a//b", "a/./b", r"a\\b", "C:/temp", "a\x01b"):
+        with pytest.raises(WorkerExecutionError, match="unsafe artifact path"):
+            RootlessPodmanBackend._safe_artifact_parts(path)
+
+
+def test_host_artifact_root_creates_nested_directories_and_rejects_relative_paths(
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "new" / "nested" / "exports"
+    result = RootlessPodmanBackend._ensure_artifact_root(destination)
+    assert result == destination
+    assert destination.is_dir()
+    assert RootlessPodmanBackend._ensure_artifact_root(destination) == destination
+
+    with pytest.raises(WorkerExecutionError, match="absolute host path"):
+        RootlessPodmanBackend._ensure_artifact_root(Path("relative/exports"))
+
+
+def test_host_artifact_root_rejects_symlinks_and_regular_files(tmp_path: Path) -> None:
+    real_directory = tmp_path / "real"
+    real_directory.mkdir()
+    symlink = tmp_path / "linked"
+    try:
+        symlink.symlink_to(real_directory, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+    with pytest.raises(WorkerExecutionError, match="symlinks"):
+        RootlessPodmanBackend._ensure_artifact_root(symlink / "exports")
+
+    file_path = tmp_path / "not-a-directory"
+    file_path.write_text("file", encoding="utf-8")
+    with pytest.raises(WorkerExecutionError, match="symlinks or non-directory"):
+        RootlessPodmanBackend._ensure_artifact_root(file_path / "exports")
+
+
+def test_host_artifact_export_handles_empty_missing_and_excess_manifests(
+    tmp_path: Path,
+) -> None:
+    backend = _backend()
+    assert backend._export_artifacts("container-id", _artifact_spec(tmp_path / "empty"), ()) == ()
+
+    missing_destination = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Missing destination",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+    )
+    with pytest.raises(WorkerExecutionError, match="No host artifact destination"):
+        backend._export_artifacts("container-id", missing_destination, (_artifact_reference(b"x"),))
+
+    payload = b""
+    references = tuple(
+        WorkerArtifactReference(
+            relative_path=f"artifact-{index}.bin",
+            display_name=f"artifact-{index}.bin",
+            media_type="application/octet-stream",
+            size_bytes=0,
+            sha256=hashlib.sha256(payload).hexdigest(),
+        )
+        for index in range(33)
+    )
+    with pytest.raises(WorkerExecutionError, match="too many artifacts"):
+        backend._export_artifacts("container-id", _artifact_spec(tmp_path / "many"), references)
+
+
+def test_host_artifact_export_rejects_duplicate_and_invalid_manifest_entries(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    backend = _backend()
+    destination = tmp_path / "exports"
+    spec = _artifact_spec(destination)
+    reference = _artifact_reference(b"x")
+    with pytest.raises(WorkerExecutionError, match="duplicate artifact paths"):
+        backend._export_artifacts("container-id", spec, (reference, reference))
+
+    invalid_reference = WorkerArtifactReference.model_construct(
+        relative_path="report.json",
+        display_name="report.json",
+        media_type="invalid media type",
+        size_bytes=1,
+        sha256="a" * 64,
+    )
+    with pytest.raises(WorkerExecutionError, match="invalid artifact metadata"):
+        backend._export_artifacts("container-id", spec, (invalid_reference,))
+
+
+@pytest.mark.parametrize(
+    ("copy_result", "message"),
+    [
+        (SimpleNamespace(returncode=1, stderr="copy failed"), "could not copy"),
+        (SimpleNamespace(returncode=0, stderr=""), "missing"),
+    ],
+)
+def test_host_artifact_export_rejects_failed_or_missing_podman_copy(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    copy_result: object,
+    message: str,
+) -> None:
+    backend = _backend()
+    destination = tmp_path / "exports"
+    reference = _artifact_reference(b"x")
+
+    def fake_copy(command: list[str], **_kwargs: object) -> object:
+        if message == "missing":
+            return copy_result
+        return copy_result
+
+    monkeypatch.setattr(podman_module.subprocess, "run", fake_copy)
+    with pytest.raises(WorkerExecutionError, match=message):
+        backend._export_artifacts("container-id", _artifact_spec(destination), (reference,))
+    assert list(destination.glob(".voxrigor-artifacts-*")) == []
+
+
+def test_host_artifact_export_rejects_symlinked_and_non_regular_copies(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    outside = tmp_path / "outside.txt"
+    outside.write_text("secret", encoding="utf-8")
+
+    def fake_symlink_copy(command: list[str], **_kwargs: object) -> object:
+        Path(command[-1]).symlink_to(outside)
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(podman_module.subprocess, "run", fake_symlink_copy)
+    with pytest.raises(WorkerExecutionError, match="not a regular file"):
+        _backend()._export_artifacts(
+            "container-id",
+            _artifact_spec(tmp_path / "symlink-exports"),
+            (_artifact_reference(b"secret"),),
+        )
+
+    def fake_directory_copy(command: list[str], **_kwargs: object) -> object:
+        Path(command[-1]).mkdir()
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(podman_module.subprocess, "run", fake_directory_copy)
+    with pytest.raises(WorkerExecutionError, match="not a regular file"):
+        _backend()._export_artifacts(
+            "container-id",
+            _artifact_spec(tmp_path / "directory-exports"),
+            (_artifact_reference(b"secret"),),
+        )
+
+
+def test_host_artifact_export_rejects_size_mismatch_and_copy_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    reference = _artifact_reference(b"expected")
+
+    def short_copy(command: list[str], **_kwargs: object) -> object:
+        Path(command[-1]).write_bytes(b"short")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(podman_module.subprocess, "run", short_copy)
+    with pytest.raises(WorkerExecutionError, match="size did not match"):
+        _backend()._export_artifacts(
+            "container-id",
+            _artifact_spec(tmp_path / "short-exports"),
+            (reference,),
+        )
+
+    def timeout_copy(*_args: object, **_kwargs: object) -> object:
+        raise subprocess.TimeoutExpired("podman cp", timeout=30)
+
+    monkeypatch.setattr(podman_module.subprocess, "run", timeout_copy)
+    with pytest.raises(WorkerExecutionError, match="Could not copy declared worker artifact"):
+        _backend()._export_artifacts(
+            "container-id",
+            _artifact_spec(tmp_path / "timeout-exports"),
+            (reference,),
+        )
+
+
+def test_host_artifact_export_cleans_staging_if_publish_rename_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = b"complete"
+
+    def fake_copy(command: list[str], **_kwargs: object) -> object:
+        Path(command[-1]).write_bytes(payload)
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(podman_module.subprocess, "run", fake_copy)
+    monkeypatch.setattr(
+        podman_module.os,
+        "rename",
+        lambda *_args: (_ for _ in ()).throw(OSError("rename failed")),
+    )
+    destination = tmp_path / "exports"
+    with pytest.raises(OSError, match="rename failed"):
+        _backend()._export_artifacts(
+            "container-id",
+            _artifact_spec(destination),
+            (_artifact_reference(payload),),
+        )
+    assert list(destination.glob(".voxrigor-artifacts-*")) == []
+    assert list(destination.glob("run-*")) == []
