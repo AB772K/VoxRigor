@@ -96,7 +96,6 @@ def test_worker_rejects_symlinked_artifact_files(tmp_path: Path) -> None:
         _artifact_references((_declaration("link.json"),), output_dir, 4096)
 
 
-
 def test_worker_rejects_missing_or_non_directory_output_roots(tmp_path: Path) -> None:
     missing_root = tmp_path / "missing"
     with pytest.raises(WorkerBootstrapError, match="output directory is unavailable"):

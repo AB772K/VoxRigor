@@ -1079,7 +1079,6 @@ def test_host_artifact_broker_rejects_artifacts_without_write_permission(
         _backend()._export_artifacts("container-id", spec, (_artifact_reference(b"x"),))
 
 
-
 def test_host_artifact_path_components_reject_unsafe_paths() -> None:
     assert RootlessPodmanBackend._safe_artifact_parts("evidence/report.json") == (
         "evidence",
