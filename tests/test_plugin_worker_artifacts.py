@@ -186,7 +186,6 @@ def test_worker_rejects_invalid_artifact_display_name_and_media_type(tmp_path: P
         _artifact_references((invalid_media_type,), output_dir, 4096)
 
 
-
 def test_worker_portable_artifact_path_fallback_validates_and_hashes_files(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
