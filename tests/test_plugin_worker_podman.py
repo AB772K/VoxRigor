@@ -25,6 +25,10 @@ def _backend() -> RootlessPodmanBackend:
 
 
 def _container_document(policy: IsolationPolicy) -> dict[str, object]:
+    temporary_size = max(
+        16 * 1024 * 1024,
+        min(policy.memory_bytes // 4, 64 * 1024 * 1024),
+    )
     return {
         "EffectiveCaps": [],
         "BoundingCaps": [],
@@ -51,7 +55,7 @@ def _container_document(policy: IsolationPolicy) -> dict[str, object]:
                 {"Name": "nofile", "Soft": policy.open_file_count, "Hard": policy.open_file_count},
             ],
             "Tmpfs": {
-                "/tmp": "rw,noexec,nosuid,nodev,size=16777216,mode=1777",
+                "/tmp": f"rw,noexec,nosuid,nodev,size={temporary_size},mode=1777",
                 "/output": f"ro,noexec,nosuid,nodev,size={policy.output_bytes},mode=0555",
             },
             "Binds": [],
@@ -229,8 +233,7 @@ def test_in_container_probe_script_is_valid_python() -> None:
     compile(script, "<voxrigor-podman-probe>", "exec")
     assert "/proc/self/uid_map" in script
     assert "/proc/self/gid_map" in script
-    assert "parent_uid=0" in script
-    assert "parent_gid=0" in script
+    assert "not parent_start <= 0 < parent_start + length" in script
     assert "parent_start + length" in script
     assert "memory.swap.max mismatch" in script
     assert "0 <= int(swap) <= 1" in script

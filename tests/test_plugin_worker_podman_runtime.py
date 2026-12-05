@@ -94,6 +94,10 @@ def _limits(policy: IsolationPolicy | None = None) -> WorkerResourceLimits:
 
 def _container_document(policy: IsolationPolicy | None = None) -> dict[str, object]:
     selected = policy or IsolationPolicy()
+    temporary_size = max(
+        16 * 1024 * 1024,
+        min(selected.memory_bytes // 4, 64 * 1024 * 1024),
+    )
     return {
         "HostConfig": {
             "ReadonlyRootfs": True,
@@ -127,7 +131,7 @@ def _container_document(policy: IsolationPolicy | None = None) -> dict[str, obje
                 },
             ],
             "Tmpfs": {
-                "/tmp": "rw,noexec,nosuid,nodev,size=16777216,mode=1777",
+                "/tmp": f"rw,noexec,nosuid,nodev,size={temporary_size},mode=1777",
                 "/output": f"ro,noexec,nosuid,nodev,size={selected.output_bytes},mode=0555",
             },
             "Binds": [],
