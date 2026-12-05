@@ -375,7 +375,36 @@ def test_container_output_mount_is_writable_only_for_explicit_artifact_permissio
     assert f"size={policy.output_bytes}" in output_spec
 
 
-def test_backend_refuses_unimplemented_network_and_write_capabilities() -> None:
+def test_backend_requires_explicit_destination_for_filesystem_write() -> None:
+    write_spec = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Worker security",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+    )
+    with pytest.raises(PodmanBackendError, match="host artifact destination"):
+        _backend()._validate_spec_permissions(write_spec)
+
+    valid_spec = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Worker security",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        artifact_directory=Path("/tmp/voxrigor-artifacts"),
+    )
+    _backend()._validate_spec_permissions(valid_spec)
+
+    invalid_destination = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.diagnostic",
+        project_name="Worker security",
+        artifact_directory=Path("/tmp/voxrigor-artifacts"),
+    )
+    with pytest.raises(PodmanBackendError, match="requires the explicit"):
+        _backend()._validate_spec_permissions(invalid_destination)
+
+
+def test_backend_still_refuses_network_capability() -> None:
     network_spec = WorkerExecutionSpec(
         plugin_id="demo.voice",
         test_id="demo.voice.diagnostic",
@@ -384,15 +413,6 @@ def test_backend_refuses_unimplemented_network_and_write_capabilities() -> None:
     )
     with pytest.raises(PodmanBackendError, match="network.loopback"):
         _backend().launch(network_spec)
-
-    write_spec = WorkerExecutionSpec(
-        plugin_id="demo.voice",
-        test_id="demo.voice.diagnostic",
-        project_name="Worker security",
-        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
-    )
-    with pytest.raises(PodmanBackendError, match="filesystem.write"):
-        _backend().launch(write_spec)
 
 
 @pytest.mark.parametrize(

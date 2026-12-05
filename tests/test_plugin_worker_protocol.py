@@ -21,6 +21,7 @@ from voxrigor.plugin_worker.protocol import (
     WorkerCancelled,
     WorkerCancelRequest,
     WorkerDescribeResponse,
+    WorkerArtifactReference,
     WorkerExecuteRequest,
     WorkerExecuteResponse,
     WorkerHello,
@@ -333,3 +334,69 @@ def test_worker_cancellation_messages_round_trip_with_matching_request_ids() -> 
 
     with pytest.raises(ValidationError):
         WorkerCancelRequest(request_id="not-a-request-id")
+
+
+
+def test_worker_artifact_reference_and_result_round_trip_over_bounded_jsonl() -> None:
+    artifact = WorkerArtifactReference(
+        relative_path="evidence/report.json",
+        display_name="report.json",
+        media_type="application/json",
+        size_bytes=7,
+        sha256=__import__("hashlib").sha256(b'{"ok":1}').hexdigest(),
+    )
+    response = WorkerExecuteResponse(
+        request_id=REQUEST_ID,
+        plugin_id="demo.voice",
+        test_id="demo.voice.diagnostic",
+        status=ResultStatus.INCONCLUSIVE,
+        artifacts=(artifact,),
+    )
+
+    decoded = decode_worker_frame(encode_worker_frame(response))
+
+    assert decoded == response
+    assert isinstance(decoded, WorkerExecuteResponse)
+    assert decoded.artifacts == (artifact,)
+
+
+@pytest.mark.parametrize(
+    "relative_path",
+    [
+        "../secret.txt",
+        "/absolute.txt",
+        "evidence/../secret.txt",
+        "evidence//report.json",
+        r"evidence\\report.json",
+        "C:/temp/report.json",
+    ],
+)
+def test_worker_artifact_reference_rejects_path_escape_and_non_normalized_paths(
+    relative_path: str,
+) -> None:
+    with pytest.raises(ValidationError, match="normalized path"):
+        WorkerArtifactReference(
+            relative_path=relative_path,
+            display_name="report.json",
+            media_type="application/json",
+            size_bytes=1,
+            sha256="a" * 64,
+        )
+
+
+def test_worker_execute_response_rejects_duplicate_artifact_paths() -> None:
+    artifact = WorkerArtifactReference(
+        relative_path="report.json",
+        display_name="report.json",
+        media_type="application/json",
+        size_bytes=1,
+        sha256="a" * 64,
+    )
+    with pytest.raises(ValidationError, match="duplicate relative paths"):
+        WorkerExecuteResponse(
+            request_id=REQUEST_ID,
+            plugin_id="demo.voice",
+            test_id="demo.voice.diagnostic",
+            status=ResultStatus.INCONCLUSIVE,
+            artifacts=(artifact, artifact),
+        )

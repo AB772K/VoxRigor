@@ -35,6 +35,7 @@ from voxrigor.plugin_worker.protocol import (
     WORKER_PROTOCOL_VERSION,
     StagedInputReference,
     WorkerCancelled,
+    WorkerArtifactReference,
     WorkerCancelRequest,
     WorkerDescribeRequest,
     WorkerDescribeResponse,
@@ -49,7 +50,7 @@ from voxrigor.plugin_worker.protocol import (
     WorkerShutdownResponse,
     encode_worker_frame,
 )
-from voxrigor.plugins import PLUGIN_API_VERSION, PluginMetadata
+from voxrigor.plugins import PLUGIN_API_VERSION, PluginMetadata, PluginPermission
 
 IMAGE = "registry.example.invalid/voxrigor-worker@sha256:" + "a" * 64
 REQUEST_ID = "123e4567-e89b-42d3-a456-426614174000"
@@ -961,3 +962,116 @@ def test_execute_isolated_plugin_test_discards_result_when_cancel_is_requested_d
         )
 
     assert fake.closed is True
+
+
+
+def _artifact_reference(payload: bytes, relative_path: str = "evidence/report.json") -> WorkerArtifactReference:
+    return WorkerArtifactReference(
+        relative_path=relative_path,
+        display_name="report.json",
+        media_type="application/json",
+        size_bytes=len(payload),
+        sha256=hashlib.sha256(payload).hexdigest(),
+    )
+
+
+def _artifact_spec(destination: Path, policy: IsolationPolicy | None = None) -> WorkerExecutionSpec:
+    return WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Artifact broker unit test",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        policy=policy or IsolationPolicy(),
+        artifact_directory=destination,
+    )
+
+
+def test_host_artifact_broker_copies_and_revalidates_declared_files(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = b'{"artifact":"voxrigor","validated":true}\n'
+    destination = tmp_path / "exports"
+    spec = _artifact_spec(destination)
+    reference = _artifact_reference(payload)
+
+    def fake_podman_cp(command: list[str], **_kwargs: object) -> object:
+        assert command[0:2] == ["podman", "cp"]
+        assert command[2] == f"container-id:/output/{reference.relative_path}"
+        Path(command[-1]).write_bytes(payload)
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(podman_module.subprocess, "run", fake_podman_cp)
+    exported = _backend()._export_artifacts("container-id", spec, (reference,))
+
+    assert len(exported) == 1
+    artifact = exported[0]
+    assert artifact.reference == reference
+    assert artifact.path.read_bytes() == payload
+    assert artifact.path.is_file()
+    assert not artifact.path.is_symlink()
+    assert artifact.path.stat().st_mode & 0o777 == 0o600
+    assert artifact.path.is_relative_to(destination)
+    assert len(list(destination.glob("run-*"))) == 1
+
+
+def test_host_artifact_broker_discards_staging_when_hash_does_not_match(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = b"expected"
+    spec = _artifact_spec(tmp_path / "exports")
+    reference = _artifact_reference(payload)
+
+    def fake_podman_cp(command: list[str], **_kwargs: object) -> object:
+        Path(command[-1]).write_bytes(b"tampered")
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(podman_module.subprocess, "run", fake_podman_cp)
+    with pytest.raises(WorkerExecutionError, match="hash did not match"):
+        _backend()._export_artifacts("container-id", spec, (reference,))
+
+    assert list((tmp_path / "exports").glob("run-*")) == []
+    assert list((tmp_path / "exports").glob(".voxrigor-artifacts-*")) == []
+
+
+def test_host_artifact_broker_enforces_aggregate_output_quota_before_copy(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    spec = _artifact_spec(tmp_path / "exports", IsolationPolicy(output_bytes=4096))
+    first = WorkerArtifactReference(
+        relative_path="a.bin",
+        display_name="a.bin",
+        media_type="application/octet-stream",
+        size_bytes=3000,
+        sha256="a" * 64,
+    )
+    second = WorkerArtifactReference(
+        relative_path="b.bin",
+        display_name="b.bin",
+        media_type="application/octet-stream",
+        size_bytes=1500,
+        sha256="b" * 64,
+    )
+    monkeypatch.setattr(
+        podman_module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("copy should not run")),
+    )
+
+    with pytest.raises(WorkerExecutionError, match="output byte quota"):
+        _backend()._export_artifacts("container-id", spec, (first, second))
+
+
+def test_host_artifact_broker_rejects_artifacts_without_write_permission(
+    tmp_path: Path,
+) -> None:
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.diagnostic",
+        project_name="No write permission",
+        artifact_directory=tmp_path / "exports",
+    )
+    with pytest.raises(WorkerExecutionError, match="filesystem.write"):
+        _backend()._export_artifacts("container-id", spec, (_artifact_reference(b"x"),))
