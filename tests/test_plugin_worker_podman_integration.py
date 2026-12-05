@@ -2,12 +2,18 @@ from __future__ import annotations
 
 import os
 import socket
+import subprocess
 import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, Future
 
 import pytest
 
+from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.podman import (
     RootlessPodmanBackend,
+    WorkerExecutionCancelled,
     WorkerExecutionSpec,
     execute_isolated_plugin_test,
 )
@@ -44,3 +50,111 @@ def test_real_rootless_worker_denies_host_file_and_host_loopback_access() -> Non
     assert result.measurements["host_sentinel_readable"] is False
     assert result.measurements["host_loopback_reachable"] is False
     assert result.status.value == "inconclusive"
+
+
+
+def _request_cancellation_when_worker_is_running(
+    cancellation_event: threading.Event,
+    worker_future: Future[object],
+) -> None:
+    """Wait for the one-shot worker container, then request cancellation."""
+
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        if worker_future.done():
+            # Surface an early worker failure rather than masking it as a
+            # cancellation-test timeout.
+            worker_future.result()
+            raise AssertionError("Worker completed before the cancellation request was sent")
+
+        completed = subprocess.run(
+            [
+                "podman",
+                "ps",
+                "--filter",
+                "name=voxrigor-plugin-",
+                "--format",
+                "{{.Names}}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        assert completed.returncode == 0, completed.stderr
+        if completed.stdout.strip():
+            # Allow the describe handshake and test call to enter the plugin
+            # before sending the control frame.
+            time.sleep(1.5)
+            cancellation_event.set()
+            return
+        time.sleep(0.2)
+
+    cancellation_event.set()
+    raise AssertionError("No running plugin worker container appeared for cancellation")
+
+
+def _assert_no_worker_containers_remain() -> None:
+    """Ensure cancellation cleanup removed the isolated worker container."""
+
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        completed = subprocess.run(
+            [
+                "podman",
+                "ps",
+                "--all",
+                "--filter",
+                "name=voxrigor-plugin-",
+                "--format",
+                "{{.ID}}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        assert completed.returncode == 0, completed.stderr
+        if not completed.stdout.strip():
+            return
+        time.sleep(0.2)
+    raise AssertionError("A plugin worker container remained after cancellation cleanup")
+
+
+def _run_real_worker_cancellation_probe(test_id: str, expected_error: str) -> None:
+    image = os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
+    backend = RootlessPodmanBackend(worker_image=image)
+    cancellation_event = threading.Event()
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id=test_id,
+        project_name=f"Real Podman cancellation probe: {test_id}",
+        policy=IsolationPolicy(wall_time_seconds=30, cpu_time_seconds=30),
+    )
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        worker_future = executor.submit(
+            execute_isolated_plugin_test,
+            backend,
+            spec,
+            cancellation_event=cancellation_event,
+        )
+        _request_cancellation_when_worker_is_running(cancellation_event, worker_future)
+        with pytest.raises(WorkerExecutionCancelled, match=expected_error):
+            worker_future.result(timeout=20)
+
+    _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_honours_cooperative_cancellation() -> None:
+    _run_real_worker_cancellation_probe(
+        "demo.voice.cooperative-cancellation-probe",
+        "acknowledged the operator",
+    )
+
+
+def test_real_rootless_worker_terminates_non_cooperative_plugin() -> None:
+    _run_real_worker_cancellation_probe(
+        "demo.voice.noncooperative-cancellation-probe",
+        "did not acknowledge cancellation within the grace period",
+    )

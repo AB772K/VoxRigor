@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import time
 from pathlib import Path
 
 from voxrigor.models import ResultStatus, TestDescriptor
@@ -74,6 +75,39 @@ class WorkerBoundaryProbe:
         )
 
 
+class CooperativeCancellationProbe:
+    """Wait indefinitely but stop when the host's cancellation token is set."""
+
+    descriptor = TestDescriptor(
+        test_id="demo.voice.cooperative-cancellation-probe",
+        version="0.1.0",
+        name="Cooperative cancellation probe",
+        category="worker_lifecycle",
+        description="Exercises the host-to-worker cooperative cancellation path.",
+    )
+
+    def execute(self, context: TestContext) -> TestOutcome:
+        while True:
+            context.cancellation.raise_if_cancelled()
+            time.sleep(0.01)
+
+
+class NonCooperativeCancellationProbe:
+    """Ignore the cancellation token so the host must terminate the container."""
+
+    descriptor = TestDescriptor(
+        test_id="demo.voice.noncooperative-cancellation-probe",
+        version="0.1.0",
+        name="Non-cooperative cancellation probe",
+        category="worker_lifecycle",
+        description="Exercises host-enforced termination when a plugin ignores cancellation.",
+    )
+
+    def execute(self, context: TestContext) -> TestOutcome:
+        while True:
+            time.sleep(0.05)
+
+
 class DemoVoicePlugin:
     """Example external plugin exposing diagnostics and a boundary probe, with no permissions."""
 
@@ -90,6 +124,8 @@ class DemoVoicePlugin:
     def register(self, context: PluginRegistrationContext) -> None:
         context.register(PluginContractDiagnostic())
         context.register(WorkerBoundaryProbe())
+        context.register(CooperativeCancellationProbe())
+        context.register(NonCooperativeCancellationProbe())
 
 
 def create_plugin() -> DemoVoicePlugin:
