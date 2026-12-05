@@ -980,10 +980,8 @@ class RootlessPodmanBackend:
             try:
                 metadata = current.lstat()
             except FileNotFoundError:
-                try:
+                with contextlib.suppress(FileExistsError):
                     current.mkdir(mode=0o700)
-                except FileExistsError:
-                    pass
                 metadata = current.lstat()
             except OSError as exc:
                 raise WorkerExecutionError("Could not inspect artifact destination") from exc
@@ -1041,10 +1039,8 @@ class RootlessPodmanBackend:
                 target = stage_root
                 for part in parts[:-1]:
                     target = target / part
-                    try:
+                    with contextlib.suppress(FileExistsError):
                         target.mkdir(mode=0o700)
-                    except FileExistsError:
-                        pass
                     metadata = target.lstat()
                     if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
                         raise WorkerExecutionError("Artifact staging path is not a real directory")
