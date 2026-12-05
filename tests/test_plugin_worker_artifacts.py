@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
 import pytest
@@ -183,3 +184,48 @@ def test_worker_rejects_invalid_artifact_display_name_and_media_type(tmp_path: P
     )
     with pytest.raises(WorkerBootstrapError, match="invalid output artifact metadata"):
         _artifact_references((invalid_media_type,), output_dir, 4096)
+
+
+
+def test_worker_portable_artifact_path_fallback_validates_and_hashes_files(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    output_dir = tmp_path / "output"
+    evidence = output_dir / "evidence"
+    evidence.mkdir(parents=True)
+    payload = b'{"portable":true}\n'
+    (evidence / "report.json").write_bytes(payload)
+
+    # Force the portable path walk on Linux, where the secure openat branch
+    # would normally be selected. This keeps the fallback covered in Linux CI.
+    monkeypatch.setattr(os, "supports_dir_fd", set())
+    references = _artifact_references((_declaration(),), output_dir, len(payload))
+
+    assert len(references) == 1
+    assert references[0].relative_path == "evidence/report.json"
+    assert references[0].size_bytes == len(payload)
+    assert references[0].sha256 == hashlib.sha256(payload).hexdigest()
+
+
+def test_worker_portable_artifact_path_fallback_rejects_symlinks_and_quota_overflow(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(os, "supports_dir_fd", set())
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+
+    secret = tmp_path / "secret.json"
+    secret.write_text("secret", encoding="utf-8")
+    try:
+        (output_dir / "link.json").symlink_to(secret)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+
+    with pytest.raises(WorkerBootstrapError, match="Symbolic links"):
+        _artifact_references((_declaration("link.json"),), output_dir, 4096)
+
+    (output_dir / "large.json").write_bytes(b"12345")
+    with pytest.raises(WorkerBootstrapError, match="byte quota"):
+        _artifact_references((_declaration("large.json"),), output_dir, 4)
