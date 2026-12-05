@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import io
 import json
 import subprocess
@@ -1012,7 +1013,8 @@ def test_host_artifact_broker_copies_and_revalidates_declared_files(
     assert artifact.path.read_bytes() == payload
     assert artifact.path.is_file()
     assert not artifact.path.is_symlink()
-    assert artifact.path.stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":
+        assert artifact.path.stat().st_mode & 0o777 == 0o600
     assert artifact.path.is_relative_to(destination)
     assert len(list(destination.glob("run-*"))) == 1
 
