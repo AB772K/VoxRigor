@@ -241,47 +241,123 @@ def _artifact_references(
             raise WorkerBootstrapError("Plugin declared a duplicate artifact path")
         seen_paths.add(relative_path)
 
-        candidate = root.joinpath(*parts)
-        current = root
-        for part in parts:
-            current = current / part
+        remaining_bytes = output_limit_bytes - total_bytes
+        digest = hashlib.sha256()
+        counted = 0
+        secure_dirfd = (
+            hasattr(os, "O_DIRECTORY")
+            and hasattr(os, "O_NOFOLLOW")
+            and os.open in os.supports_dir_fd
+        )
+        if secure_dirfd:
+            descriptors: list[int] = []
+            directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
             try:
-                current_stat = current.lstat()
+                current_fd = os.open(root, directory_flags)
+                descriptors.append(current_fd)
+                if not stat.S_ISDIR(os.fstat(current_fd).st_mode):
+                    raise WorkerBootstrapError("Worker output root is not a real directory")
+                for part in parts[:-1]:
+                    current_fd = os.open(
+                        part,
+                        directory_flags,
+                        dir_fd=current_fd,
+                    )
+                    descriptors.append(current_fd)
+                file_fd = os.open(
+                    parts[-1],
+                    os.O_RDONLY | os.O_NOFOLLOW,
+                    dir_fd=current_fd,
+                )
+                descriptors.append(file_fd)
+                file_stat = os.fstat(file_fd)
+                if not stat.S_ISREG(file_stat.st_mode):
+                    raise WorkerBootstrapError(
+                        "Declared output artifact must be a regular file"
+                    )
+                if file_stat.st_size > remaining_bytes:
+                    raise WorkerBootstrapError(
+                        "Declared output artifacts exceed the configured byte quota"
+                    )
+                with os.fdopen(os.dup(file_fd), "rb") as stream:
+                    while block := stream.read(1024 * 1024):
+                        counted += len(block)
+                        if counted > remaining_bytes:
+                            raise WorkerBootstrapError(
+                                "Output artifact exceeded the configured byte quota"
+                            )
+                        digest.update(block)
+                final_stat = os.fstat(file_fd)
+                if counted != file_stat.st_size or final_stat.st_size != file_stat.st_size:
+                    raise WorkerBootstrapError(
+                        "Output artifact changed while its metadata was collected"
+                    )
             except OSError as exc:
-                raise WorkerBootstrapError("Declared output artifact does not exist") from exc
-            if stat.S_ISLNK(current_stat.st_mode):
-                raise WorkerBootstrapError("Symbolic links are not permitted in output artifacts")
-        try:
-            resolved = candidate.resolve(strict=True)
-            file_stat = candidate.lstat()
-        except OSError as exc:
-            raise WorkerBootstrapError("Declared output artifact is unavailable") from exc
-        if not resolved.is_relative_to(root_resolved):
-            raise WorkerBootstrapError("Declared output artifact escaped the output directory")
-        if not stat.S_ISREG(file_stat.st_mode):
-            raise WorkerBootstrapError("Declared output artifact must be a regular file")
-        if file_stat.st_size > output_limit_bytes - total_bytes:
-            raise WorkerBootstrapError("Declared output artifacts exceed the configured byte quota")
-
-        try:
-            descriptor = os.open(candidate, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-            digest = hashlib.sha256()
-            counted = 0
-            with os.fdopen(descriptor, "rb") as stream:
-                opened_stat = os.fstat(stream.fileno())
-                if not stat.S_ISREG(opened_stat.st_mode):
-                    raise WorkerBootstrapError("Opened output artifact is not a regular file")
-                while block := stream.read(1024 * 1024):
-                    counted += len(block)
-                    if counted > output_limit_bytes - total_bytes:
+                raise WorkerBootstrapError(
+                    "Could not safely open declared output artifact beneath /output"
+                ) from exc
+            finally:
+                for descriptor in reversed(descriptors):
+                    with contextlib.suppress(OSError):
+                        os.close(descriptor)
+        else:
+            # This fallback supports SDK unit tests on non-POSIX hosts. The
+            # real worker backend is native Linux and uses descriptor-relative
+            # traversal with O_NOFOLLOW on every path component above.
+            candidate = root.joinpath(*parts)
+            current = root
+            try:
+                for part in parts:
+                    current = current / part
+                    current_stat = current.lstat()
+                    if stat.S_ISLNK(current_stat.st_mode):
                         raise WorkerBootstrapError(
-                            "Output artifact exceeded the configured byte quota"
+                            "Symbolic links are not permitted in output artifacts"
                         )
-                    digest.update(block)
-        except OSError as exc:
-            raise WorkerBootstrapError("Could not read declared output artifact safely") from exc
-        if counted != file_stat.st_size:
-            raise WorkerBootstrapError("Output artifact changed while its metadata was collected")
+                resolved = candidate.resolve(strict=True)
+                file_stat = candidate.lstat()
+            except OSError as exc:
+                raise WorkerBootstrapError(
+                    "Declared output artifact is unavailable"
+                ) from exc
+            if not resolved.is_relative_to(root_resolved):
+                raise WorkerBootstrapError(
+                    "Declared output artifact escaped the output directory"
+                )
+            if not stat.S_ISREG(file_stat.st_mode):
+                raise WorkerBootstrapError(
+                    "Declared output artifact must be a regular file"
+                )
+            if file_stat.st_size > remaining_bytes:
+                raise WorkerBootstrapError(
+                    "Declared output artifacts exceed the configured byte quota"
+                )
+            try:
+                descriptor = os.open(
+                    candidate,
+                    os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+                )
+                with os.fdopen(descriptor, "rb") as stream:
+                    opened_stat = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(opened_stat.st_mode):
+                        raise WorkerBootstrapError(
+                            "Opened output artifact is not a regular file"
+                        )
+                    while block := stream.read(1024 * 1024):
+                        counted += len(block)
+                        if counted > remaining_bytes:
+                            raise WorkerBootstrapError(
+                                "Output artifact exceeded the configured byte quota"
+                            )
+                        digest.update(block)
+            except OSError as exc:
+                raise WorkerBootstrapError(
+                    "Could not read declared output artifact safely"
+                ) from exc
+            if counted != file_stat.st_size:
+                raise WorkerBootstrapError(
+                    "Output artifact changed while its metadata was collected"
+                )
         total_bytes += counted
         try:
             reference = WorkerArtifactReference(
