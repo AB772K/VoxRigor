@@ -251,7 +251,8 @@ def _artifact_references(
         )
         if secure_dirfd:
             descriptors: list[int] = []
-            directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+            no_follow_flag = getattr(os, "O_NOFOLLOW", 0)
+            directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | no_follow_flag
             try:
                 current_fd = os.open(root, directory_flags)
                 descriptors.append(current_fd)
@@ -266,7 +267,7 @@ def _artifact_references(
                     descriptors.append(current_fd)
                 file_fd = os.open(
                     parts[-1],
-                    os.O_RDONLY | os.O_NOFOLLOW,
+                    os.O_RDONLY | no_follow_flag,
                     dir_fd=current_fd,
                 )
                 descriptors.append(file_fd)
