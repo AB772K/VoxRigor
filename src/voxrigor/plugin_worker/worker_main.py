@@ -246,6 +246,10 @@ def serve() -> int:
                         pending_cancel_request_id = message.request_id
                         continue
             incoming.put(message)
+            if isinstance(message, WorkerShutdownRequest):
+                # A one-shot worker must not leave a daemon thread blocked on
+                # buffered stdin while the interpreter shuts down.
+                return
 
     reader = threading.Thread(
         target=read_host_messages,
@@ -275,6 +279,9 @@ def serve() -> int:
         message = item
 
         if isinstance(message, WorkerShutdownRequest):
+            reader.join(timeout=1.0)
+            if reader.is_alive():
+                return 2
             write_worker_message(sys.stdout.buffer, WorkerShutdownResponse())
             return 0
 

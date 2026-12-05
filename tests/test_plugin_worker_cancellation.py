@@ -121,3 +121,34 @@ def test_worker_accepts_host_cancellation_during_plugin_execution(monkeypatch) -
     assert messages[1].request_id == REQUEST_ID
     assert isinstance(messages[2], WorkerCancelled)
     assert messages[2].request_id == EXECUTE_ID
+
+
+
+def test_worker_stops_protocol_reader_before_acknowledging_shutdown(monkeypatch) -> None:
+    shutdown_frame = encode_worker_frame(WorkerShutdownRequest())
+
+    class ShutdownOnlyInput:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def readline(self, _size: int = -1) -> bytes:
+            self.calls += 1
+            if self.calls == 1:
+                return shutdown_frame
+            raise AssertionError("Worker reader attempted to read after shutdown")
+
+    input_stream = ShutdownOnlyInput()
+    output_stream = BytesIO()
+    monkeypatch.setattr(worker_main.sys, "stdin", SimpleNamespace(buffer=input_stream))
+    monkeypatch.setattr(worker_main.sys, "stdout", SimpleNamespace(buffer=output_stream))
+
+    assert worker_main.serve() == 0
+    assert input_stream.calls == 1
+
+    output_stream.seek(0)
+    messages = []
+    while (message := read_worker_message(output_stream)) is not None:
+        messages.append(message)
+
+    assert isinstance(messages[0], WorkerHello)
+    assert isinstance(messages[1], WorkerShutdownResponse)
