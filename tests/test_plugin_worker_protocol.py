@@ -401,7 +401,6 @@ def test_worker_execute_response_rejects_duplicate_artifact_paths() -> None:
         )
 
 
-
 @pytest.mark.parametrize(
     ("display_name", "media_type"),
     [
