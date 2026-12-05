@@ -1288,7 +1288,6 @@ def test_host_artifact_export_cleans_staging_if_publish_rename_fails(
     assert list(destination.glob("run-*")) == []
 
 
-
 def test_host_artifact_root_surfaces_permission_errors(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
