@@ -234,7 +234,9 @@ def _artifact_references(
             or any(part in {"", ".", ".."} for part in parts)
             or any(ord(character) < 32 for character in relative_path)
         ):
-            raise WorkerBootstrapError("Plugin artifact path is not a normalized path beneath /output")
+            raise WorkerBootstrapError(
+                "Plugin artifact path is not a normalized path beneath /output"
+            )
         if relative_path in seen_paths:
             raise WorkerBootstrapError("Plugin declared a duplicate artifact path")
         seen_paths.add(relative_path)
@@ -272,7 +274,9 @@ def _artifact_references(
                 while block := stream.read(1024 * 1024):
                     counted += len(block)
                     if counted > output_limit_bytes - total_bytes:
-                        raise WorkerBootstrapError("Output artifact exceeded the configured byte quota")
+                        raise WorkerBootstrapError(
+                            "Output artifact exceeded the configured byte quota"
+                        )
                     digest.update(block)
         except OSError as exc:
             raise WorkerBootstrapError("Could not read declared output artifact safely") from exc

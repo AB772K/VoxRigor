@@ -134,7 +134,6 @@ def create_plugin() -> DemoVoicePlugin:
     return DemoVoicePlugin()
 
 
-
 class ArtifactExportProbe:
     """Write one declared report file into the worker's bounded output tmpfs."""
 

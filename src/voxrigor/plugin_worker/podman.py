@@ -451,7 +451,11 @@ class RootlessPodmanBackend:
         uid = str(_CONTAINER_UID)
         gid = str(_CONTAINER_GID)
         temporary_size = max(16 * 1024 * 1024, min(policy.memory_bytes // 4, 64 * 1024 * 1024))
-        output_mode = "rw,noexec,nosuid,nodev,size={size},mode=1777" if output_writable else "ro,noexec,nosuid,nodev,size={size},mode=0555"
+        output_mode = (
+            "rw,noexec,nosuid,nodev,size={size},mode=1777"
+            if output_writable
+            else "ro,noexec,nosuid,nodev,size={size},mode=0555"
+        )
         output_mount = "/output:" + output_mode.format(size=policy.output_bytes)
         # Podman accepts the tmpfs mode flag but rejects Docker-style uid/gid
         # mount options. A sticky world-writable /tmp is safe within this
@@ -1075,17 +1079,23 @@ class RootlessPodmanBackend:
                 if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
                     raise WorkerExecutionError("Copied worker artifact is not a regular file")
                 if metadata.st_size != reference.size_bytes:
-                    raise WorkerExecutionError("Copied worker artifact size did not match its manifest")
+                    raise WorkerExecutionError(
+                        "Copied worker artifact size did not match its manifest"
+                    )
                 digest = hashlib.sha256()
                 copied_bytes = 0
                 with destination.open("rb") as stream:
                     for block in iter(lambda: stream.read(1024 * 1024), b""):
                         copied_bytes += len(block)
                         if copied_bytes > reference.size_bytes:
-                            raise WorkerExecutionError("Copied worker artifact exceeded its declared size")
+                            raise WorkerExecutionError(
+                                "Copied worker artifact exceeded its declared size"
+                            )
                         digest.update(block)
                 if copied_bytes != reference.size_bytes or digest.hexdigest() != reference.sha256:
-                    raise WorkerExecutionError("Copied worker artifact hash did not match its manifest")
+                    raise WorkerExecutionError(
+                        "Copied worker artifact hash did not match its manifest"
+                    )
                 os.chmod(destination, 0o600)
                 staged.append((reference, destination))
 

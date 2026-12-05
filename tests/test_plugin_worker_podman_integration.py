@@ -162,7 +162,6 @@ def test_real_rootless_worker_terminates_non_cooperative_plugin() -> None:
     )
 
 
-
 def test_real_rootless_worker_exports_host_validated_artifact(tmp_path) -> None:
     image = os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
     backend = RootlessPodmanBackend(worker_image=image)

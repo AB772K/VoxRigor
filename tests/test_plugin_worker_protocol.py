@@ -336,7 +336,6 @@ def test_worker_cancellation_messages_round_trip_with_matching_request_ids() -> 
         WorkerCancelRequest(request_id="not-a-request-id")
 
 
-
 def test_worker_artifact_reference_and_result_round_trip_over_bounded_jsonl() -> None:
     artifact = WorkerArtifactReference(
         relative_path="evidence/report.json",

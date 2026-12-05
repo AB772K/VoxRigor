@@ -964,7 +964,9 @@ def test_execute_isolated_plugin_test_discards_result_when_cancel_is_requested_d
 
 
 
-def _artifact_reference(payload: bytes, relative_path: str = "evidence/report.json") -> WorkerArtifactReference:
+def _artifact_reference(
+    payload: bytes, relative_path: str = "evidence/report.json"
+) -> WorkerArtifactReference:
     return WorkerArtifactReference(
         relative_path=relative_path,
         display_name="report.json",
