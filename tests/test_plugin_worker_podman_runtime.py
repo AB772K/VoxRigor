@@ -1286,3 +1286,41 @@ def test_host_artifact_export_cleans_staging_if_publish_rename_fails(
         )
     assert list(destination.glob(".voxrigor-artifacts-*")) == []
     assert list(destination.glob("run-*")) == []
+
+
+
+def test_host_artifact_root_surfaces_permission_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    original_lstat = Path.lstat
+    denied = tmp_path / "denied"
+
+    def fake_lstat(path: Path) -> object:
+        if path == denied:
+            raise PermissionError("permission denied")
+        return original_lstat(path)
+
+    monkeypatch.setattr(Path, "lstat", fake_lstat)
+    with pytest.raises(WorkerExecutionError, match="Could not inspect artifact destination"):
+        RootlessPodmanBackend._ensure_artifact_root(denied / "exports")
+
+
+def test_host_artifact_export_cleans_staging_on_podman_os_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = b"artifact"
+
+    def fake_copy(*_args: object, **_kwargs: object) -> object:
+        raise OSError("podman unavailable")
+
+    monkeypatch.setattr(podman_module.subprocess, "run", fake_copy)
+    destination = tmp_path / "exports"
+    with pytest.raises(WorkerExecutionError, match="Could not copy declared worker artifact"):
+        _backend()._export_artifacts(
+            "container-id",
+            _artifact_spec(destination),
+            (_artifact_reference(payload),),
+        )
+    assert list(destination.glob(".voxrigor-artifacts-*")) == []

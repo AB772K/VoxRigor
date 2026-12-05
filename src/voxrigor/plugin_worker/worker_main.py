@@ -260,11 +260,30 @@ def _artifact_references(
                 if not stat.S_ISDIR(os.fstat(current_fd).st_mode):
                     raise WorkerBootstrapError("Worker output root is not a real directory")
                 for part in parts[:-1]:
-                    current_fd = os.open(
-                        part,
-                        directory_flags,
-                        dir_fd=current_fd,
-                    )
+                    parent_fd = current_fd
+                    try:
+                        current_fd = os.open(
+                            part,
+                            directory_flags,
+                            dir_fd=parent_fd,
+                        )
+                    except OSError as exc:
+                        # Linux may report ENOTDIR for O_DIRECTORY|O_NOFOLLOW
+                        # when the component is a symlink. Inspect the same
+                        # component relative to the already-open parent fd.
+                        try:
+                            component_stat = os.stat(
+                                part,
+                                dir_fd=parent_fd,
+                                follow_symlinks=False,
+                            )
+                        except OSError:
+                            raise exc
+                        if stat.S_ISLNK(component_stat.st_mode):
+                            raise WorkerBootstrapError(
+                                "Symbolic links are not permitted in output artifacts"
+                            ) from exc
+                        raise
                     descriptors.append(current_fd)
                 file_fd = os.open(
                     parts[-1],
