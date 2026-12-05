@@ -549,7 +549,7 @@ def serve() -> int:
                 staged_inputs = _staged_test_inputs(message)
                 output_dir = (
                     Path("/output")
-                    if PluginPermission.FILESYSTEM_WRITE in message.granted_permissions
+                    if PluginPermission.FILESYSTEM_WRITE in metadata.required_permissions
                     else None
                 )
                 context = TestContext(

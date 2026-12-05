@@ -1157,7 +1157,12 @@ class RootlessPodmanBackend:
                 "Initial worker policy denies network, microphone and host filesystem"
             )
         if PluginPermission.FILESYSTEM_WRITE in spec.granted_permissions:
-            self._ensure_artifact_root(Path(spec.artifact_directory))
+            artifact_directory = spec.artifact_directory
+            if artifact_directory is None:
+                raise PodmanBackendError(
+                    "filesystem.write requires an explicit host artifact destination"
+                )
+            self._ensure_artifact_root(artifact_directory)
         staged_directory, staged_mounts = self._copy_staged_inputs(spec.staged_inputs)
         name = f"voxrigor-plugin-{uuid4().hex[:20]}"
         return _WorkerSession(self, name, spec, staged_directory, staged_mounts)
