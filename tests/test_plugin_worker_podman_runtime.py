@@ -110,6 +110,7 @@ def _container_document(policy: IsolationPolicy | None = None) -> dict[str, obje
                 "GidMap": ["0:1:65536"],
             },
             "CapDrop": ["ALL"],
+            "CapAdd": [],
             "SecurityOpt": ["no-new-privileges"],
             "LogConfig": {"Type": "none"},
             "Devices": [],
@@ -582,10 +583,17 @@ def test_worker_session_protocol_reader_stderr_and_send_receive(
         worker_version="0.2.0",
         plugin_api_version=PLUGIN_API_VERSION,
     )
-    session._read_protocol(io.BytesIO(encode_worker_frame(hello)))
+    reader = threading.Thread(
+        target=session._read_protocol,
+        args=(io.BytesIO(encode_worker_frame(hello)),),
+        daemon=True,
+    )
+    reader.start()
     assert session.receive(0.2) == hello
     with pytest.raises(WorkerExecutionError, match="closed"):
         session.receive(0.2)
+    reader.join(timeout=1)
+    assert not reader.is_alive()
 
     session._read_stderr(io.BytesIO(b"diagnostic output"))
     assert "diagnostic output" in session.stderr_excerpt
