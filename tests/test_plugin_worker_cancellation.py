@@ -15,6 +15,8 @@ from voxrigor.plugin_worker.protocol import (
     WorkerExecuteRequest,
     WorkerHello,
     WorkerResourceLimits,
+    WorkerShutdownRequest,
+    WorkerShutdownResponse,
     encode_worker_frame,
     read_worker_message,
 )
