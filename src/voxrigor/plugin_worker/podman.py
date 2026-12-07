@@ -526,9 +526,7 @@ class RootlessPodmanBackend:
                 else None
             ),
             error=(
-                error_value.strip().replace("\n", " ")[:200]
-                if isinstance(error_value, str)
-                else ""
+                error_value.strip().replace("\n", " ")[:200] if isinstance(error_value, str) else ""
             ),
         )
 
