@@ -233,6 +233,8 @@ def test_appcontainer_profile_rejects_close_while_launch_attributes_are_open(
         profile.delete_profile()
 
     attributes.close()
+    with pytest.raises(WindowsAppContainerError, match="Release the AppContainer SID"):
+        profile.delete_profile()
     profile.close()
     assert advapi32.freed_sids == [0x12345678]
     assert len(kernel32.deleted_lists) == 1
