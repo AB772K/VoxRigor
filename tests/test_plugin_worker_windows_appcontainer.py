@@ -158,7 +158,11 @@ def test_appcontainer_profiles_fail_closed_on_non_windows_hosts(
         "name-with-emoji-🔒",
     ],
 )
-def test_appcontainer_profile_rejects_invalid_names(name: str) -> None:
+def test_appcontainer_profile_rejects_invalid_names(
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+) -> None:
+    _fake_apis(monkeypatch)
     with pytest.raises(ValueError, match="AppContainer name"):
         WindowsAppContainerProfile.__new__(WindowsAppContainerProfile).__init__(name)
 
