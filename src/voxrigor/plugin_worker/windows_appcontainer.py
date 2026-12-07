@@ -15,7 +15,7 @@ import re
 from collections.abc import Callable
 from typing import Any, cast
 
-_APP_CONTAINER_NAME = re.compile(r"[-_. A-Za-z0-9]+\\Z", re.ASCII)
+_APP_CONTAINER_NAME = re.compile(r"[-_. A-Za-z0-9]+\Z", re.ASCII)
 _HRESULT_S_OK = 0
 _HRESULT_ALREADY_EXISTS = 0x800700B7
 _ERROR_INSUFFICIENT_BUFFER = 122
