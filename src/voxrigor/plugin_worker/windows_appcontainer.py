@@ -13,7 +13,7 @@ import contextlib
 import ctypes
 import os
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any, cast
 
 _APP_CONTAINER_NAME = re.compile(r"[-_. A-Za-z0-9]+\Z", re.ASCII)
@@ -21,6 +21,9 @@ _HRESULT_S_OK = 0
 _HRESULT_ALREADY_EXISTS = 0x800700B7
 _ERROR_INSUFFICIENT_BUFFER = 122
 _PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
+_PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002
+_HANDLE_FLAG_INHERIT = 0x00000001
+_FILE_TYPE_PIPE = 0x00000003
 
 
 class WindowsAppContainerError(RuntimeError):
@@ -119,6 +122,14 @@ def _load_windows_apis() -> tuple[Any, Any, Any]:
     kernel32.UpdateProcThreadAttribute.restype = ctypes.c_int
     kernel32.DeleteProcThreadAttributeList.argtypes = [ctypes.c_void_p]
     kernel32.DeleteProcThreadAttributeList.restype = None
+    kernel32.GetHandleInformation.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+    kernel32.GetHandleInformation.restype = ctypes.c_int
+    kernel32.GetFileType.argtypes = [ctypes.c_void_p]
+    kernel32.GetFileType.restype = ctypes.c_uint32
+    kernel32.CreatePipe.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.CreatePipe.restype = ctypes.c_int
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.restype = ctypes.c_int
     return userenv, advapi32, kernel32
 
 
@@ -284,22 +295,30 @@ class WindowsAppContainerProfile:
 class WindowsAppContainerLaunchAttributes:
     """Build STARTUPINFOEX AppContainer security capabilities for CreateProcessW.
 
-    The generated attribute grants no optional capabilities. Keep the profile
-    open for the full lifetime of this attribute list. This class does not
-    launch the process or restrict inherited handles; the eventual launcher
-    must use an explicit handle list and a suspended process-creation sequence.
+    The generated attribute grants no optional capabilities. The required
+    inherited-handle allowlist accepts only unique, already-inheritable pipe
+    handles and is passed as PROC_THREAD_ATTRIBUTE_HANDLE_LIST. Keep the
+    profile and supplied handles alive for the full lifetime of this list.
+    This class does not launch the process; the eventual launcher must use
+    bInheritHandles=True and a suspended process-creation sequence.
     """
 
-    def __init__(self, profile: WindowsAppContainerProfile) -> None:
+    def __init__(
+        self,
+        profile: WindowsAppContainerProfile,
+        inherited_handles: Sequence[int],
+    ) -> None:
         if os.name != "nt":
             raise WindowsAppContainerError(
                 "AppContainer launch attributes are available only on Windows"
             )
         self._kernel32 = profile._kernel32
         self._profile = profile
+        self._inherited_handles = self._validate_inherited_handles(inherited_handles)
         self._sid = profile._acquire_sid()
         self._buffer: ctypes.Array[ctypes.c_char] | None = None
         self._security_capabilities: _SecurityCapabilities | None = None
+        self._handle_array: Any | None = None
         self._initialized = False
         self._closed = False
         self._startup_info = _StartupInfoEx()
@@ -310,11 +329,49 @@ class WindowsAppContainerLaunchAttributes:
                 self.close()
             raise
 
+    def _validate_inherited_handles(self, handles: Sequence[int]) -> tuple[int, ...]:
+        if isinstance(handles, (str, bytes)) or not isinstance(handles, Sequence):
+            raise TypeError("inherited_handles must be a sequence of integer pipe handles")
+        if not handles:
+            raise ValueError("inherited_handles must be a non-empty explicit allowlist")
+
+        normalized: list[int] = []
+        for handle in handles:
+            if isinstance(handle, bool) or not isinstance(handle, int) or handle <= 0:
+                raise ValueError("Each inherited handle must be a valid positive integer")
+            if handle in normalized:
+                raise ValueError("inherited_handles must not contain duplicate handles")
+            flags = ctypes.c_uint32()
+            if not self._kernel32.GetHandleInformation(
+                ctypes.c_void_p(handle),
+                ctypes.byref(flags),
+            ):
+                raise _win32_error("GetHandleInformation")
+            if not flags.value & _HANDLE_FLAG_INHERIT:
+                raise WindowsAppContainerError(
+                    "Every allowlisted handle must already have HANDLE_FLAG_INHERIT set"
+                )
+            if self._kernel32.GetFileType(ctypes.c_void_p(handle)) != _FILE_TYPE_PIPE:
+                raise WindowsAppContainerError(
+                    "Only pipe handles may be inherited by the AppContainer worker"
+                )
+            normalized.append(handle)
+        return tuple(normalized)
+
+    @property
+    def inherited_handles(self) -> tuple[int, ...]:
+        """Return the exact validated pipe handles placed in the native allowlist."""
+
+        if self._closed:
+            raise WindowsAppContainerError("The AppContainer launch attributes are closed")
+        return self._inherited_handles
+
     def _initialize(self) -> None:
         required_size = ctypes.c_size_t()
+        attribute_count = 2
         initialized = self._kernel32.InitializeProcThreadAttributeList(
             None,
-            1,
+            attribute_count,
             0,
             ctypes.byref(required_size),
         )
@@ -332,7 +389,7 @@ class WindowsAppContainerLaunchAttributes:
         attribute_pointer = ctypes.c_void_p(ctypes.addressof(self._buffer))
         if not self._kernel32.InitializeProcThreadAttributeList(
             attribute_pointer,
-            1,
+            attribute_count,
             0,
             ctypes.byref(required_size),
         ):
@@ -357,6 +414,19 @@ class WindowsAppContainerLaunchAttributes:
             raise _win32_error("UpdateProcThreadAttribute(SECURITY_CAPABILITIES)")
 
         self._security_capabilities = capabilities
+        handle_array_type = ctypes.c_void_p * len(self._inherited_handles)
+        self._handle_array = handle_array_type(*self._inherited_handles)
+        if not self._kernel32.UpdateProcThreadAttribute(
+            attribute_pointer,
+            0,
+            _PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+            ctypes.cast(self._handle_array, ctypes.c_void_p),
+            ctypes.sizeof(self._handle_array),
+            None,
+            None,
+        ):
+            raise _win32_error("UpdateProcThreadAttribute(HANDLE_LIST)")
+
         self._startup_info.StartupInfo.cb = ctypes.sizeof(_StartupInfoEx)
         self._startup_info.lpAttributeList = attribute_pointer
 
@@ -396,6 +466,7 @@ class WindowsAppContainerLaunchAttributes:
         self._initialized = False
         self._buffer = None
         self._security_capabilities = None
+        self._handle_array = None
         self._profile._release_sid()
         self._closed = True
 
