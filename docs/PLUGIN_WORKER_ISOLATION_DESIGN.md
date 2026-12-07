@@ -1,6 +1,6 @@
 # Phase 7 — Isolated Plugin Worker Design
 
-**Status:** the bounded IPC protocol, worker bootstrap, host-side supervisor and experimental Linux-only rootless-Podman backend are implemented. The dedicated real-runtime CI workflow passes on a supported Linux runner, including host-file/loopback denial, cooperative cancellation, forced termination, cleanup and host-validated artifact export. The six-environment Python 3.11–3.13 Ubuntu/Windows matrix also passes. These checks validate a limited set of controls only; broader adversarial gates remain before any production-security claim. No Windows backend exists. The normal `voxrigor run --plugin-config ...` path still imports and executes plugin code in the VoxRigor process and is not sandboxed.
+**Status:** the bounded IPC protocol, worker bootstrap, host-side supervisor and experimental Linux-only rootless-Podman backend are implemented. The dedicated real-runtime CI workflow passes on a supported Linux runner, including host-file/loopback denial, cooperative cancellation, forced termination, cleanup and host-validated artifact export. The six-environment Python 3.11–3.13 Ubuntu/Windows matrix also passes. A separate native Windows Job Object primitive now configures and reads back job-wide CPU-time, committed-memory and active-process limits and enables kill-on-last-handle-close; its Windows CI tests verify process membership and forced cleanup. This is only a resource-control building block: no Windows AppContainer worker backend exists, and the primitive does not establish a Windows security boundary. The normal `voxrigor run --plugin-config ...` path still imports and executes plugin code in the VoxRigor process and is not sandboxed.
 
 ## 1. Security decision
 
@@ -134,6 +134,8 @@ Use a dedicated low-integrity AppContainer identity with explicit capability ACL
 
 AppContainer setup must establish and verify the worker's AppContainer SID, low integrity, filesystem/registry ACLs, network restrictions and inherited handles. Microsoft documents that Win32 app isolation is based on AppContainer and least-privilege capabilities; packaging and file-access requirements must be tested for the Python runtime and each plugin wheel. If these restrictions cannot be established reliably for the current host, refuse isolated execution rather than running the plugin as a normal user process.
 
+**Current implementation boundary:** `windows_job.py` implements only the Job Object resource-control primitive: job-wide user-mode CPU-time, committed-memory and active-process limits, kernel readback, process-membership checks and kill-on-close. The host must create the worker suspended, assign it to the Job Object, verify membership, and only then resume it. This module does not create an AppContainer SID/token, establish a low-integrity identity, configure filesystem or registry ACLs, constrain inherited handles, limit open handles, stage a Python runtime/package tree, or launch the worker. It is not registered as an isolation backend; Windows isolated execution remains unsupported and must continue to fail closed.
+
 Windows Sandbox or a Hyper-V-isolated worker may be considered as a stronger optional backend, but its availability, input staging, IPC and cleanup semantics require a separate implementation and acceptance test.
 
 ### Unsupported platforms
@@ -190,6 +192,7 @@ Tests must verify enforcement from outside the worker (host-side probes and OS i
 - [Python PEP 551 — Security transparency in the Python runtime](https://peps.python.org/pep-0551/) is an informational, withdrawn PEP. Its guidance explicitly cautions against trying to sandbox arbitrary code inside the Python runtime and points toward running Python inside an externally sandboxed environment. This is design guidance, not a current normative standard.
 - [Microsoft — Windows 11 application isolation](https://learn.microsoft.com/en-us/windows/security/book/application-security-application-isolation) describes Win32 isolation based on AppContainer, low integrity and explicit resource capabilities.
 - [Microsoft — AppContainer isolation](https://learn.microsoft.com/en-us/windows/win32/secauthz/appcontainer-isolation) describes file, network and process isolation controls.
+- [Microsoft — Job Objects](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) and [JOBOBJECT_BASIC_LIMIT_INFORMATION](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information) describe process-tree lifetime and resource-limit controls.
 - [Docker — Rootless mode](https://docs.docker.com/engine/security/rootless/) describes running both the daemon and containers as a non-root user in a user namespace.
 - [Docker — Seccomp security profiles](https://docs.docker.com/engine/security/seccomp) describes syscall filtering as a kernel-enforced container control.
 
