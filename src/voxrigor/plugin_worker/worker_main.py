@@ -355,9 +355,7 @@ def _artifact_references(
             try:
                 descriptor = os.open(
                     candidate,
-                    os.O_RDONLY
-                    | getattr(os, "O_NOFOLLOW", 0)
-                    | getattr(os, "O_NONBLOCK", 0),
+                    os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
                 )
                 with os.fdopen(descriptor, "rb") as stream:
                     opened_stat = os.fstat(stream.fileno())

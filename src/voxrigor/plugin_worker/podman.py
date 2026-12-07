@@ -97,6 +97,15 @@ class ValidatedWorkerArtifact:
     path: Path
 
 
+@dataclass(frozen=True)
+class _StagedArtifactExport:
+    """Verified artifact files that are not visible at the final host destination yet."""
+
+    stage_root: Path
+    final_root: Path
+    artifacts: tuple[ValidatedWorkerArtifact, ...]
+
+
 class WorkerExecutionError(RuntimeError):
     """Raised when a worker fails protocol validation or execution."""
 
@@ -995,16 +1004,20 @@ class RootlessPodmanBackend:
                 )
         return selected
 
-    def _export_artifacts(
+    def _stage_artifacts(
         self,
         container_id: str,
         spec: WorkerExecutionSpec,
         references: tuple[WorkerArtifactReference, ...],
-    ) -> tuple[ValidatedWorkerArtifact, ...]:
-        """Copy only declared files from a stopped container, then verify them on the host."""
+    ) -> _StagedArtifactExport | None:
+        """Copy and validate declared files while the worker's tmpfs is still mounted.
+
+        The returned directory is private staging state. It must only be atomically
+        published after the worker has acknowledged shutdown and exited cleanly.
+        """
 
         if not references:
-            return ()
+            return None
         if PluginPermission.FILESYSTEM_WRITE not in spec.granted_permissions:
             raise WorkerExecutionError(
                 "Worker returned artifacts without the filesystem.write capability"
@@ -1071,7 +1084,11 @@ class RootlessPodmanBackend:
                         f"Could not copy declared worker artifact ({type(exc).__name__})"
                     ) from exc
                 if completed.returncode != 0:
-                    raise WorkerExecutionError("Podman could not copy a declared worker artifact")
+                    detail = completed.stderr.strip().replace("\n", " ")[:300]
+                    suffix = f": {detail}" if detail else ""
+                    raise WorkerExecutionError(
+                        f"Podman could not copy a declared worker artifact{suffix}"
+                    )
 
                 try:
                     metadata = destination.lstat()
@@ -1100,19 +1117,66 @@ class RootlessPodmanBackend:
                 os.chmod(destination, 0o600)
                 staged.append((reference, destination))
 
-            os.rename(stage_root, final_root)
-            published = True
-            return tuple(
-                ValidatedWorkerArtifact(
-                    reference=reference,
-                    path=final_root.joinpath(*self._safe_artifact_parts(reference.relative_path)),
-                )
-                for reference, _ in staged
+            return _StagedArtifactExport(
+                stage_root=stage_root,
+                final_root=final_root,
+                artifacts=tuple(
+                    ValidatedWorkerArtifact(
+                        reference=reference,
+                        path=destination,
+                    )
+                    for reference, destination in staged
+                ),
             )
         except BaseException:
             shutil.rmtree(stage_root, ignore_errors=True)
-            if published:
-                shutil.rmtree(final_root, ignore_errors=True)
+            raise
+
+    @staticmethod
+    def _publish_staged_artifacts(
+        staged_export: _StagedArtifactExport | None,
+    ) -> tuple[ValidatedWorkerArtifact, ...]:
+        """Atomically expose a complete verified artifact directory to the caller."""
+
+        if staged_export is None:
+            return ()
+        try:
+            os.rename(staged_export.stage_root, staged_export.final_root)
+        except BaseException:
+            shutil.rmtree(staged_export.stage_root, ignore_errors=True)
+            raise
+        return tuple(
+            ValidatedWorkerArtifact(
+                reference=artifact.reference,
+                path=staged_export.final_root.joinpath(
+                    *RootlessPodmanBackend._safe_artifact_parts(
+                        artifact.reference.relative_path
+                    )
+                ),
+            )
+            for artifact in staged_export.artifacts
+        )
+
+    @staticmethod
+    def _discard_staged_artifacts(staged_export: _StagedArtifactExport | None) -> None:
+        """Remove unpublished artifact staging after a failed or cancelled execution."""
+
+        if staged_export is not None:
+            shutil.rmtree(staged_export.stage_root, ignore_errors=True)
+
+    def _export_artifacts(
+        self,
+        container_id: str,
+        spec: WorkerExecutionSpec,
+        references: tuple[WorkerArtifactReference, ...],
+    ) -> tuple[ValidatedWorkerArtifact, ...]:
+        """Compatibility helper for tests and direct copies from a live container."""
+
+        staged_export = self._stage_artifacts(container_id, spec, references)
+        try:
+            return self._publish_staged_artifacts(staged_export)
+        except BaseException:
+            self._discard_staged_artifacts(staged_export)
             raise
 
     @staticmethod
@@ -1347,21 +1411,32 @@ def execute_isolated_plugin_test(
         if not result.sample_accounting.is_reconciled():
             raise WorkerExecutionError("Worker result sample accounting does not reconcile")
 
-        session.send(WorkerShutdownRequest())
-        acknowledgement = session.receive(min(5.0, remaining()))
-        if not isinstance(acknowledgement, WorkerShutdownResponse):
-            raise WorkerExecutionError("Worker did not acknowledge shutdown")
-        exit_code = session.wait(min(5.0, remaining()))
-        if exit_code != 0:
-            raise WorkerExecutionError("Isolated worker exited with a non-zero status")
-        if result.artifacts:
-            if session.container_id is None:
-                raise WorkerExecutionError("Worker session has no container ID for artifact export")
-            artifacts = backend._export_artifacts(
-                session.container_id,
-                spec,
-                result.artifacts,
-            )
-        else:
-            artifacts = ()
-        return description, result, artifacts
+        staged_export: _StagedArtifactExport | None = None
+        try:
+            # Podman's /output mount is tmpfs. Copy and validate declared files
+            # before shutdown unmounts that filesystem, but keep them private in
+            # a staging directory until the worker exits successfully.
+            if result.artifacts:
+                if session.container_id is None:
+                    raise WorkerExecutionError(
+                        "Worker session has no container ID for artifact export"
+                    )
+                staged_export = backend._stage_artifacts(
+                    session.container_id,
+                    spec,
+                    result.artifacts,
+                )
+
+            session.send(WorkerShutdownRequest())
+            acknowledgement = session.receive(min(5.0, remaining()))
+            if not isinstance(acknowledgement, WorkerShutdownResponse):
+                raise WorkerExecutionError("Worker did not acknowledge shutdown")
+            exit_code = session.wait(min(5.0, remaining()))
+            if exit_code != 0:
+                raise WorkerExecutionError("Isolated worker exited with a non-zero status")
+
+            artifacts = backend._publish_staged_artifacts(staged_export)
+            staged_export = None
+            return description, result, artifacts
+        finally:
+            backend._discard_staged_artifacts(staged_export)
