@@ -109,8 +109,6 @@ class NonCooperativeCancellationProbe:
             time.sleep(0.05)
 
 
-
-
 class WorkerCrashProbe:
     """Exit the worker abruptly to exercise host-side crash classification."""
 
