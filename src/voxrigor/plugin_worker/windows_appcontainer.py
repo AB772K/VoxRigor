@@ -125,9 +125,7 @@ def _hresult_value(status: int) -> int:
 
 
 def _hresult_message(operation: str, status: int) -> WindowsAppContainerError:
-    return WindowsAppContainerError(
-        f"{operation} failed (HRESULT 0x{_hresult_value(status):08X})"
-    )
+    return WindowsAppContainerError(f"{operation} failed (HRESULT 0x{_hresult_value(status):08X})")
 
 
 def _win32_error(operation: str) -> WindowsAppContainerError:
@@ -153,7 +151,9 @@ class WindowsAppContainerProfile:
         if os.name != "nt":
             raise WindowsAppContainerError("AppContainer profiles are available only on Windows")
         if not isinstance(name, str) or not _APP_CONTAINER_NAME.fullmatch(name) or len(name) > 64:
-            raise ValueError("AppContainer name must be 1-64 ASCII letters, digits, spaces, '.', '_' or '-'")
+            raise ValueError(
+                "AppContainer name must be 1-64 ASCII letters, digits, spaces, '.', '_' or '-'"
+            )
         if not isinstance(display_name, str) or not display_name or len(display_name) > 512:
             raise ValueError("AppContainer display_name must contain 1-512 characters")
         if not isinstance(description, str) or not description or len(description) > 2048:
@@ -278,7 +278,9 @@ class WindowsAppContainerLaunchAttributes:
 
     def __init__(self, profile: WindowsAppContainerProfile) -> None:
         if os.name != "nt":
-            raise WindowsAppContainerError("AppContainer launch attributes are available only on Windows")
+            raise WindowsAppContainerError(
+                "AppContainer launch attributes are available only on Windows"
+            )
         self._kernel32 = profile._kernel32
         self._profile = profile
         self._sid = profile._acquire_sid()
@@ -303,9 +305,7 @@ class WindowsAppContainerLaunchAttributes:
             ctypes.byref(required_size),
         )
         if not initialized:
-            get_last_error = cast(
-                Callable[[], int], getattr(ctypes, "get_last_error", lambda: 0)
-            )
+            get_last_error = cast(Callable[[], int], getattr(ctypes, "get_last_error", lambda: 0))
             error = get_last_error()
             if error != _ERROR_INSUFFICIENT_BUFFER:
                 raise _win32_error("InitializeProcThreadAttributeList(size query)")

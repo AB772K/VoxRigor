@@ -115,9 +115,7 @@ class _FakeKernel32:
         return int(self.update_success)
 
     def DeleteProcThreadAttributeList(self, attribute_list: object) -> None:
-        self.deleted_lists.append(
-            int(ctypes.cast(attribute_list, ctypes.c_void_p).value or 0)
-        )
+        self.deleted_lists.append(int(ctypes.cast(attribute_list, ctypes.c_void_p).value or 0))
 
 
 def _fake_apis(
