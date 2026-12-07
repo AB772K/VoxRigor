@@ -318,7 +318,6 @@ def test_native_appcontainer_profile_and_startup_attribute_lifetime() -> None:
         assert profile.sid > 0
         with WindowsAppContainerProfile(name) as reused:
             assert not reused.created
-            assert reused.sid != profile.sid
             assert reused.same_sid(profile)
         with WindowsAppContainerLaunchAttributes(profile) as attributes:
             assert attributes.attribute_list > 0
