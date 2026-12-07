@@ -86,12 +86,27 @@ class _FakeAdvapi32:
 
 
 class _FakeKernel32:
-    def __init__(self, *, initialize_success: bool = True, update_success: bool = True) -> None:
+    def __init__(
+        self,
+        *,
+        initialize_success: bool = True,
+        update_success: bool = True,
+        inheritable_handles: tuple[int, ...] = (0x1111, 0x2222, 0x3333, 0x4444),
+        pipe_handles: tuple[int, ...] = (0x1111, 0x2222, 0x3333),
+        get_handle_info_failure: bool = False,
+        fail_attribute: int | None = None,
+    ) -> None:
         self.initialize_success = initialize_success
         self.update_success = update_success
+        self.inheritable_handles = set(inheritable_handles)
+        self.pipe_handles = set(pipe_handles)
+        self.get_handle_info_failure = get_handle_info_failure
+        self.fail_attribute = fail_attribute
         self.initialize_calls = 0
-        self.updated_attribute: int | None = None
+        self.attribute_count: int | None = None
+        self.updated_attributes: list[int] = []
         self.updated_capabilities: windows_appcontainer._SecurityCapabilities | None = None
+        self.updated_handles: tuple[int, ...] | None = None
         self.deleted_lists: list[int] = []
 
     def InitializeProcThreadAttributeList(
@@ -102,6 +117,7 @@ class _FakeKernel32:
         size_pointer: object,
     ) -> int:
         self.initialize_calls += 1
+        self.attribute_count = _count
         ctypes.cast(size_pointer, ctypes.POINTER(ctypes.c_size_t)).contents.value = 128
         if attribute_list is None:
             return 0
@@ -117,12 +133,34 @@ class _FakeKernel32:
         _previous: object,
         _returned: object,
     ) -> int:
-        self.updated_attribute = attribute
-        self.updated_capabilities = ctypes.cast(
-            value,
-            ctypes.POINTER(windows_appcontainer._SecurityCapabilities),
-        ).contents
-        return int(self.update_success)
+        self.updated_attributes.append(attribute)
+        if attribute == windows_appcontainer._PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES:
+            self.updated_capabilities = ctypes.cast(
+                value,
+                ctypes.POINTER(windows_appcontainer._SecurityCapabilities),
+            ).contents
+        elif attribute == windows_appcontainer._PROC_THREAD_ATTRIBUTE_HANDLE_LIST:
+            count = _size // ctypes.sizeof(ctypes.c_void_p)
+            handle_array = ctypes.cast(
+                value,
+                ctypes.POINTER(ctypes.c_void_p * count),
+            ).contents
+            self.updated_handles = tuple(int(handle or 0) for handle in handle_array)
+        return int(self.update_success and attribute != self.fail_attribute)
+
+    def GetHandleInformation(self, handle: object, flags_pointer: object) -> int:
+        value = int(ctypes.cast(handle, ctypes.c_void_p).value or 0)
+        if self.get_handle_info_failure:
+            return 0
+        flags = (
+            windows_appcontainer._HANDLE_FLAG_INHERIT if value in self.inheritable_handles else 0
+        )
+        ctypes.cast(flags_pointer, ctypes.POINTER(ctypes.c_uint32)).contents.value = flags
+        return 1
+
+    def GetFileType(self, handle: object) -> int:
+        value = int(ctypes.cast(handle, ctypes.c_void_p).value or 0)
+        return windows_appcontainer._FILE_TYPE_PIPE if value in self.pipe_handles else 1
 
     def DeleteProcThreadAttributeList(self, attribute_list: object) -> None:
         self.deleted_lists.append(int(ctypes.cast(attribute_list, ctypes.c_void_p).value or 0))
@@ -146,6 +184,33 @@ def _fake_apis(
     )
     monkeypatch.setattr(windows_appcontainer.ctypes, "get_last_error", lambda: 122, raising=False)
     return selected_userenv, selected_advapi32, selected_kernel32
+
+
+def test_appcontainer_api_loader_fails_closed_on_non_windows_hosts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(windows_appcontainer, "os", SimpleNamespace(name="posix"))
+    with pytest.raises(WindowsAppContainerError, match="only on Windows"):
+        windows_appcontainer._load_windows_apis()
+
+
+def test_appcontainer_api_loader_rejects_missing_windows_loader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(windows_appcontainer, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(windows_appcontainer.ctypes, "WinDLL", None, raising=False)
+    with pytest.raises(WindowsAppContainerError, match="loader is unavailable"):
+        windows_appcontainer._load_windows_apis()
+
+
+def test_appcontainer_profile_validates_display_name_and_description(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_apis(monkeypatch)
+    with pytest.raises(ValueError, match="display_name"):
+        WindowsAppContainerProfile("VoxRigor-Bad-Display", display_name="")
+    with pytest.raises(ValueError, match="description"):
+        WindowsAppContainerProfile("VoxRigor-Bad-Description", description="")
 
 
 def test_appcontainer_profiles_fail_closed_on_non_windows_hosts(
@@ -243,7 +308,7 @@ def test_appcontainer_profile_rejects_close_while_launch_attributes_are_open(
 ) -> None:
     _userenv, advapi32, kernel32 = _fake_apis(monkeypatch)
     profile = WindowsAppContainerProfile("VoxRigor-Lease")
-    attributes = WindowsAppContainerLaunchAttributes(profile)
+    attributes = WindowsAppContainerLaunchAttributes(profile, (0x1111, 0x2222, 0x3333))
 
     with pytest.raises(WindowsAppContainerError, match="Close launch attributes"):
         profile.close()
@@ -264,16 +329,20 @@ def test_appcontainer_launch_attributes_set_empty_capabilities_and_startup_info(
 ) -> None:
     _userenv, _advapi32, kernel32 = _fake_apis(monkeypatch)
     profile = WindowsAppContainerProfile("VoxRigor-Attrs")
-    with WindowsAppContainerLaunchAttributes(profile) as attributes:
+    with WindowsAppContainerLaunchAttributes(profile, (0x1111, 0x2222, 0x3333)) as attributes:
         assert attributes.attribute_list > 0
         assert attributes.startup_info.StartupInfo.cb == ctypes.sizeof(
             windows_appcontainer._StartupInfoEx
         )
         assert attributes.startup_info.lpAttributeList == attributes.attribute_list
         assert attributes.capability_count == 0
-        assert kernel32.updated_attribute == (
-            windows_appcontainer._PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES
-        )
+        assert kernel32.attribute_count == 2
+        assert kernel32.updated_attributes == [
+            windows_appcontainer._PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
+            windows_appcontainer._PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+        ]
+        assert kernel32.updated_handles == (0x1111, 0x2222, 0x3333)
+        assert attributes.inherited_handles == (0x1111, 0x2222, 0x3333)
         assert kernel32.updated_capabilities is not None
         assert kernel32.updated_capabilities.AppContainerSid == profile.sid
         assert kernel32.updated_capabilities.CapabilityCount == 0
@@ -290,7 +359,7 @@ def test_appcontainer_attribute_update_failure_deletes_initialized_list_and_rele
     )
     profile = WindowsAppContainerProfile("VoxRigor-Attr-Failed")
     with pytest.raises(WindowsAppContainerError, match="UpdateProcThreadAttribute"):
-        WindowsAppContainerLaunchAttributes(profile)
+        WindowsAppContainerLaunchAttributes(profile, (0x1111, 0x2222, 0x3333))
     profile.close()
     assert advapi32.freed_sids == [0x12345678]
     assert len(kernel32.deleted_lists) == 1
@@ -305,24 +374,99 @@ def test_appcontainer_attribute_initialization_failure_releases_sid(
     )
     profile = WindowsAppContainerProfile("VoxRigor-Init-Failed")
     with pytest.raises(WindowsAppContainerError, match="InitializeProcThreadAttributeList"):
-        WindowsAppContainerLaunchAttributes(profile)
+        WindowsAppContainerLaunchAttributes(profile, (0x1111, 0x2222, 0x3333))
     profile.close()
     assert advapi32.freed_sids == [0x12345678]
+
+
+def test_appcontainer_attribute_list_rejects_unsafe_handle_allowlists(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_apis(monkeypatch)
+    profile = WindowsAppContainerProfile("VoxRigor-Bad-Handles")
+    try:
+        with pytest.raises(ValueError, match="non-empty"):
+            WindowsAppContainerLaunchAttributes(profile, ())
+        with pytest.raises(ValueError, match="positive integer"):
+            WindowsAppContainerLaunchAttributes(profile, (0,))
+        with pytest.raises(ValueError, match="duplicate"):
+            WindowsAppContainerLaunchAttributes(profile, (0x1111, 0x1111))
+        with pytest.raises(WindowsAppContainerError, match="HANDLE_FLAG_INHERIT"):
+            WindowsAppContainerLaunchAttributes(profile, (0x9999,))
+        with pytest.raises(WindowsAppContainerError, match="Only pipe handles"):
+            WindowsAppContainerLaunchAttributes(profile, (0x1111, 0x4444))
+    finally:
+        profile.close()
+
+
+def test_appcontainer_attribute_list_surfaces_handle_validation_and_update_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_apis(
+        monkeypatch,
+        kernel32=_FakeKernel32(get_handle_info_failure=True),
+    )
+    profile = WindowsAppContainerProfile("VoxRigor-Handle-Query-Failed")
+    with pytest.raises(WindowsAppContainerError, match="GetHandleInformation"):
+        WindowsAppContainerLaunchAttributes(profile, (0x1111,))
+    profile.close()
+
+    _userenv, advapi32, kernel32 = _fake_apis(
+        monkeypatch,
+        kernel32=_FakeKernel32(
+            fail_attribute=windows_appcontainer._PROC_THREAD_ATTRIBUTE_HANDLE_LIST
+        ),
+    )
+    profile = WindowsAppContainerProfile("VoxRigor-Handle-Update-Failed")
+    with pytest.raises(WindowsAppContainerError, match="HANDLE_LIST"):
+        WindowsAppContainerLaunchAttributes(profile, (0x1111, 0x2222))
+    profile.close()
+    assert advapi32.freed_sids == [0x12345678]
+    assert len(kernel32.deleted_lists) == 1
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Native AppContainer profile test requires Windows")
 def test_native_appcontainer_profile_and_startup_attribute_lifetime() -> None:
     name = f"VoxRigor-Test-{uuid.uuid4().hex[:16]}"
     profile = WindowsAppContainerProfile(name)
+    kernel32 = profile._kernel32
+
+    class _SecurityAttributes(ctypes.Structure):
+        _fields_ = [
+            ("nLength", ctypes.c_uint32),
+            ("lpSecurityDescriptor", ctypes.c_void_p),
+            ("bInheritHandle", ctypes.c_int),
+        ]
+
+    security_attributes = _SecurityAttributes(ctypes.sizeof(_SecurityAttributes), None, 1)
+    read_handle = ctypes.c_void_p()
+    write_handle = ctypes.c_void_p()
     try:
         assert profile.sid > 0
         with WindowsAppContainerProfile(name) as reused:
             assert not reused.created
             assert reused.same_sid(profile)
-        with WindowsAppContainerLaunchAttributes(profile) as attributes:
+        assert kernel32.CreatePipe(
+            ctypes.byref(read_handle),
+            ctypes.byref(write_handle),
+            ctypes.byref(security_attributes),
+            0,
+        )
+        with WindowsAppContainerLaunchAttributes(
+            profile,
+            (int(read_handle.value), int(write_handle.value)),
+        ) as attributes:
             assert attributes.attribute_list > 0
             assert attributes.capability_count == 0
+            assert set(attributes.inherited_handles) == {
+                int(read_handle.value),
+                int(write_handle.value),
+            }
             assert attributes.startup_info.lpAttributeList == attributes.attribute_list
     finally:
+        if read_handle.value:
+            kernel32.CloseHandle(read_handle)
+        if write_handle.value:
+            kernel32.CloseHandle(write_handle)
         profile.close()
         profile.delete_profile()
