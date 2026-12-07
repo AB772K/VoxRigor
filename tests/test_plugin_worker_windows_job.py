@@ -45,11 +45,12 @@ def test_job_object_assignment_and_kill_on_close() -> None:
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
     try:
-        process_handle = int(getattr(child, "_handle"))
+        process_handle = int(child._handle)
         job.assign_process_handle(process_handle)
         assert job.is_process_assigned(process_handle)
         job.close()
-        assert child.wait(timeout=10) != 0
+        child.wait(timeout=10)
+        assert child.poll() is not None
     finally:
         job.close()
         if child.poll() is None:

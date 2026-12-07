@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import ctypes
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable, cast
+from typing import Any, cast
 
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 
