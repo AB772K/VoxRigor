@@ -126,7 +126,12 @@ def _load_windows_apis() -> tuple[Any, Any, Any]:
     kernel32.GetHandleInformation.restype = ctypes.c_int
     kernel32.GetFileType.argtypes = [ctypes.c_void_p]
     kernel32.GetFileType.restype = ctypes.c_uint32
-    kernel32.CreatePipe.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.CreatePipe.argtypes = [
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+    ]
     kernel32.CreatePipe.restype = ctypes.c_int
     kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
     kernel32.CloseHandle.restype = ctypes.c_int

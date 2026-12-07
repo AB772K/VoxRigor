@@ -152,7 +152,11 @@ class _FakeKernel32:
         value = int(ctypes.cast(handle, ctypes.c_void_p).value or 0)
         if self.get_handle_info_failure:
             return 0
-        flags = windows_appcontainer._HANDLE_FLAG_INHERIT if value in self.inheritable_handles else 0
+        flags = (
+            windows_appcontainer._HANDLE_FLAG_INHERIT
+            if value in self.inheritable_handles
+            else 0
+        )
         ctypes.cast(flags_pointer, ctypes.POINTER(ctypes.c_uint32)).contents.value = flags
         return 1
 
