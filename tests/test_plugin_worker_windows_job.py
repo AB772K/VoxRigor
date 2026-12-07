@@ -95,7 +95,9 @@ class _FakeKernel32:
         information.BasicLimitInformation.ActiveProcessLimit = (
             self.process_count + self.process_count_delta
         )
-        information.BasicLimitInformation.PerJobUserTimeLimit = self.cpu_ticks + self.cpu_ticks_delta
+        information.BasicLimitInformation.PerJobUserTimeLimit = (
+            self.cpu_ticks + self.cpu_ticks_delta
+        )
         information.BasicLimitInformation.LimitFlags = self.limit_flags & ~self.missing_flags
         ctypes.cast(
             returned_pointer, ctypes.POINTER(ctypes.c_uint32)
