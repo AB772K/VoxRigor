@@ -1050,7 +1050,6 @@ class RootlessPodmanBackend:
         os.chmod(stage_root, 0o700)
         final_root = output_root / f"run-{uuid4().hex}"
         staged: list[tuple[WorkerArtifactReference, Path]] = []
-        published = False
         try:
             for reference in references:
                 parts = self._safe_artifact_parts(reference.relative_path)
@@ -1084,7 +1083,7 @@ class RootlessPodmanBackend:
                         f"Could not copy declared worker artifact ({type(exc).__name__})"
                     ) from exc
                 if completed.returncode != 0:
-                    detail = completed.stderr.strip().replace("\n", " ")[:300]
+                    detail = (completed.stderr or "").strip().replace("\n", " ")[:300]
                     suffix = f": {detail}" if detail else ""
                     raise WorkerExecutionError(
                         f"Podman could not copy a declared worker artifact{suffix}"
