@@ -85,9 +85,9 @@ class _FakeKernel32:
         information.BasicLimitInformation.ActiveProcessLimit = self.process_count
         information.BasicLimitInformation.PerJobUserTimeLimit = self.cpu_ticks
         information.BasicLimitInformation.LimitFlags = self.limit_flags & ~self.missing_flags
-        ctypes.cast(returned_pointer, ctypes.POINTER(ctypes.c_uint32)).contents.value = (
-            ctypes.sizeof(windows_job._ExtendedLimitInformation)
-        )
+        ctypes.cast(
+            returned_pointer, ctypes.POINTER(ctypes.c_uint32)
+        ).contents.value = ctypes.sizeof(windows_job._ExtendedLimitInformation)
         return 1
 
     def AssignProcessToJobObject(self, _job_handle: object, process_handle: object) -> int:
@@ -158,11 +158,14 @@ def test_fake_job_object_applies_reads_assigns_and_closes_limits(
         assert limits.process_count == policy.process_count
         assert limits.cpu_time_seconds == policy.cpu_time_seconds
         assert limits.kill_on_close
-        assert job.verify_limits(
-            memory_bytes=policy.memory_bytes,
-            process_count=policy.process_count,
-            cpu_time_seconds=policy.cpu_time_seconds,
-        ) == limits
+        assert (
+            job.verify_limits(
+                memory_bytes=policy.memory_bytes,
+                process_count=policy.process_count,
+                cpu_time_seconds=policy.cpu_time_seconds,
+            )
+            == limits
+        )
         job.assign_process_handle(0x5678)
         assert job.is_process_assigned(0x5678)
         assert not job.is_process_assigned(0x9999)
