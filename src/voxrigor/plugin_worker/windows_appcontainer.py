@@ -226,11 +226,19 @@ class WindowsAppContainerProfile:
         self._active_attribute_lists -= 1
 
     def delete_profile(self) -> None:
-        """Explicitly delete this profile and its per-user app data."""
+        """Explicitly delete this profile and its per-user app data.
+
+        Call only after all worker processes and file handles using the profile
+        have terminated, and after this object has released its SID allocation.
+        """
 
         if self._active_attribute_lists:
             raise WindowsAppContainerError(
                 "Cannot delete an AppContainer profile while launch attributes still reference it"
+            )
+        if self._sid is not None:
+            raise WindowsAppContainerError(
+                "Release the AppContainer SID before deleting its profile"
             )
         status = int(self._userenv.DeleteAppContainerProfile(self._name))
         if _hresult_value(status) != _HRESULT_S_OK:
