@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker import windows_job
+from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.windows_job import WindowsJobObject, WindowsJobObjectError
 
 
