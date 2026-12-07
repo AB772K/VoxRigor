@@ -343,7 +343,7 @@ class _WorkerSession:
         """Use Podman state to classify OOM, process crash and runtime loss."""
 
         if self.container_id is None:
-            if process_exit_code not in (None, 0):
+            if process_exit_code is not None and process_exit_code != 0:
                 return WorkerExecutionCrashedError(
                     f"{message} (worker exit code {process_exit_code})",
                     exit_code=process_exit_code,
@@ -364,7 +364,7 @@ class _WorkerSession:
         exit_code = state.exit_code
         if exit_code is None:
             exit_code = process_exit_code
-        if exit_code not in (None, 0):
+        if exit_code is not None and exit_code != 0:
             detail = f": {state.error}" if state.error else ""
             return WorkerExecutionCrashedError(
                 f"{message} (worker exit code {exit_code}){detail}",
