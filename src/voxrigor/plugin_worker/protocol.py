@@ -204,7 +204,7 @@ class WorkerArtifactReference(_WorkerModel):
         parts = path.split("/")
         if (
             path.startswith("/")
-            or "\\\\" in path
+            or "\\" in path
             or ":" in path
             or pure.as_posix() != path
             or any(part in {"", ".", ".."} for part in parts)
@@ -213,7 +213,7 @@ class WorkerArtifactReference(_WorkerModel):
             raise ValueError("artifact relative_path must be a normalized path beneath /output")
         if (
             "/" in self.display_name
-            or "\\\\" in self.display_name
+            or "\\" in self.display_name
             or ":" in self.display_name
             or self.display_name in {".", ".."}
             or any(ord(character) < 32 for character in self.display_name)

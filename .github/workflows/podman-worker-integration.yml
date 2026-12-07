@@ -1,12 +1,25 @@
 name: Linux rootless Podman worker integration
 
 on:
+  push:
+    branches: [main, "feature/**"]
+    paths:
+      - ".github/workflows/podman-worker-integration.yml"
+      - "containers/plugin-worker/**"
+      - "examples/plugins/demo-voice/**"
+      - "src/voxrigor/plugin_worker/**"
+      - "tests/test_plugin_worker_artifacts.py"
+      - "tests/test_plugin_worker_podman.py"
+      - "tests/test_plugin_worker_podman_runtime.py"
+      - "tests/test_plugin_worker_podman_integration.py"
+      - "pyproject.toml"
   pull_request:
     paths:
       - ".github/workflows/podman-worker-integration.yml"
       - "containers/plugin-worker/**"
       - "examples/plugins/demo-voice/**"
       - "src/voxrigor/plugin_worker/**"
+      - "tests/test_plugin_worker_artifacts.py"
       - "tests/test_plugin_worker_podman.py"
       - "tests/test_plugin_worker_podman_runtime.py"
       - "tests/test_plugin_worker_podman_integration.py"

@@ -962,7 +962,7 @@ class RootlessPodmanBackend:
             not relative_path
             or len(relative_path) > 240
             or relative_path.startswith("/")
-            or "\\\\" in relative_path
+            or "\\" in relative_path
             or ":" in relative_path
             or pure.as_posix() != relative_path
             or any(part in {"", ".", ".."} for part in parts)
@@ -1037,6 +1037,7 @@ class RootlessPodmanBackend:
         os.chmod(stage_root, 0o700)
         final_root = output_root / f"run-{uuid4().hex}"
         staged: list[tuple[WorkerArtifactReference, Path]] = []
+        published = False
         try:
             for reference in references:
                 parts = self._safe_artifact_parts(reference.relative_path)
@@ -1100,6 +1101,7 @@ class RootlessPodmanBackend:
                 staged.append((reference, destination))
 
             os.rename(stage_root, final_root)
+            published = True
             return tuple(
                 ValidatedWorkerArtifact(
                     reference=reference,
@@ -1109,6 +1111,8 @@ class RootlessPodmanBackend:
             )
         except BaseException:
             shutil.rmtree(stage_root, ignore_errors=True)
+            if published:
+                shutil.rmtree(final_root, ignore_errors=True)
             raise
 
     @staticmethod

@@ -229,7 +229,7 @@ def _artifact_references(
             not relative_path
             or len(relative_path) > 240
             or relative_path.startswith("/")
-            or "\\\\" in relative_path
+            or "\\" in relative_path
             or ":" in relative_path
             or pure.as_posix() != relative_path
             or any(part in {"", ".", ".."} for part in parts)
@@ -253,6 +253,7 @@ def _artifact_references(
         if secure_dirfd:
             descriptors: list[int] = []
             no_follow_flag = getattr(os, "O_NOFOLLOW", 0)
+            nonblocking_flag = getattr(os, "O_NONBLOCK", 0)
             directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | no_follow_flag
             try:
                 current_fd = os.open(root, directory_flags)
@@ -287,13 +288,15 @@ def _artifact_references(
                     descriptors.append(current_fd)
                 file_fd = os.open(
                     parts[-1],
-                    os.O_RDONLY | no_follow_flag,
+                    os.O_RDONLY | no_follow_flag | nonblocking_flag,
                     dir_fd=current_fd,
                 )
                 descriptors.append(file_fd)
                 file_stat = os.fstat(file_fd)
                 if not stat.S_ISREG(file_stat.st_mode):
                     raise WorkerBootstrapError("Declared output artifact must be a regular file")
+                if file_stat.st_nlink != 1:
+                    raise WorkerBootstrapError("Hard-linked output artifacts are not permitted")
                 if file_stat.st_size > remaining_bytes:
                     raise WorkerBootstrapError(
                         "Declared output artifacts exceed the configured byte quota"
@@ -352,12 +355,16 @@ def _artifact_references(
             try:
                 descriptor = os.open(
                     candidate,
-                    os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+                    os.O_RDONLY
+                    | getattr(os, "O_NOFOLLOW", 0)
+                    | getattr(os, "O_NONBLOCK", 0),
                 )
                 with os.fdopen(descriptor, "rb") as stream:
                     opened_stat = os.fstat(stream.fileno())
                     if not stat.S_ISREG(opened_stat.st_mode):
                         raise WorkerBootstrapError("Opened output artifact is not a regular file")
+                    if opened_stat.st_nlink != 1:
+                        raise WorkerBootstrapError("Hard-linked output artifacts are not permitted")
                     while block := stream.read(1024 * 1024):
                         counted += len(block)
                         if counted > remaining_bytes:

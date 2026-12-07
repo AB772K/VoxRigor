@@ -192,3 +192,7 @@ def test_real_rootless_worker_exports_host_validated_artifact(tmp_path) -> None:
     assert exported.path.parent.name == "evidence"
     assert exported.path.is_relative_to(destination)
     assert exported.path.stat().st_mode & 0o777 == 0o600
+    run_directory = exported.path.parent.parent
+    assert run_directory.is_dir()
+    assert run_directory.stat().st_mode & 0o777 == 0o700
+    assert exported.path.stat().st_nlink == 1

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from voxrigor.plugin_worker.protocol import WorkerArtifactReference
 from voxrigor.plugin_worker.worker_main import WorkerBootstrapError, _artifact_references
 from voxrigor.testing import TestArtifact as ArtifactDeclaration
 
@@ -48,6 +49,7 @@ def test_worker_rejects_artifacts_without_the_write_capability(tmp_path: Path) -
         "evidence/../secret.txt",
         "evidence//report.json",
         r"evidence\\report.json",
+        r"evidence\report.json",
         "C:/temp/report.json",
     ],
 )
@@ -228,3 +230,53 @@ def test_worker_portable_artifact_path_fallback_rejects_symlinks_and_quota_overf
     (output_dir / "large.json").write_bytes(b"12345")
     with pytest.raises(WorkerBootstrapError, match="byte quota"):
         _artifact_references((_declaration("large.json"),), output_dir, 4)
+
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("relative_path", r"evidence\report.json"),
+        ("display_name", r"report\json"),
+    ],
+)
+def test_artifact_protocol_rejects_single_backslash_separators(
+    field: str,
+    value: str,
+) -> None:
+    metadata: dict[str, object] = {
+        "relative_path": "evidence/report.json",
+        "display_name": "report.json",
+        "media_type": "application/json",
+        "size_bytes": 1,
+        "sha256": "a" * 64,
+    }
+    metadata[field] = value
+    with pytest.raises(ValueError):
+        WorkerArtifactReference(**metadata)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="FIFO creation is unavailable")
+def test_worker_rejects_fifo_without_blocking(tmp_path: Path) -> None:
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    fifo = output_dir / "pipe"
+    os.mkfifo(fifo)
+
+    with pytest.raises(WorkerBootstrapError, match="regular file"):
+        _artifact_references((_declaration("pipe"),), output_dir, 4096)
+
+
+def test_worker_rejects_hard_linked_artifacts(tmp_path: Path) -> None:
+    output_dir = tmp_path / "output"
+    output_dir.mkdir()
+    original = output_dir / "original.json"
+    original.write_text("{}", encoding="utf-8")
+    linked = output_dir / "linked.json"
+    try:
+        os.link(original, linked)
+    except OSError:
+        pytest.skip("Hard-link creation is unavailable on this platform")
+
+    with pytest.raises(WorkerBootstrapError, match="Hard-linked"):
+        _artifact_references((_declaration("linked.json"),), output_dir, 4096)
