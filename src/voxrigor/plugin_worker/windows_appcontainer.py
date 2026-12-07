@@ -9,6 +9,7 @@ Windows plugin execution can be enabled.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 import re
@@ -289,10 +290,8 @@ class WindowsAppContainerLaunchAttributes:
         try:
             self._initialize()
         except BaseException:
-            try:
+            with contextlib.suppress(Exception):
                 self.close()
-            except Exception:
-                pass
             raise
 
     def _initialize(self) -> None:
