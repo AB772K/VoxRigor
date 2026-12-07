@@ -106,8 +106,43 @@ class _StagedArtifactExport:
     artifacts: tuple[ValidatedWorkerArtifact, ...]
 
 
+@dataclass(frozen=True)
+class _WorkerContainerState:
+    """Small, validated subset of Podman's inspect state used for failure diagnosis."""
+
+    status: str
+    running: bool
+    oom_killed: bool
+    exit_code: int | None
+    error: str
+
+
 class WorkerExecutionError(RuntimeError):
     """Raised when a worker fails protocol validation or execution."""
+
+
+class WorkerExecutionOOMError(WorkerExecutionError):
+    """Raised when the OS reports that the isolated worker was killed by its memory limit."""
+
+    def __init__(self, message: str, *, exit_code: int | None = None) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+
+
+class WorkerExecutionCrashedError(WorkerExecutionError):
+    """Raised when the isolated worker exits unexpectedly with a non-zero status."""
+
+    def __init__(self, message: str, *, exit_code: int) -> None:
+        super().__init__(message)
+        self.exit_code = exit_code
+
+
+class WorkerRuntimeLostError(WorkerExecutionError):
+    """Raised when the worker container or the Podman runtime disappears mid-execution."""
+
+
+class WorkerCleanupError(WorkerExecutionError):
+    """Raised when the host cannot confirm removal of an isolated worker and its resources."""
 
 
 class WorkerExecutionCancelled(WorkerExecutionError):
@@ -258,8 +293,16 @@ class _WorkerSession:
 
     def send(self, message: WorkerMessage) -> None:
         process = self.process
-        if process is None or process.stdin is None or process.poll() is not None:
+        if process is None:
             raise WorkerExecutionError("Worker process is not running")
+        if process.stdin is None:
+            raise WorkerExecutionError("Worker process stdin was not created")
+        process_exit_code = process.poll()
+        if process_exit_code is not None:
+            raise self._failure_after_unexpected_exit(
+                "Worker process is not running",
+                process_exit_code=process_exit_code,
+            )
         try:
             write_worker_message(process.stdin, message)
         except (BrokenPipeError, OSError, WorkerProtocolError) as exc:
@@ -273,7 +316,9 @@ class _WorkerSession:
         except queue.Empty as exc:
             raise TimeoutError("Plugin worker exceeded its wall-clock budget") from exc
         if item is None:
-            raise WorkerExecutionError("Plugin worker closed its protocol stream unexpectedly")
+            raise self._failure_after_unexpected_exit(
+                "Plugin worker closed its protocol stream unexpectedly"
+            )
         if isinstance(item, BaseException):
             raise WorkerExecutionError(
                 f"Plugin worker emitted an invalid protocol frame ({type(item).__name__})"
@@ -288,6 +333,49 @@ class _WorkerSession:
             return process.wait(timeout=timeout)
         except subprocess.TimeoutExpired as exc:
             raise TimeoutError("Plugin worker did not exit after shutdown acknowledgement") from exc
+
+    def _failure_after_unexpected_exit(
+        self,
+        message: str,
+        *,
+        process_exit_code: int | None = None,
+    ) -> WorkerExecutionError:
+        """Use Podman state to classify OOM, process crash and runtime loss."""
+
+        if self.container_id is None:
+            if process_exit_code not in (None, 0):
+                return WorkerExecutionCrashedError(
+                    f"{message} (worker exit code {process_exit_code})",
+                    exit_code=process_exit_code,
+                )
+            return WorkerExecutionError(message)
+
+        try:
+            state = self.backend._inspect_worker_state(self.container_id)
+        except WorkerRuntimeLostError as exc:
+            return exc
+
+        if state.oom_killed:
+            return WorkerExecutionOOMError(
+                "The isolated worker was killed by its container memory limit.",
+                exit_code=state.exit_code,
+            )
+
+        exit_code = state.exit_code
+        if exit_code is None:
+            exit_code = process_exit_code
+        if exit_code not in (None, 0):
+            detail = f": {state.error}" if state.error else ""
+            return WorkerExecutionCrashedError(
+                f"{message} (worker exit code {exit_code}){detail}",
+                exit_code=exit_code,
+            )
+
+        if state.running and process_exit_code is not None:
+            return WorkerRuntimeLostError(
+                "The Podman attach process exited while the isolated worker container remained running."
+            )
+        return WorkerExecutionError(message)
 
     def _kill_container(self) -> None:
         if self.container_id is None:
@@ -334,7 +422,7 @@ class _WorkerSession:
         finally:
             self.staged_directory.cleanup()
         if cleanup_error is not None:
-            raise WorkerExecutionError(
+            raise WorkerCleanupError(
                 "Could not confirm removal of the isolated worker container"
             ) from cleanup_error
 
@@ -343,7 +431,14 @@ class _WorkerSession:
         return self
 
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
-        self.close()
+        try:
+            self.close()
+        except WorkerCleanupError as cleanup_error:
+            if isinstance(exc, BaseException):
+                cleanup_error.add_note(
+                    f"The worker operation was already failing with {type(exc).__name__}: {exc}"
+                )
+            raise
 
 
 class RootlessPodmanBackend:
@@ -387,6 +482,55 @@ class RootlessPodmanBackend:
                 f"Podman could not {operation} (exit {completed.returncode}): {detail}"
             )
         return completed.stdout
+
+    def _inspect_worker_state(self, container_id: str) -> _WorkerContainerState:
+        """Read the terminal worker state without treating runtime loss as a normal crash."""
+
+        try:
+            completed = subprocess.run(
+                [self.binary, "inspect", container_id],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise WorkerRuntimeLostError(
+                f"Podman became unavailable while diagnosing worker {container_id} "
+                f"({type(exc).__name__})."
+            ) from exc
+
+        if completed.returncode != 0:
+            detail = completed.stderr.strip().replace("\n", " ")[:300]
+            raise WorkerRuntimeLostError(
+                "The isolated worker container disappeared or Podman could not inspect it"
+                + (f": {detail}" if detail else ".")
+            )
+
+        document = self._json_document(completed.stdout, operation="worker termination state")
+        raw_state = document.get("State")
+        if not isinstance(raw_state, dict):
+            raise WorkerExecutionError("Podman worker inspect omitted its State object")
+
+        status_value = raw_state.get("Status")
+        exit_value = raw_state.get("ExitCode")
+        error_value = raw_state.get("Error")
+        return _WorkerContainerState(
+            status=status_value.lower() if isinstance(status_value, str) else "unknown",
+            running=raw_state.get("Running") is True,
+            oom_killed=raw_state.get("OOMKilled") is True,
+            exit_code=(
+                exit_value
+                if isinstance(exit_value, int) and not isinstance(exit_value, bool)
+                else None
+            ),
+            error=(
+                error_value.strip().replace("\n", " ")[:200]
+                if isinstance(error_value, str)
+                else ""
+            ),
+        )
 
     @staticmethod
     def _json_document(raw: str, *, operation: str) -> dict[str, object]:
@@ -1430,7 +1574,10 @@ def execute_isolated_plugin_test(
                 raise WorkerExecutionError("Worker did not acknowledge shutdown")
             exit_code = session.wait(min(5.0, remaining()))
             if exit_code != 0:
-                raise WorkerExecutionError("Isolated worker exited with a non-zero status")
+                raise session._failure_after_unexpected_exit(
+                    "Isolated worker exited unexpectedly",
+                    process_exit_code=exit_code,
+                )
 
             artifacts = backend._publish_staged_artifacts(staged_export)
             staged_export = None
