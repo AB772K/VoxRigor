@@ -1331,7 +1331,6 @@ def test_host_artifact_export_cleans_staging_on_podman_os_error(
     assert list(destination.glob(".voxrigor-artifacts-*")) == []
 
 
-
 @pytest.mark.parametrize(
     ("state", "expected"),
     [
