@@ -26,9 +26,13 @@ from voxrigor.plugin_worker.podman import (
     HostStagedInput,
     PodmanBackendError,
     RootlessPodmanBackend,
+    WorkerCleanupError,
     WorkerExecutionCancelled,
+    WorkerExecutionCrashedError,
     WorkerExecutionError,
+    WorkerExecutionOOMError,
     WorkerExecutionSpec,
+    WorkerRuntimeLostError,
     _WorkerSession,
     execute_isolated_plugin_test,
 )
@@ -1325,3 +1329,175 @@ def test_host_artifact_export_cleans_staging_on_podman_os_error(
             (_artifact_reference(payload),),
         )
     assert list(destination.glob(".voxrigor-artifacts-*")) == []
+
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        (
+            {
+                "Status": "exited",
+                "Running": False,
+                "OOMKilled": True,
+                "ExitCode": 137,
+                "Error": "",
+            },
+            WorkerExecutionOOMError,
+        ),
+        (
+            {
+                "Status": "exited",
+                "Running": False,
+                "OOMKilled": False,
+                "ExitCode": 23,
+                "Error": "plugin process exited unexpectedly",
+            },
+            WorkerExecutionCrashedError,
+        ),
+    ],
+)
+def test_worker_session_classifies_container_oom_and_crash(
+    monkeypatch: pytest.MonkeyPatch,
+    state: dict[str, object],
+    expected: type[WorkerExecutionError],
+) -> None:
+    directory = tempfile.TemporaryDirectory()
+    backend = _backend()
+    session = _WorkerSession(backend, "worker-name", _spec(), directory, ())
+    session.container_id = "container-id"
+    monkeypatch.setattr(
+        backend,
+        "_inspect_worker_state",
+        lambda _container_id: podman_module._WorkerContainerState(
+            status=str(state["Status"]),
+            running=bool(state["Running"]),
+            oom_killed=bool(state["OOMKilled"]),
+            exit_code=int(state["ExitCode"]),
+            error=str(state["Error"]),
+        ),
+    )
+
+    with pytest.raises(expected):
+        raise session._failure_after_unexpected_exit(
+            "worker protocol stream closed",
+            process_exit_code=int(state["ExitCode"]),
+        )
+    session.container_id = None
+    session._kill_container = lambda: None
+    session.close()
+
+
+def test_worker_session_classifies_missing_container_as_runtime_loss(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory = tempfile.TemporaryDirectory()
+    backend = _backend()
+    session = _WorkerSession(backend, "worker-name", _spec(), directory, ())
+    session.container_id = "container-disappeared"
+
+    def missing(_container_id: str) -> object:
+        raise WorkerRuntimeLostError("worker container disappeared")
+
+    monkeypatch.setattr(backend, "_inspect_worker_state", missing)
+    with pytest.raises(WorkerRuntimeLostError, match="disappeared"):
+        raise session._failure_after_unexpected_exit("worker stream closed")
+    session.container_id = None
+    session._kill_container = lambda: None
+    session.close()
+
+
+def test_worker_session_receive_classifies_oom_from_container_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory = tempfile.TemporaryDirectory()
+    backend = _backend()
+    session = _WorkerSession(backend, "worker-name", _spec(), directory, ())
+    session.container_id = "oom-container"
+    session._messages.put(None)
+    monkeypatch.setattr(
+        backend,
+        "_inspect_worker_state",
+        lambda _container_id: podman_module._WorkerContainerState(
+            status="exited",
+            running=False,
+            oom_killed=True,
+            exit_code=137,
+            error="",
+        ),
+    )
+
+    with pytest.raises(WorkerExecutionOOMError):
+        session.receive(0.2)
+    session.container_id = None
+    session._kill_container = lambda: None
+    session.close()
+
+
+def test_backend_inspects_container_termination_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _backend()
+    inspect = {
+        "State": {
+            "Status": "exited",
+            "Running": False,
+            "OOMKilled": True,
+            "ExitCode": 137,
+            "Error": "oom-killed",
+        }
+    }
+    monkeypatch.setattr(
+        podman_module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=0,
+            stdout=json.dumps([inspect]),
+            stderr="",
+        ),
+    )
+
+    state = backend._inspect_worker_state("container-id")
+    assert state.status == "exited"
+    assert state.running is False
+    assert state.oom_killed is True
+    assert state.exit_code == 137
+    assert state.error == "oom-killed"
+
+
+@pytest.mark.parametrize(
+    "error_text",
+    ["no such container: worker", "cannot connect to Podman service"],
+)
+def test_backend_classifies_missing_container_or_runtime_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+    error_text: str,
+) -> None:
+    monkeypatch.setattr(
+        podman_module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=125,
+            stdout="",
+            stderr=error_text,
+        ),
+    )
+    with pytest.raises(WorkerRuntimeLostError, match="disappeared or Podman could not inspect"):
+        _backend()._inspect_worker_state("container-id")
+
+
+def test_worker_session_reports_cleanup_failure_with_specific_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory = tempfile.TemporaryDirectory()
+    session = _WorkerSession(_backend(), "worker-name", _spec(), directory, ())
+    monkeypatch.setattr(
+        session.backend,
+        "_remove_container",
+        lambda _container: (_ for _ in ()).throw(PodmanBackendError("runtime unavailable")),
+    )
+    session.container_id = "worker-container"
+
+    with pytest.raises(WorkerCleanupError, match="Could not confirm removal"):
+        session.close()
+    assert not Path(directory.name).exists()
