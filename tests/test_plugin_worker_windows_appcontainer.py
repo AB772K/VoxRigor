@@ -26,10 +26,14 @@ class _FakeUserenv:
         create_statuses: tuple[int, ...] = (0,),
         derive_status: int = 0,
         delete_status: int = 0,
+        create_sid: int = 0x12345678,
+        derive_sid: int = 0xABCDEF00,
     ) -> None:
         self.create_statuses = list(create_statuses)
         self.derive_status = derive_status
         self.delete_status = delete_status
+        self.create_sid = create_sid
+        self.derive_sid = derive_sid
         self.create_calls: list[str] = []
         self.derive_calls: list[str] = []
         self.delete_calls: list[str] = []
@@ -46,7 +50,7 @@ class _FakeUserenv:
         self.create_calls.append(name)
         status = self.create_statuses.pop(0)
         if status == 0:
-            _set_pointer(sid_pointer, 0x12345678)
+            _set_pointer(sid_pointer, self.create_sid)
         return status
 
     def DeriveAppContainerSidFromAppContainerName(
@@ -56,7 +60,7 @@ class _FakeUserenv:
     ) -> int:
         self.derive_calls.append(name)
         if self.derive_status == 0:
-            _set_pointer(sid_pointer, 0x12345678)
+            _set_pointer(sid_pointer, self.derive_sid)
         return self.derive_status
 
     def DeleteAppContainerProfile(self, name: str) -> int:
@@ -73,6 +77,12 @@ class _FakeAdvapi32:
         value = int(ctypes.cast(sid, ctypes.c_void_p).value or 0)
         self.freed_sids.append(value)
         return value if self.free_failure else 0
+
+    def EqualSid(self, left: object, right: object) -> int:
+        left_value = int(ctypes.cast(left, ctypes.c_void_p).value or 0)
+        right_value = int(ctypes.cast(right, ctypes.c_void_p).value or 0)
+        equivalent = {left_value, right_value} == {0x12345678, 0xABCDEF00}
+        return int(equivalent or left_value == right_value)
 
 
 class _FakeKernel32:
@@ -178,12 +188,22 @@ def test_appcontainer_profile_creates_and_reuses_profiles_and_frees_sids(
 
     reused = WindowsAppContainerProfile("VoxRigor-Test")
     assert not reused.created
-    assert reused.sid == profile.sid
+    assert reused.sid != profile.sid
+    assert reused.same_sid(profile)
     assert userenv.derive_calls == ["VoxRigor-Test"]
+
+    unrelated_userenv, _unrelated_advapi32, _unrelated_kernel32 = _fake_apis(
+        monkeypatch,
+        userenv=_FakeUserenv(create_sid=0xDEADBEEF),
+    )
+    unrelated = WindowsAppContainerProfile("VoxRigor-Unrelated")
+    assert not profile.same_sid(unrelated)
+    unrelated.close()
 
     reused.close()
     profile.close()
-    assert advapi32.freed_sids == [0x12345678, 0x12345678]
+    assert advapi32.freed_sids == [0xABCDEF00, 0x12345678]
+    assert unrelated_userenv.create_calls == ["VoxRigor-Unrelated"]
     with pytest.raises(WindowsAppContainerError, match="already been released"):
         _ = profile.sid
     profile.delete_profile()
@@ -298,7 +318,8 @@ def test_native_appcontainer_profile_and_startup_attribute_lifetime() -> None:
         assert profile.sid > 0
         with WindowsAppContainerProfile(name) as reused:
             assert not reused.created
-            assert reused.sid == profile.sid
+            assert reused.sid != profile.sid
+            assert reused.same_sid(profile)
         with WindowsAppContainerLaunchAttributes(profile) as attributes:
             assert attributes.attribute_list > 0
             assert attributes.capability_count == 0

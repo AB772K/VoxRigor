@@ -96,6 +96,8 @@ def _load_windows_apis() -> tuple[Any, Any, Any]:
     advapi32 = loader("advapi32", use_last_error=True)
     advapi32.FreeSid.argtypes = [ctypes.c_void_p]
     advapi32.FreeSid.restype = ctypes.c_void_p
+    advapi32.EqualSid.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    advapi32.EqualSid.restype = ctypes.c_int
 
     kernel32 = loader("kernel32", use_last_error=True)
     kernel32.InitializeProcThreadAttributeList.argtypes = [
@@ -215,6 +217,18 @@ class WindowsAppContainerProfile:
         if self._sid is None:
             raise WindowsAppContainerError("The AppContainer SID has already been released")
         return self._sid
+
+    def same_sid(self, other: WindowsAppContainerProfile) -> bool:
+        """Compare SID contents, not pointer addresses, using the Windows SID API."""
+
+        if not isinstance(other, WindowsAppContainerProfile):
+            return False
+        return bool(
+            self._advapi32.EqualSid(
+                ctypes.c_void_p(self.sid),
+                ctypes.c_void_p(other.sid),
+            )
+        )
 
     def _acquire_sid(self) -> int:
         sid = self.sid
