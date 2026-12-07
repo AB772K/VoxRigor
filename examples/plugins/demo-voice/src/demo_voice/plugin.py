@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import time
 from pathlib import Path
@@ -108,6 +109,44 @@ class NonCooperativeCancellationProbe:
             time.sleep(0.05)
 
 
+
+
+class WorkerCrashProbe:
+    """Exit the worker abruptly to exercise host-side crash classification."""
+
+    descriptor = TestDescriptor(
+        test_id="demo.voice.worker-crash-probe",
+        version="0.1.0",
+        name="Worker crash probe",
+        category="worker_failure_recovery",
+        description="Terminates the isolated worker with a known non-zero exit code.",
+    )
+
+    def execute(self, context: TestContext) -> TestOutcome:
+        os._exit(23)
+
+
+class WorkerOOMProbe:
+    """Touch memory beyond the configured cgroup limit to exercise OOM recovery."""
+
+    descriptor = TestDescriptor(
+        test_id="demo.voice.worker-oom-probe",
+        version="0.1.0",
+        name="Worker OOM probe",
+        category="worker_failure_recovery",
+        description="Allocates and touches memory until the worker cgroup OOM-kills it.",
+    )
+
+    def execute(self, context: TestContext) -> TestOutcome:
+        allocations: list[bytearray] = []
+        while True:
+            block = bytearray(1024 * 1024)
+            for offset in range(0, len(block), 4096):
+                block[offset] = 1
+            allocations.append(block)
+            time.sleep(0.001)
+
+
 class DemoVoicePlugin:
     """Example external plugin exposing diagnostics and a boundary probe, with no permissions."""
 
@@ -126,6 +165,8 @@ class DemoVoicePlugin:
         context.register(WorkerBoundaryProbe())
         context.register(CooperativeCancellationProbe())
         context.register(NonCooperativeCancellationProbe())
+        context.register(WorkerCrashProbe())
+        context.register(WorkerOOMProbe())
 
 
 def create_plugin() -> DemoVoicePlugin:
