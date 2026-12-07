@@ -528,9 +528,10 @@ def test_host_export_revalidates_and_atomically_publishes_artifact(
     assert result.path.read_bytes() == payload
     assert result.reference.sha256 == hashlib.sha256(payload).hexdigest()
     assert run_directory.is_dir()
-    assert run_directory.stat().st_mode & 0o777 == 0o700
-    assert result.path.stat().st_mode & 0o777 == 0o600
-    assert result.path.stat().st_nlink == 1
+    if os.name == "posix":
+        assert run_directory.stat().st_mode & 0o777 == 0o700
+        assert result.path.stat().st_mode & 0o777 == 0o600
+        assert result.path.stat().st_nlink == 1
     assert not list(destination.glob(".voxrigor-artifacts-*"))
     assert len(list(destination.glob("run-*"))) == 1
 
