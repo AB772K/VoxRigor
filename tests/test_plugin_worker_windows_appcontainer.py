@@ -91,7 +91,7 @@ class _FakeKernel32:
         *,
         initialize_success: bool = True,
         update_success: bool = True,
-        inheritable_handles: tuple[int, ...] = (0x1111, 0x2222, 0x3333),
+        inheritable_handles: tuple[int, ...] = (0x1111, 0x2222, 0x3333, 0x4444),
         pipe_handles: tuple[int, ...] = (0x1111, 0x2222, 0x3333),
         get_handle_info_failure: bool = False,
         fail_attribute: int | None = None,
@@ -302,7 +302,7 @@ def test_appcontainer_launch_attributes_set_empty_capabilities_and_startup_info(
 ) -> None:
     _userenv, _advapi32, kernel32 = _fake_apis(monkeypatch)
     profile = WindowsAppContainerProfile("VoxRigor-Attrs")
-    with WindowsAppContainerLaunchAttributes(profile) as attributes:
+    with WindowsAppContainerLaunchAttributes(profile, (0x1111, 0x2222, 0x3333)) as attributes:
         assert attributes.attribute_list > 0
         assert attributes.startup_info.StartupInfo.cb == ctypes.sizeof(
             windows_appcontainer._StartupInfoEx
@@ -332,7 +332,7 @@ def test_appcontainer_attribute_update_failure_deletes_initialized_list_and_rele
     )
     profile = WindowsAppContainerProfile("VoxRigor-Attr-Failed")
     with pytest.raises(WindowsAppContainerError, match="UpdateProcThreadAttribute"):
-        WindowsAppContainerLaunchAttributes(profile)
+        WindowsAppContainerLaunchAttributes(profile, (0x1111, 0x2222, 0x3333))
     profile.close()
     assert advapi32.freed_sids == [0x12345678]
     assert len(kernel32.deleted_lists) == 1
@@ -347,7 +347,7 @@ def test_appcontainer_attribute_initialization_failure_releases_sid(
     )
     profile = WindowsAppContainerProfile("VoxRigor-Init-Failed")
     with pytest.raises(WindowsAppContainerError, match="InitializeProcThreadAttributeList"):
-        WindowsAppContainerLaunchAttributes(profile)
+        WindowsAppContainerLaunchAttributes(profile, (0x1111, 0x2222, 0x3333))
     profile.close()
     assert advapi32.freed_sids == [0x12345678]
 
