@@ -7,8 +7,8 @@ import time
 from pathlib import Path
 
 from voxrigor.models import ResultStatus, TestDescriptor
-from voxrigor.plugins import PluginMetadata, PluginRegistrationContext
-from voxrigor.testing import TestContext, TestOutcome
+from voxrigor.plugins import PluginMetadata, PluginPermission, PluginRegistrationContext
+from voxrigor.testing import TestArtifact, TestContext, TestOutcome
 
 
 class PluginContractDiagnostic:
@@ -132,3 +132,61 @@ def create_plugin() -> DemoVoicePlugin:
     """Entry-point factory required by the VoxRigor plugin contract."""
 
     return DemoVoicePlugin()
+
+
+class ArtifactExportProbe:
+    """Write one declared report file into the worker's bounded output tmpfs."""
+
+    descriptor = TestDescriptor(
+        test_id="demo.artifacts.write-export",
+        version="0.1.0",
+        name="Artifact export probe",
+        category="worker_artifacts",
+        description="Writes one small JSON report for host-validated export.",
+    )
+
+    def execute(self, context: TestContext) -> TestOutcome:
+        if context.output_dir is None:
+            raise RuntimeError("The host did not grant an output directory")
+        relative_path = "evidence/probe.json"
+        destination = context.output_dir / relative_path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(
+            '{"artifact":"voxrigor","validated":true}\n',
+            encoding="utf-8",
+        )
+        return TestOutcome(
+            status=ResultStatus.INCONCLUSIVE,
+            measurements={"artifact_declared": True},
+            limitations=("Artifact broker integration fixture only.",),
+            artifacts=(
+                TestArtifact(
+                    relative_path=relative_path,
+                    display_name="probe.json",
+                    media_type="application/json",
+                ),
+            ),
+        )
+
+
+class DemoArtifactPlugin:
+    """Separate plugin identity requiring explicit filesystem.write permission."""
+
+    metadata = PluginMetadata(
+        plugin_id="demo.artifacts",
+        name="VoxRigor Demo Artifact Plugin",
+        version="0.1.0",
+        api_version="0.1",
+        publisher="VoxRigor example package",
+        description="A minimal plugin used to test the bounded output-artifact broker.",
+        required_permissions=[PluginPermission.FILESYSTEM_WRITE],
+    )
+
+    def register(self, context: PluginRegistrationContext) -> None:
+        context.register(ArtifactExportProbe())
+
+
+def create_artifact_plugin() -> DemoArtifactPlugin:
+    """Entry-point factory for the separately permissioned artifact example."""
+
+    return DemoArtifactPlugin()

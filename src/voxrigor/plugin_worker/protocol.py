@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+from pathlib import PurePosixPath
 from typing import IO, Annotated, BinaryIO, Literal, TypeAlias
 
 from pydantic import (
@@ -187,6 +188,40 @@ class WorkerSampleAccounting(_WorkerModel):
         return self.input == self.evaluated + self.excluded
 
 
+class WorkerArtifactReference(_WorkerModel):
+    """Host-verifiable declaration of one file inside the worker output tmpfs."""
+
+    relative_path: str = Field(min_length=1, max_length=240)
+    display_name: str = Field(min_length=1, max_length=120)
+    media_type: str = Field(pattern=r"^[a-z0-9][a-z0-9.+-]{0,63}/[a-z0-9][a-z0-9.+-]{0,63}$")
+    size_bytes: int = Field(ge=0, le=536_870_912)
+    sha256: str = Field(pattern=_SHA256_PATTERN)
+
+    @model_validator(mode="after")
+    def relative_path_must_stay_inside_output(self) -> WorkerArtifactReference:
+        path = self.relative_path
+        pure = PurePosixPath(path)
+        parts = path.split("/")
+        if (
+            path.startswith("/")
+            or "\\" in path
+            or ":" in path
+            or pure.as_posix() != path
+            or any(part in {"", ".", ".."} for part in parts)
+            or any(ord(character) < 32 for character in path)
+        ):
+            raise ValueError("artifact relative_path must be a normalized path beneath /output")
+        if (
+            "/" in self.display_name
+            or "\\" in self.display_name
+            or ":" in self.display_name
+            or self.display_name in {".", ".."}
+            or any(ord(character) < 32 for character in self.display_name)
+        ):
+            raise ValueError("artifact display_name must be a plain filename")
+        return self
+
+
 class WorkerExecuteResponse(_WorkerModel):
     """Constrained worker result; all values are untrusted until host validation."""
 
@@ -200,6 +235,7 @@ class WorkerExecuteResponse(_WorkerModel):
     )
     limitations: tuple[str, ...] = Field(default=(), max_length=64)
     sample_accounting: WorkerSampleAccounting = Field(default_factory=WorkerSampleAccounting)
+    artifacts: tuple[WorkerArtifactReference, ...] = Field(default=(), max_length=32)
 
     @model_validator(mode="before")
     @classmethod
@@ -210,6 +246,15 @@ class WorkerExecuteResponse(_WorkerModel):
                 parsed["status"] = ResultStatus(parsed["status"])
             except ValueError:
                 return value
+            return parsed
+        return value
+
+    @model_validator(mode="before")
+    @classmethod
+    def convert_artifacts_array(cls, value: object) -> object:
+        if isinstance(value, dict) and isinstance(value.get("artifacts"), list):
+            parsed = value.copy()
+            parsed["artifacts"] = tuple(parsed["artifacts"])
             return parsed
         return value
 
@@ -235,6 +280,9 @@ class WorkerExecuteResponse(_WorkerModel):
                 raise ValueError("measurement floats must be finite")
         if any(not item or len(item) > 500 for item in self.limitations):
             raise ValueError("limitations must contain 1–500 characters")
+        paths = [item.relative_path for item in self.artifacts]
+        if len(paths) != len(set(paths)):
+            raise ValueError("artifact manifest contains duplicate relative paths")
         return self
 
 

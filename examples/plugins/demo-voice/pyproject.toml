@@ -13,6 +13,7 @@ dependencies = ["voxrigor==0.2.0.dev0"]
 
 [project.entry-points."voxrigor.plugins"]
 "demo.voice" = "demo_voice.plugin:create_plugin"
+"demo.artifacts" = "demo_voice.plugin:create_artifact_plugin"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

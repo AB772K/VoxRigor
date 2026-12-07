@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import socket
 import subprocess
@@ -17,6 +18,7 @@ from voxrigor.plugin_worker.podman import (
     WorkerExecutionSpec,
     execute_isolated_plugin_test,
 )
+from voxrigor.plugins import PluginPermission
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("VOXRIGOR_PODMAN_WORKER_IMAGE"),
@@ -42,7 +44,7 @@ def test_real_rootless_worker_denies_host_file_and_host_loopback_access() -> Non
                 test_id="demo.voice.worker-boundary-probe",
                 project_name=f"{sentinel.name}|{host_port}",
             )
-            description, result = execute_isolated_plugin_test(backend, spec)
+            description, result, artifacts = execute_isolated_plugin_test(backend, spec)
 
     assert description.metadata.plugin_id == "demo.voice"
     assert result.plugin_id == "demo.voice"
@@ -50,6 +52,7 @@ def test_real_rootless_worker_denies_host_file_and_host_loopback_access() -> Non
     assert result.measurements["host_sentinel_readable"] is False
     assert result.measurements["host_loopback_reachable"] is False
     assert result.status.value == "inconclusive"
+    assert artifacts == ()
 
 
 def _request_cancellation_when_worker_is_running(
@@ -157,3 +160,40 @@ def test_real_rootless_worker_terminates_non_cooperative_plugin() -> None:
         "demo.voice.noncooperative-cancellation-probe",
         "did not acknowledge cancellation within the grace period",
     )
+
+
+def test_real_rootless_worker_exports_host_validated_artifact(tmp_path) -> None:
+    image = os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
+    backend = RootlessPodmanBackend(worker_image=image)
+    destination = tmp_path / "artifact-output"
+    expected = b'{"artifact":"voxrigor","validated":true}\n'
+
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Real rootless Podman artifact-export probe",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        policy=IsolationPolicy(output_bytes=1_048_576),
+        artifact_directory=destination,
+    )
+    description, result, artifacts = execute_isolated_plugin_test(backend, spec)
+
+    assert description.metadata.plugin_id == "demo.artifacts"
+    assert result.plugin_id == "demo.artifacts"
+    assert result.artifacts[0].relative_path == "evidence/probe.json"
+    assert len(artifacts) == 1
+    assert artifacts[0].reference == result.artifacts[0]
+    exported = artifacts[0]
+    assert exported.path.is_file()
+    assert not exported.path.is_symlink()
+    assert exported.path.read_bytes() == expected
+    assert exported.reference.sha256 == hashlib.sha256(expected).hexdigest()
+    assert exported.reference.size_bytes == len(expected)
+    assert exported.reference.media_type == "application/json"
+    assert exported.path.parent.name == "evidence"
+    assert exported.path.is_relative_to(destination)
+    assert exported.path.stat().st_mode & 0o777 == 0o600
+    run_directory = exported.path.parent.parent
+    assert run_directory.is_dir()
+    assert run_directory.stat().st_mode & 0o777 == 0o700
+    assert exported.path.stat().st_nlink == 1

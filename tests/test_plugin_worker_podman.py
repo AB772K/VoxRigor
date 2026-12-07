@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,7 +17,7 @@ from voxrigor.plugin_worker.podman import (
     WorkerExecutionError,
     WorkerExecutionSpec,
 )
-from voxrigor.plugin_worker.protocol import StagedInputReference
+from voxrigor.plugin_worker.protocol import StagedInputReference, WorkerArtifactReference
 from voxrigor.plugins import PluginPermission
 
 IMAGE = "registry.example.invalid/voxrigor-worker@sha256:" + "a" * 64
@@ -144,6 +147,27 @@ def test_container_inspect_verification_accepts_the_complete_policy() -> None:
         policy,
         expected_binds=(),
     )
+
+
+def test_container_inspect_accepts_writable_output_only_when_requested() -> None:
+    policy = IsolationPolicy()
+    document = _container_document(policy)
+    document["HostConfig"]["Tmpfs"]["/output"] = (
+        f"rw,noexec,nosuid,nodev,size={policy.output_bytes},mode=1777"
+    )
+    RootlessPodmanBackend._verify_container_document(
+        document,
+        policy,
+        expected_binds=(),
+        output_writable=True,
+    )
+    with pytest.raises(PodmanBackendError, match="read-only output"):
+        RootlessPodmanBackend._verify_container_document(
+            document,
+            policy,
+            expected_binds=(),
+            output_writable=False,
+        )
 
 
 @pytest.mark.parametrize(
@@ -329,7 +353,61 @@ def test_container_output_mount_is_read_only_by_default() -> None:
     assert "rw" not in output_spec.split(",")
 
 
-def test_backend_refuses_unimplemented_network_and_write_capabilities() -> None:
+def test_container_output_mount_is_writable_only_for_explicit_artifact_permission() -> None:
+    policy = IsolationPolicy()
+    command = _backend()._container_command(
+        action="create",
+        name="voxrigor-test-worker",
+        policy=policy,
+        image=IMAGE,
+        mounts=(),
+        entrypoint="python",
+        worker_command=("-m", "voxrigor.plugin_worker.worker_main"),
+        interactive=True,
+        output_writable=True,
+    )
+    tmpfs_args = [
+        command[index + 1] for index, option in enumerate(command[:-1]) if option == "--tmpfs"
+    ]
+    output_spec = next(item for item in tmpfs_args if item.startswith("/output:"))
+    assert output_spec.startswith("/output:rw,")
+    assert "mode=1777" in output_spec
+    assert "noexec" in output_spec
+    assert "nosuid" in output_spec
+    assert "nodev" in output_spec
+    assert f"size={policy.output_bytes}" in output_spec
+
+
+def test_backend_requires_explicit_destination_for_filesystem_write() -> None:
+    write_spec = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Worker security",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+    )
+    with pytest.raises(PodmanBackendError, match="host artifact destination"):
+        _backend()._validate_spec_permissions(write_spec)
+
+    valid_spec = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Worker security",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        artifact_directory=Path("/tmp/voxrigor-artifacts"),
+    )
+    _backend()._validate_spec_permissions(valid_spec)
+
+    invalid_destination = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.diagnostic",
+        project_name="Worker security",
+        artifact_directory=Path("/tmp/voxrigor-artifacts"),
+    )
+    with pytest.raises(PodmanBackendError, match="requires the explicit"):
+        _backend()._validate_spec_permissions(invalid_destination)
+
+
+def test_backend_still_refuses_network_capability() -> None:
     network_spec = WorkerExecutionSpec(
         plugin_id="demo.voice",
         test_id="demo.voice.diagnostic",
@@ -338,15 +416,6 @@ def test_backend_refuses_unimplemented_network_and_write_capabilities() -> None:
     )
     with pytest.raises(PodmanBackendError, match="network.loopback"):
         _backend().launch(network_spec)
-
-    write_spec = WorkerExecutionSpec(
-        plugin_id="demo.voice",
-        test_id="demo.voice.diagnostic",
-        project_name="Worker security",
-        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
-    )
-    with pytest.raises(PodmanBackendError, match="filesystem.write"):
-        _backend().launch(write_spec)
 
 
 @pytest.mark.parametrize(
@@ -398,3 +467,160 @@ def test_staged_input_with_matching_grant_is_permitted_by_host_policy(tmp_path: 
         staged_inputs=(HostStagedInput(reference=reference, source_path=source),),
     )
     _backend()._validate_spec_permissions(spec)
+
+
+@pytest.mark.parametrize(
+    "relative_path",
+    [r"evidence\report.json", r"evidence\\report.json"],
+)
+def test_safe_artifact_parts_rejects_backslashes(relative_path: str) -> None:
+    with pytest.raises(WorkerExecutionError, match="unsafe artifact path"):
+        RootlessPodmanBackend._safe_artifact_parts(relative_path)
+
+
+def _artifact_reference(
+    payload: bytes,
+    relative_path: str = "evidence/report.json",
+) -> WorkerArtifactReference:
+    return WorkerArtifactReference(
+        relative_path=relative_path,
+        display_name="report.json",
+        media_type="application/json",
+        size_bytes=len(payload),
+        sha256=hashlib.sha256(payload).hexdigest(),
+    )
+
+
+def _artifact_export_spec(
+    destination: Path,
+    *,
+    output_bytes: int = 4096,
+) -> WorkerExecutionSpec:
+    return WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Artifact export unit test",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        policy=IsolationPolicy(output_bytes=output_bytes),
+        artifact_directory=destination,
+    )
+
+
+def test_host_export_revalidates_and_atomically_publishes_artifact(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    payload = b'{"host_validated":true}\n'
+    destination = tmp_path / "results"
+    spec = _artifact_export_spec(destination)
+    reference = _artifact_reference(payload)
+
+    def copy_artifact(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        assert command[1] == "cp"
+        Path(command[-1]).write_bytes(payload)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", copy_artifact)
+    exported = _backend()._export_artifacts("worker-container", spec, (reference,))
+
+    assert len(exported) == 1
+    result = exported[0]
+    run_directory = result.path.parent.parent
+    assert result.path.read_bytes() == payload
+    assert result.reference.sha256 == hashlib.sha256(payload).hexdigest()
+    assert run_directory.is_dir()
+    if os.name == "posix":
+        assert run_directory.stat().st_mode & 0o777 == 0o700
+        assert result.path.stat().st_mode & 0o777 == 0o600
+        assert result.path.stat().st_nlink == 1
+    assert not list(destination.glob(".voxrigor-artifacts-*"))
+    assert len(list(destination.glob("run-*"))) == 1
+
+
+def test_host_export_rejects_tampered_copy_and_removes_staging_directory(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "results"
+    spec = _artifact_export_spec(destination)
+    reference = _artifact_reference(b"expected")
+
+    def tampered_copy(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        Path(command[-1]).write_bytes(b"tampered")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", tampered_copy)
+    with pytest.raises(WorkerExecutionError, match="hash did not match"):
+        _backend()._export_artifacts("worker-container", spec, (reference,))
+
+    assert not list(destination.glob(".voxrigor-artifacts-*"))
+    assert not list(destination.glob("run-*"))
+
+
+def test_host_export_rejects_symlinked_copy_and_cleans_staging_directory(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "results"
+    outside = tmp_path / "outside.txt"
+    outside.write_text("not an artifact", encoding="utf-8")
+    spec = _artifact_export_spec(destination)
+    reference = _artifact_reference(outside.read_bytes())
+    symlink_probe = tmp_path / "symlink-probe"
+    try:
+        symlink_probe.symlink_to(outside)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+    symlink_probe.unlink()
+
+    def symlink_copy(command: list[str], **_kwargs: object) -> SimpleNamespace:
+        Path(command[-1]).symlink_to(outside)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", symlink_copy)
+    with pytest.raises(WorkerExecutionError, match="not a regular file"):
+        _backend()._export_artifacts("worker-container", spec, (reference,))
+
+    assert not list(destination.glob(".voxrigor-artifacts-*"))
+    assert not list(destination.glob("run-*"))
+
+
+def test_host_export_enforces_manifest_quota_and_unique_paths(
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "results"
+    spec = _artifact_export_spec(destination, output_bytes=4096)
+    oversized = WorkerArtifactReference(
+        relative_path="large.bin",
+        display_name="large.bin",
+        media_type="application/octet-stream",
+        size_bytes=4097,
+        sha256="a" * 64,
+    )
+    with pytest.raises(WorkerExecutionError, match="byte quota"):
+        _backend()._export_artifacts("worker-container", spec, (oversized,))
+
+    reference = _artifact_reference(b"x", "report.json")
+    with pytest.raises(WorkerExecutionError, match="duplicate artifact paths"):
+        _backend()._export_artifacts(
+            "worker-container",
+            spec,
+            (reference, reference),
+        )
+
+    assert not destination.exists()
+
+
+def test_host_export_rejects_symlinked_destination_root(tmp_path: Path) -> None:
+    real_destination = tmp_path / "real-results"
+    real_destination.mkdir()
+    symlink_destination = tmp_path / "linked-results"
+    try:
+        symlink_destination.symlink_to(real_destination, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+
+    spec = _artifact_export_spec(symlink_destination)
+    reference = _artifact_reference(b"x", "report.json")
+    with pytest.raises(WorkerExecutionError, match="must not contain symlinks"):
+        _backend()._export_artifacts("worker-container", spec, (reference,))

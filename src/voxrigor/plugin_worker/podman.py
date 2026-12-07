@@ -16,13 +16,14 @@ import os
 import queue
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from uuid import uuid4
 
@@ -36,6 +37,7 @@ from voxrigor.plugin_worker.isolation import (
 from voxrigor.plugin_worker.protocol import (
     MAX_WORKER_FRAME_BYTES,
     StagedInputReference,
+    WorkerArtifactReference,
     WorkerCancelled,
     WorkerCancelRequest,
     WorkerDescribeRequest,
@@ -84,6 +86,24 @@ class WorkerExecutionSpec:
     granted_permissions: tuple[PluginPermission, ...] = ()
     staged_inputs: tuple[HostStagedInput, ...] = ()
     policy: IsolationPolicy = field(default_factory=IsolationPolicy)
+    artifact_directory: Path | None = None
+
+
+@dataclass(frozen=True)
+class ValidatedWorkerArtifact:
+    """One host-copied artifact whose path, size and digest have been revalidated."""
+
+    reference: WorkerArtifactReference
+    path: Path
+
+
+@dataclass(frozen=True)
+class _StagedArtifactExport:
+    """Verified artifact files that are not visible at the final host destination yet."""
+
+    stage_root: Path
+    final_root: Path
+    artifacts: tuple[ValidatedWorkerArtifact, ...]
 
 
 class WorkerExecutionError(RuntimeError):
@@ -137,6 +157,7 @@ class _WorkerSession:
                 entrypoint="python",
                 worker_command=("-m", "voxrigor.plugin_worker.worker_main"),
                 interactive=True,
+                output_writable=PluginPermission.FILESYSTEM_WRITE in self.spec.granted_permissions,
             )
             raw_id = self.backend._run_checked(
                 command,
@@ -155,6 +176,7 @@ class _WorkerSession:
                 container_id,
                 self.spec.policy,
                 expected_binds=expected_binds,
+                output_writable=PluginPermission.FILESYSTEM_WRITE in self.spec.granted_permissions,
             )
             attach = subprocess.Popen(
                 [self.backend.binary, "start", "--attach", "--interactive", container_id],
@@ -425,6 +447,7 @@ class RootlessPodmanBackend:
         entrypoint: str,
         worker_command: tuple[str, ...],
         interactive: bool,
+        output_writable: bool = False,
     ) -> list[str]:
         if policy.output_bytes < 4096:
             raise PodmanBackendError(
@@ -437,7 +460,12 @@ class RootlessPodmanBackend:
         uid = str(_CONTAINER_UID)
         gid = str(_CONTAINER_GID)
         temporary_size = max(16 * 1024 * 1024, min(policy.memory_bytes // 4, 64 * 1024 * 1024))
-        output_mount = f"/output:ro,noexec,nosuid,nodev,size={policy.output_bytes},mode=0555"
+        output_mode = (
+            "rw,noexec,nosuid,nodev,size={size},mode=1777"
+            if output_writable
+            else "ro,noexec,nosuid,nodev,size={size},mode=0555"
+        )
+        output_mount = "/output:" + output_mode.format(size=policy.output_bytes)
         # Podman accepts the tmpfs mode flag but rejects Docker-style uid/gid
         # mount options. A sticky world-writable /tmp is safe within this
         # private PID/network/user namespace and remains size-bounded.
@@ -513,6 +541,7 @@ class RootlessPodmanBackend:
         policy: IsolationPolicy,
         *,
         expected_binds: tuple[tuple[str, str], ...],
+        output_writable: bool = False,
     ) -> None:
         host = document.get("HostConfig")
         config = document.get("Config")
@@ -622,12 +651,12 @@ class RootlessPodmanBackend:
             raise PodmanBackendError("Podman did not configure bounded tmpfs mounts")
         output_settings = set(str(tmpfs.get("/output", "")).lower().split(","))
         required_output_settings = {
-            "ro",
+            "rw" if output_writable else "ro",
             "noexec",
             "nosuid",
             "nodev",
             f"size={policy.output_bytes}",
-            "mode=0555",
+            "mode=1777" if output_writable else "mode=0555",
         }
         if not required_output_settings.issubset(output_settings):
             raise PodmanBackendError(
@@ -699,6 +728,7 @@ class RootlessPodmanBackend:
         policy: IsolationPolicy,
         *,
         expected_binds: tuple[tuple[str, str], ...],
+        output_writable: bool = False,
     ) -> None:
         """Inspect the actual container configuration before it can execute."""
 
@@ -712,6 +742,7 @@ class RootlessPodmanBackend:
             document,
             policy,
             expected_binds=expected_binds,
+            output_writable=output_writable,
         )
 
     def _create_and_inspect(
@@ -720,6 +751,7 @@ class RootlessPodmanBackend:
         *,
         command: list[str],
         expected_binds: tuple[tuple[str, str], ...] = (),
+        output_writable: bool = False,
     ) -> str:
         raw_id = self._run_checked(
             command, timeout=30, operation="create isolation probe container"
@@ -732,6 +764,7 @@ class RootlessPodmanBackend:
                 container_id,
                 policy,
                 expected_binds=expected_binds,
+                output_writable=output_writable,
             )
             return container_id
         except BaseException:
@@ -929,6 +962,221 @@ class RootlessPodmanBackend:
             raise
 
     @staticmethod
+    def _safe_artifact_parts(relative_path: str) -> tuple[str, ...]:
+        """Validate an untrusted artifact path as normalized POSIX components."""
+
+        pure = PurePosixPath(relative_path)
+        parts = tuple(relative_path.split("/"))
+        if (
+            not relative_path
+            or len(relative_path) > 240
+            or relative_path.startswith("/")
+            or "\\" in relative_path
+            or ":" in relative_path
+            or pure.as_posix() != relative_path
+            or any(part in {"", ".", ".."} for part in parts)
+            or any(ord(character) < 32 for character in relative_path)
+        ):
+            raise WorkerExecutionError("Worker returned an unsafe artifact path")
+        return parts
+
+    @staticmethod
+    def _ensure_artifact_root(path: Path) -> Path:
+        """Create the caller-selected destination without following symlink components."""
+
+        selected = Path(path)
+        if not selected.is_absolute():
+            raise WorkerExecutionError("Artifact destination must be an absolute host path")
+        current = Path(selected.anchor)
+        for part in selected.parts[1:]:
+            current = current / part
+            try:
+                metadata = current.lstat()
+            except FileNotFoundError:
+                with contextlib.suppress(FileExistsError):
+                    current.mkdir(mode=0o700)
+                metadata = current.lstat()
+            except OSError as exc:
+                raise WorkerExecutionError("Could not inspect artifact destination") from exc
+            if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
+                raise WorkerExecutionError(
+                    "Artifact destination must not contain symlinks or non-directory components"
+                )
+        return selected
+
+    def _stage_artifacts(
+        self,
+        container_id: str,
+        spec: WorkerExecutionSpec,
+        references: tuple[WorkerArtifactReference, ...],
+    ) -> _StagedArtifactExport | None:
+        """Copy and validate declared files while the worker's tmpfs is still mounted.
+
+        The returned directory is private staging state. It must only be atomically
+        published after the worker has acknowledged shutdown and exited cleanly.
+        """
+
+        if not references:
+            return None
+        if PluginPermission.FILESYSTEM_WRITE not in spec.granted_permissions:
+            raise WorkerExecutionError(
+                "Worker returned artifacts without the filesystem.write capability"
+            )
+        if spec.artifact_directory is None:
+            raise WorkerExecutionError("No host artifact destination was supplied")
+        if len(references) > 32:
+            raise WorkerExecutionError("Worker returned too many artifacts")
+
+        total_bytes = 0
+        seen_paths: set[str] = set()
+        for reference in references:
+            parts = self._safe_artifact_parts(reference.relative_path)
+            if reference.relative_path in seen_paths:
+                raise WorkerExecutionError("Worker returned duplicate artifact paths")
+            seen_paths.add(reference.relative_path)
+            if reference.size_bytes > spec.policy.output_bytes - total_bytes:
+                raise WorkerExecutionError("Worker artifact manifest exceeds the output byte quota")
+            total_bytes += reference.size_bytes
+            # Re-validate all worker-declared metadata on the trusted side.
+            try:
+                WorkerArtifactReference.model_validate(reference.model_dump())
+            except Exception as exc:
+                raise WorkerExecutionError("Worker returned invalid artifact metadata") from exc
+            if len(parts) != len(PurePosixPath(reference.relative_path).parts):
+                raise WorkerExecutionError("Worker returned an invalid artifact path")
+
+        output_root = self._ensure_artifact_root(spec.artifact_directory)
+        stage_root = Path(tempfile.mkdtemp(prefix=".voxrigor-artifacts-", dir=output_root))
+        os.chmod(stage_root, 0o700)
+        final_root = output_root / f"run-{uuid4().hex}"
+        staged: list[tuple[WorkerArtifactReference, Path]] = []
+        try:
+            for reference in references:
+                parts = self._safe_artifact_parts(reference.relative_path)
+                target = stage_root
+                for part in parts[:-1]:
+                    target = target / part
+                    with contextlib.suppress(FileExistsError):
+                        target.mkdir(mode=0o700)
+                    metadata = target.lstat()
+                    if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISDIR(metadata.st_mode):
+                        raise WorkerExecutionError("Artifact staging path is not a real directory")
+                destination = target / parts[-1]
+                if destination.exists() or destination.is_symlink():
+                    raise WorkerExecutionError("Artifact staging destination already exists")
+                try:
+                    completed = subprocess.run(
+                        [
+                            self.binary,
+                            "cp",
+                            f"{container_id}:/output/{reference.relative_path}",
+                            str(destination),
+                        ],
+                        stdin=subprocess.DEVNULL,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=30,
+                    )
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    raise WorkerExecutionError(
+                        f"Could not copy declared worker artifact ({type(exc).__name__})"
+                    ) from exc
+                if completed.returncode != 0:
+                    detail = (completed.stderr or "").strip().replace("\n", " ")[:300]
+                    suffix = f": {detail}" if detail else ""
+                    raise WorkerExecutionError(
+                        f"Podman could not copy a declared worker artifact{suffix}"
+                    )
+
+                try:
+                    metadata = destination.lstat()
+                except OSError as exc:
+                    raise WorkerExecutionError("Copied worker artifact is missing") from exc
+                if stat.S_ISLNK(metadata.st_mode) or not stat.S_ISREG(metadata.st_mode):
+                    raise WorkerExecutionError("Copied worker artifact is not a regular file")
+                if metadata.st_size != reference.size_bytes:
+                    raise WorkerExecutionError(
+                        "Copied worker artifact size did not match its manifest"
+                    )
+                digest = hashlib.sha256()
+                copied_bytes = 0
+                with destination.open("rb") as stream:
+                    for block in iter(lambda: stream.read(1024 * 1024), b""):
+                        copied_bytes += len(block)
+                        if copied_bytes > reference.size_bytes:
+                            raise WorkerExecutionError(
+                                "Copied worker artifact exceeded its declared size"
+                            )
+                        digest.update(block)
+                if copied_bytes != reference.size_bytes or digest.hexdigest() != reference.sha256:
+                    raise WorkerExecutionError(
+                        "Copied worker artifact hash did not match its manifest"
+                    )
+                os.chmod(destination, 0o600)
+                staged.append((reference, destination))
+
+            return _StagedArtifactExport(
+                stage_root=stage_root,
+                final_root=final_root,
+                artifacts=tuple(
+                    ValidatedWorkerArtifact(
+                        reference=reference,
+                        path=destination,
+                    )
+                    for reference, destination in staged
+                ),
+            )
+        except BaseException:
+            shutil.rmtree(stage_root, ignore_errors=True)
+            raise
+
+    @staticmethod
+    def _publish_staged_artifacts(
+        staged_export: _StagedArtifactExport | None,
+    ) -> tuple[ValidatedWorkerArtifact, ...]:
+        """Atomically expose a complete verified artifact directory to the caller."""
+
+        if staged_export is None:
+            return ()
+        try:
+            os.rename(staged_export.stage_root, staged_export.final_root)
+        except BaseException:
+            shutil.rmtree(staged_export.stage_root, ignore_errors=True)
+            raise
+        return tuple(
+            ValidatedWorkerArtifact(
+                reference=artifact.reference,
+                path=staged_export.final_root.joinpath(
+                    *RootlessPodmanBackend._safe_artifact_parts(artifact.reference.relative_path)
+                ),
+            )
+            for artifact in staged_export.artifacts
+        )
+
+    @staticmethod
+    def _discard_staged_artifacts(staged_export: _StagedArtifactExport | None) -> None:
+        """Remove unpublished artifact staging after a failed or cancelled execution."""
+
+        if staged_export is not None:
+            shutil.rmtree(staged_export.stage_root, ignore_errors=True)
+
+    def _export_artifacts(
+        self,
+        container_id: str,
+        spec: WorkerExecutionSpec,
+        references: tuple[WorkerArtifactReference, ...],
+    ) -> tuple[ValidatedWorkerArtifact, ...]:
+        """Compatibility helper for tests and direct copies from a live container."""
+
+        staged_export = self._stage_artifacts(container_id, spec, references)
+        try:
+            return self._publish_staged_artifacts(staged_export)
+        except BaseException:
+            self._discard_staged_artifacts(staged_export)
+            raise
+
+    @staticmethod
     def _validate_spec_permissions(spec: WorkerExecutionSpec) -> None:
         """Reject capabilities not implemented by this initial Linux worker slice."""
 
@@ -938,8 +1186,15 @@ class RootlessPodmanBackend:
                 "network.loopback is not supported by the initial worker backend"
             )
         if PluginPermission.FILESYSTEM_WRITE in granted:
+            if spec.artifact_directory is None:
+                raise PodmanBackendError(
+                    "filesystem.write requires an explicit host artifact destination"
+                )
+            if spec.policy.output_bytes < 4096:
+                raise PodmanBackendError("filesystem.write requires at least 4096 output bytes")
+        elif spec.artifact_directory is not None:
             raise PodmanBackendError(
-                "filesystem.write is not supported until a validated artifact-export broker exists"
+                "An artifact destination requires the explicit filesystem.write grant"
             )
         for item in spec.staged_inputs:
             media_kind = item.reference.media_kind.lower()
@@ -966,6 +1221,13 @@ class RootlessPodmanBackend:
             raise PodmanBackendError(
                 "Initial worker policy denies network, microphone and host filesystem"
             )
+        if PluginPermission.FILESYSTEM_WRITE in spec.granted_permissions:
+            artifact_directory = spec.artifact_directory
+            if artifact_directory is None:
+                raise PodmanBackendError(
+                    "filesystem.write requires an explicit host artifact destination"
+                )
+            self._ensure_artifact_root(artifact_directory)
         staged_directory, staged_mounts = self._copy_staged_inputs(spec.staged_inputs)
         name = f"voxrigor-plugin-{uuid4().hex[:20]}"
         return _WorkerSession(self, name, spec, staged_directory, staged_mounts)
@@ -976,7 +1238,7 @@ def execute_isolated_plugin_test(
     spec: WorkerExecutionSpec,
     *,
     cancellation_event: threading.Event | None = None,
-) -> tuple[WorkerDescribeResponse, WorkerExecuteResponse]:
+) -> tuple[WorkerDescribeResponse, WorkerExecuteResponse, tuple[ValidatedWorkerArtifact, ...]]:
     """Perform a verified worker exchange with cooperative and forced cancellation.
 
     Plugins may poll TestContext.cancellation and stop at safe checkpoints.
@@ -1146,11 +1408,32 @@ def execute_isolated_plugin_test(
         if not result.sample_accounting.is_reconciled():
             raise WorkerExecutionError("Worker result sample accounting does not reconcile")
 
-        session.send(WorkerShutdownRequest())
-        acknowledgement = session.receive(min(5.0, remaining()))
-        if not isinstance(acknowledgement, WorkerShutdownResponse):
-            raise WorkerExecutionError("Worker did not acknowledge shutdown")
-        exit_code = session.wait(min(5.0, remaining()))
-        if exit_code != 0:
-            raise WorkerExecutionError("Isolated worker exited with a non-zero status")
-        return description, result
+        staged_export: _StagedArtifactExport | None = None
+        try:
+            # Podman's /output mount is tmpfs. Copy and validate declared files
+            # before shutdown unmounts that filesystem, but keep them private in
+            # a staging directory until the worker exits successfully.
+            if result.artifacts:
+                if session.container_id is None:
+                    raise WorkerExecutionError(
+                        "Worker session has no container ID for artifact export"
+                    )
+                staged_export = backend._stage_artifacts(
+                    session.container_id,
+                    spec,
+                    result.artifacts,
+                )
+
+            session.send(WorkerShutdownRequest())
+            acknowledgement = session.receive(min(5.0, remaining()))
+            if not isinstance(acknowledgement, WorkerShutdownResponse):
+                raise WorkerExecutionError("Worker did not acknowledge shutdown")
+            exit_code = session.wait(min(5.0, remaining()))
+            if exit_code != 0:
+                raise WorkerExecutionError("Isolated worker exited with a non-zero status")
+
+            artifacts = backend._publish_staged_artifacts(staged_export)
+            staged_export = None
+            return description, result, artifacts
+        finally:
+            backend._discard_staged_artifacts(staged_export)

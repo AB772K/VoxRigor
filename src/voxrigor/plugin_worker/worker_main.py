@@ -8,21 +8,24 @@ bounded protocol frames; plugin print/log output is redirected to stderr.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import math
 import os
 import queue
+import stat
 import sys
 import threading
 from collections.abc import Callable
 from importlib.metadata import EntryPoint, entry_points
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NoReturn, cast
 from uuid import uuid4
 
 from voxrigor import __version__
 from voxrigor.models import ProjectManifest
 from voxrigor.plugin_worker.protocol import (
+    WorkerArtifactReference,
     WorkerCancelled,
     WorkerCancelRequest,
     WorkerDescribeRequest,
@@ -48,6 +51,7 @@ from voxrigor.plugins import (
 from voxrigor.testing import (
     CancellationToken,
     StagedTestInput,
+    TestArtifact,
     TestCancelledError,
     TestContext,
     TestOutcome,
@@ -186,6 +190,208 @@ def _scalar_measurements(values: dict[str, object]) -> dict[str, str | int | flo
                 "Worker protocol v0.1 accepts only finite scalar measurement values"
             )
     return output
+
+
+def _artifact_references(
+    artifacts: tuple[TestArtifact, ...],
+    output_dir: Path | None,
+    output_limit_bytes: int,
+) -> tuple[WorkerArtifactReference, ...]:
+    """Hash and validate only declared regular files beneath the bounded output tmpfs."""
+
+    if not artifacts:
+        return ()
+    if output_dir is None:
+        raise WorkerBootstrapError(
+            "Plugin declared output artifacts without the filesystem.write capability"
+        )
+    root = Path(output_dir)
+    try:
+        root_stat = root.lstat()
+        root_resolved = root.resolve(strict=True)
+    except OSError as exc:
+        raise WorkerBootstrapError("Worker output directory is unavailable") from exc
+    if not stat.S_ISDIR(root_stat.st_mode) or stat.S_ISLNK(root_stat.st_mode):
+        raise WorkerBootstrapError("Worker output directory is not a real directory")
+    if len(artifacts) > 32:
+        raise WorkerBootstrapError("Plugin declared too many output artifacts")
+
+    references: list[WorkerArtifactReference] = []
+    seen_paths: set[str] = set()
+    total_bytes = 0
+    for artifact in artifacts:
+        if not isinstance(artifact, TestArtifact):
+            raise WorkerBootstrapError("Plugin returned an invalid artifact declaration")
+        relative_path = artifact.relative_path
+        pure = PurePosixPath(relative_path)
+        parts = relative_path.split("/")
+        if (
+            not relative_path
+            or len(relative_path) > 240
+            or relative_path.startswith("/")
+            or "\\" in relative_path
+            or ":" in relative_path
+            or pure.as_posix() != relative_path
+            or any(part in {"", ".", ".."} for part in parts)
+            or any(ord(character) < 32 for character in relative_path)
+        ):
+            raise WorkerBootstrapError(
+                "Plugin artifact path is not a normalized path beneath /output"
+            )
+        if relative_path in seen_paths:
+            raise WorkerBootstrapError("Plugin declared a duplicate artifact path")
+        seen_paths.add(relative_path)
+
+        remaining_bytes = output_limit_bytes - total_bytes
+        digest = hashlib.sha256()
+        counted = 0
+        secure_dirfd = (
+            hasattr(os, "O_DIRECTORY")
+            and hasattr(os, "O_NOFOLLOW")
+            and os.open in os.supports_dir_fd
+        )
+        if secure_dirfd:
+            descriptors: list[int] = []
+            no_follow_flag = getattr(os, "O_NOFOLLOW", 0)
+            nonblocking_flag = getattr(os, "O_NONBLOCK", 0)
+            directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | no_follow_flag
+            try:
+                current_fd = os.open(root, directory_flags)
+                descriptors.append(current_fd)
+                if not stat.S_ISDIR(os.fstat(current_fd).st_mode):
+                    raise WorkerBootstrapError("Worker output root is not a real directory")
+                for part in parts[:-1]:
+                    parent_fd = current_fd
+                    try:
+                        current_fd = os.open(
+                            part,
+                            directory_flags,
+                            dir_fd=parent_fd,
+                        )
+                    except OSError as exc:
+                        # Linux may report ENOTDIR for O_DIRECTORY|O_NOFOLLOW
+                        # when the component is a symlink. Inspect the same
+                        # component relative to the already-open parent fd.
+                        try:
+                            component_stat = os.stat(
+                                part,
+                                dir_fd=parent_fd,
+                                follow_symlinks=False,
+                            )
+                        except OSError:
+                            raise exc from None
+                        if stat.S_ISLNK(component_stat.st_mode):
+                            raise WorkerBootstrapError(
+                                "Symbolic links are not permitted in output artifacts"
+                            ) from exc
+                        raise
+                    descriptors.append(current_fd)
+                file_fd = os.open(
+                    parts[-1],
+                    os.O_RDONLY | no_follow_flag | nonblocking_flag,
+                    dir_fd=current_fd,
+                )
+                descriptors.append(file_fd)
+                file_stat = os.fstat(file_fd)
+                if not stat.S_ISREG(file_stat.st_mode):
+                    raise WorkerBootstrapError("Declared output artifact must be a regular file")
+                if file_stat.st_nlink != 1:
+                    raise WorkerBootstrapError("Hard-linked output artifacts are not permitted")
+                if file_stat.st_size > remaining_bytes:
+                    raise WorkerBootstrapError(
+                        "Declared output artifacts exceed the configured byte quota"
+                    )
+                with os.fdopen(os.dup(file_fd), "rb") as stream:
+                    while block := stream.read(1024 * 1024):
+                        counted += len(block)
+                        if counted > remaining_bytes:
+                            raise WorkerBootstrapError(
+                                "Output artifact exceeded the configured byte quota"
+                            )
+                        digest.update(block)
+                final_stat = os.fstat(file_fd)
+                if counted != file_stat.st_size or final_stat.st_size != file_stat.st_size:
+                    raise WorkerBootstrapError(
+                        "Output artifact changed while its metadata was collected"
+                    )
+            except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    raise WorkerBootstrapError(
+                        "Symbolic links are not permitted in output artifacts"
+                    ) from exc
+                raise WorkerBootstrapError(
+                    "Could not safely open declared output artifact beneath /output"
+                ) from exc
+            finally:
+                for descriptor in reversed(descriptors):
+                    with contextlib.suppress(OSError):
+                        os.close(descriptor)
+        else:
+            # This fallback supports SDK unit tests on non-POSIX hosts. The
+            # real worker backend is native Linux and uses descriptor-relative
+            # traversal with O_NOFOLLOW on every path component above.
+            candidate = root.joinpath(*parts)
+            current = root
+            try:
+                for part in parts:
+                    current = current / part
+                    current_stat = current.lstat()
+                    if stat.S_ISLNK(current_stat.st_mode):
+                        raise WorkerBootstrapError(
+                            "Symbolic links are not permitted in output artifacts"
+                        )
+                resolved = candidate.resolve(strict=True)
+                file_stat = candidate.lstat()
+            except OSError as exc:
+                raise WorkerBootstrapError("Declared output artifact is unavailable") from exc
+            if not resolved.is_relative_to(root_resolved):
+                raise WorkerBootstrapError("Declared output artifact escaped the output directory")
+            if not stat.S_ISREG(file_stat.st_mode):
+                raise WorkerBootstrapError("Declared output artifact must be a regular file")
+            if file_stat.st_size > remaining_bytes:
+                raise WorkerBootstrapError(
+                    "Declared output artifacts exceed the configured byte quota"
+                )
+            try:
+                descriptor = os.open(
+                    candidate,
+                    os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+                )
+                with os.fdopen(descriptor, "rb") as stream:
+                    opened_stat = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(opened_stat.st_mode):
+                        raise WorkerBootstrapError("Opened output artifact is not a regular file")
+                    if opened_stat.st_nlink != 1:
+                        raise WorkerBootstrapError("Hard-linked output artifacts are not permitted")
+                    while block := stream.read(1024 * 1024):
+                        counted += len(block)
+                        if counted > remaining_bytes:
+                            raise WorkerBootstrapError(
+                                "Output artifact exceeded the configured byte quota"
+                            )
+                        digest.update(block)
+            except OSError as exc:
+                raise WorkerBootstrapError(
+                    "Could not read declared output artifact safely"
+                ) from exc
+            if counted != file_stat.st_size:
+                raise WorkerBootstrapError(
+                    "Output artifact changed while its metadata was collected"
+                )
+        total_bytes += counted
+        try:
+            reference = WorkerArtifactReference(
+                relative_path=relative_path,
+                display_name=artifact.display_name,
+                media_type=artifact.media_type,
+                size_bytes=counted,
+                sha256=digest.hexdigest(),
+            )
+        except ValueError as exc:
+            raise WorkerBootstrapError("Plugin declared invalid output artifact metadata") from exc
+        references.append(reference)
+
+    return tuple(references)
 
 
 def _send_failure(request_id: str, code: str, message: str) -> None:
@@ -371,16 +577,27 @@ def serve() -> int:
             try:
                 plugin_test = registry.get(message.test_id)
                 staged_inputs = _staged_test_inputs(message)
+                output_dir = (
+                    Path("/output")
+                    if PluginPermission.FILESYSTEM_WRITE in metadata.required_permissions
+                    else None
+                )
                 context = TestContext(
                     run_id=uuid4(),
                     project=ProjectManifest(name=message.project_name),
                     staged_inputs=staged_inputs,
                     cancellation=CancellationToken(cancel_event),
+                    output_dir=output_dir,
                 )
                 with contextlib.redirect_stdout(sys.stderr):
                     outcome = plugin_test.execute(context)
                 if not isinstance(outcome, TestOutcome):
                     raise WorkerBootstrapError("Plugin test returned an invalid outcome object")
+                artifact_references = _artifact_references(
+                    outcome.artifacts,
+                    output_dir,
+                    message.limits.output_bytes,
+                )
                 if not outcome.sample_accounting.is_reconciled():
                     raise WorkerBootstrapError("Plugin sample accounting does not reconcile")
             except TestCancelledError:
@@ -433,6 +650,7 @@ def serve() -> int:
                             evaluated=outcome.sample_accounting.evaluated,
                             excluded=outcome.sample_accounting.excluded,
                         ),
+                        artifacts=artifact_references,
                     ),
                 )
             continue
