@@ -204,9 +204,7 @@ def test_real_rootless_worker_exports_host_validated_artifact(tmp_path) -> None:
 
 
 def test_real_rootless_worker_classifies_unexpected_process_crash() -> None:
-    backend = RootlessPodmanBackend(
-        worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
-    )
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
     spec = WorkerExecutionSpec(
         plugin_id="demo.voice",
         test_id="demo.voice.worker-crash-probe",
@@ -222,9 +220,7 @@ def test_real_rootless_worker_classifies_unexpected_process_crash() -> None:
 
 
 def test_real_rootless_worker_classifies_cgroup_oom_and_cleans_container() -> None:
-    backend = RootlessPodmanBackend(
-        worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
-    )
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
     spec = WorkerExecutionSpec(
         plugin_id="demo.voice",
         test_id="demo.voice.worker-oom-probe",
@@ -283,9 +279,7 @@ def _remove_worker_container_during_execution(worker_future: Future[object]) -> 
 
 
 def test_real_rootless_worker_classifies_external_container_removal() -> None:
-    backend = RootlessPodmanBackend(
-        worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
-    )
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
     spec = WorkerExecutionSpec(
         plugin_id="demo.voice",
         test_id="demo.voice.noncooperative-cancellation-probe",
