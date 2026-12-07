@@ -15,7 +15,10 @@ from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.podman import (
     RootlessPodmanBackend,
     WorkerExecutionCancelled,
+    WorkerExecutionCrashedError,
+    WorkerExecutionOOMError,
     WorkerExecutionSpec,
+    WorkerRuntimeLostError,
     execute_isolated_plugin_test,
 )
 from voxrigor.plugins import PluginPermission
@@ -197,3 +200,103 @@ def test_real_rootless_worker_exports_host_validated_artifact(tmp_path) -> None:
     assert run_directory.is_dir()
     assert run_directory.stat().st_mode & 0o777 == 0o700
     assert exported.path.stat().st_nlink == 1
+
+
+
+def test_real_rootless_worker_classifies_unexpected_process_crash() -> None:
+    backend = RootlessPodmanBackend(
+        worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
+    )
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.worker-crash-probe",
+        project_name="Real rootless worker crash classification probe",
+        policy=IsolationPolicy(wall_time_seconds=30, cpu_time_seconds=30),
+    )
+
+    with pytest.raises(WorkerExecutionCrashedError) as captured:
+        execute_isolated_plugin_test(backend, spec)
+
+    assert captured.value.exit_code == 23
+    _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_classifies_cgroup_oom_and_cleans_container() -> None:
+    backend = RootlessPodmanBackend(
+        worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
+    )
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.worker-oom-probe",
+        project_name="Real rootless worker OOM classification probe",
+        policy=IsolationPolicy(
+            wall_time_seconds=30,
+            cpu_time_seconds=30,
+            memory_bytes=134_217_728,
+        ),
+    )
+
+    with pytest.raises(WorkerExecutionOOMError):
+        execute_isolated_plugin_test(backend, spec)
+
+    _assert_no_worker_containers_remain()
+
+
+def _remove_worker_container_during_execution(worker_future: Future[object]) -> None:
+    """Remove the active worker container to simulate external runtime loss."""
+
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        if worker_future.done():
+            worker_future.result()
+            raise AssertionError("Worker completed before the runtime-loss probe")
+
+        completed = subprocess.run(
+            [
+                "podman",
+                "ps",
+                "--filter",
+                "name=voxrigor-plugin-",
+                "--format",
+                "{{.ID}}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        assert completed.returncode == 0, completed.stderr
+        container_ids = completed.stdout.split()
+        if container_ids:
+            removed = subprocess.run(
+                ["podman", "rm", "--force", "--volumes", container_ids[0]],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+            assert removed.returncode == 0, removed.stderr
+            return
+        time.sleep(0.2)
+
+    raise AssertionError("No active worker container appeared for the runtime-loss probe")
+
+
+def test_real_rootless_worker_classifies_external_container_removal() -> None:
+    backend = RootlessPodmanBackend(
+        worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
+    )
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.noncooperative-cancellation-probe",
+        project_name="Real rootless worker runtime-loss classification probe",
+        policy=IsolationPolicy(wall_time_seconds=60, cpu_time_seconds=60),
+    )
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        worker_future = executor.submit(execute_isolated_plugin_test, backend, spec)
+        _remove_worker_container_during_execution(worker_future)
+        with pytest.raises(WorkerRuntimeLostError):
+            worker_future.result(timeout=20)
+
+    _assert_no_worker_containers_remain()
