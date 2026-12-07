@@ -232,9 +232,6 @@ def test_worker_portable_artifact_path_fallback_rejects_symlinks_and_quota_overf
         _artifact_references((_declaration("large.json"),), output_dir, 4)
 
 
-
-
-
 @pytest.mark.parametrize(
     ("field", "value"),
     [

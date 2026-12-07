@@ -1148,9 +1148,7 @@ class RootlessPodmanBackend:
             ValidatedWorkerArtifact(
                 reference=artifact.reference,
                 path=staged_export.final_root.joinpath(
-                    *RootlessPodmanBackend._safe_artifact_parts(
-                        artifact.reference.relative_path
-                    )
+                    *RootlessPodmanBackend._safe_artifact_parts(artifact.reference.relative_path)
                 ),
             )
             for artifact in staged_export.artifacts

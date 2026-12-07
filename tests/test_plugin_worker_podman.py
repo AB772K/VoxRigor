@@ -468,9 +468,6 @@ def test_staged_input_with_matching_grant_is_permitted_by_host_policy(tmp_path: 
     _backend()._validate_spec_permissions(spec)
 
 
-
-
-
 @pytest.mark.parametrize(
     "relative_path",
     [r"evidence\report.json", r"evidence\\report.json"],
@@ -478,7 +475,6 @@ def test_staged_input_with_matching_grant_is_permitted_by_host_policy(tmp_path: 
 def test_safe_artifact_parts_rejects_backslashes(relative_path: str) -> None:
     with pytest.raises(WorkerExecutionError, match="unsafe artifact path"):
         RootlessPodmanBackend._safe_artifact_parts(relative_path)
-
 
 
 def _artifact_reference(
