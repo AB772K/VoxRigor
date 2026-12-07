@@ -20,22 +20,31 @@ class _FakeKernel32:
         self,
         *,
         memory_delta: int = 0,
+        process_count_delta: int = 0,
+        cpu_ticks_delta: int = 0,
         missing_flags: int = 0,
         create_handle: int = 0x1234,
         set_success: bool = True,
         query_success: bool = True,
+        query_fail_on_call: int | None = None,
         assign_success: bool = True,
+        is_process_query_success: bool = True,
         close_success: bool = True,
     ) -> None:
         self.memory_delta = memory_delta
+        self.process_count_delta = process_count_delta
+        self.cpu_ticks_delta = cpu_ticks_delta
         self.missing_flags = missing_flags
         self.create_handle = create_handle
         self.set_success = set_success
         self.query_success = query_success
+        self.query_fail_on_call = query_fail_on_call
         self.assign_success = assign_success
+        self.is_process_query_success = is_process_query_success
         self.close_success = close_success
         self.closed_handles: list[int] = []
         self.assigned_processes: set[int] = set()
+        self.query_calls = 0
         self.memory_bytes = 0
         self.process_count = 0
         self.cpu_ticks = 0
@@ -75,15 +84,18 @@ class _FakeKernel32:
         _information_length: int,
         returned_pointer: object,
     ) -> int:
-        if not self.query_success:
+        self.query_calls += 1
+        if not self.query_success or self.query_calls == self.query_fail_on_call:
             return 0
         information = ctypes.cast(
             information_pointer,
             ctypes.POINTER(windows_job._ExtendedLimitInformation),
         ).contents
         information.JobMemoryLimit = self.memory_bytes + self.memory_delta
-        information.BasicLimitInformation.ActiveProcessLimit = self.process_count
-        information.BasicLimitInformation.PerJobUserTimeLimit = self.cpu_ticks
+        information.BasicLimitInformation.ActiveProcessLimit = (
+            self.process_count + self.process_count_delta
+        )
+        information.BasicLimitInformation.PerJobUserTimeLimit = self.cpu_ticks + self.cpu_ticks_delta
         information.BasicLimitInformation.LimitFlags = self.limit_flags & ~self.missing_flags
         ctypes.cast(
             returned_pointer, ctypes.POINTER(ctypes.c_uint32)
@@ -102,6 +114,8 @@ class _FakeKernel32:
         _job_handle: object,
         assigned_pointer: object,
     ) -> int:
+        if not self.is_process_query_success:
+            return 0
         process_id = self._handle_value(process_handle)
         ctypes.cast(assigned_pointer, ctypes.POINTER(ctypes.c_int)).contents.value = int(
             process_id in self.assigned_processes
@@ -142,6 +156,15 @@ def test_kernel32_loader_fails_closed_on_non_windows_hosts(
         windows_job._load_kernel32()
 
 
+def test_kernel32_loader_rejects_an_unavailable_windows_loader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(windows_job, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(windows_job.ctypes, "WinDLL", None, raising=False)
+    with pytest.raises(WindowsJobObjectError, match="loader is unavailable"):
+        windows_job._load_kernel32()
+
+
 def test_fake_job_object_applies_reads_assigns_and_closes_limits(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -170,6 +193,7 @@ def test_fake_job_object_applies_reads_assigns_and_closes_limits(
         assert job.is_process_assigned(0x5678)
         assert not job.is_process_assigned(0x9999)
     assert kernel32.closed_handles == [0x1234]
+    job.close()
     with pytest.raises(WindowsJobObjectError, match="already been closed"):
         _ = job.handle
 
@@ -181,6 +205,25 @@ def test_job_object_closes_handle_when_kernel_readback_does_not_match(
     with pytest.raises(WindowsJobObjectError, match="did not match"):
         _fake_job(monkeypatch, kernel32=kernel32)
     assert kernel32.closed_handles == [0x1234]
+
+    kernel32 = _FakeKernel32(query_fail_on_call=2)
+    with pytest.raises(WindowsJobObjectError, match="QueryInformationJobObject"):
+        _fake_job(monkeypatch, kernel32=kernel32)
+    assert kernel32.closed_handles == [0x1234]
+
+
+def test_job_object_rejects_each_resource_limit_mismatch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mismatch_cases = (
+        _FakeKernel32(process_count_delta=1),
+        _FakeKernel32(cpu_ticks_delta=10_000_000),
+        _FakeKernel32(missing_flags=windows_job._JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE),
+    )
+    for kernel32 in mismatch_cases:
+        with pytest.raises(WindowsJobObjectError, match="did not match"):
+            _fake_job(monkeypatch, kernel32=kernel32)
+        assert kernel32.closed_handles == [0x1234]
 
 
 def test_job_object_rejects_missing_required_limit_flags(
@@ -229,6 +272,22 @@ def test_job_object_surfaces_native_api_failures_and_closes_created_handle(
     with pytest.raises(WindowsJobObjectError, match="QueryInformationJobObject"):
         _fake_job(monkeypatch, kernel32=kernel32)
     assert kernel32.closed_handles == [0x1234]
+
+
+def test_job_object_surfaces_assignment_and_membership_api_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    kernel32 = _FakeKernel32(assign_success=False)
+    job, _ = _fake_job(monkeypatch, kernel32=kernel32)
+    with pytest.raises(WindowsJobObjectError, match="AssignProcessToJobObject"):
+        job.assign_process_handle(0x5678)
+    job.close()
+
+    kernel32 = _FakeKernel32(is_process_query_success=False)
+    job, _ = _fake_job(monkeypatch, kernel32=kernel32)
+    with pytest.raises(WindowsJobObjectError, match="IsProcessInJob"):
+        job.is_process_assigned(0x5678)
+    job.close()
 
 
 def test_job_object_creation_and_close_failures_are_visible(
