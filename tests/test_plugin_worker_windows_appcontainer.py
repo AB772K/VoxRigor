@@ -186,6 +186,33 @@ def _fake_apis(
     return selected_userenv, selected_advapi32, selected_kernel32
 
 
+def test_appcontainer_api_loader_fails_closed_on_non_windows_hosts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(windows_appcontainer, "os", SimpleNamespace(name="posix"))
+    with pytest.raises(WindowsAppContainerError, match="only on Windows"):
+        windows_appcontainer._load_windows_apis()
+
+
+def test_appcontainer_api_loader_rejects_missing_windows_loader(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(windows_appcontainer, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(windows_appcontainer.ctypes, "WinDLL", None, raising=False)
+    with pytest.raises(WindowsAppContainerError, match="loader is unavailable"):
+        windows_appcontainer._load_windows_apis()
+
+
+def test_appcontainer_profile_validates_display_name_and_description(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake_apis(monkeypatch)
+    with pytest.raises(ValueError, match="display_name"):
+        WindowsAppContainerProfile("VoxRigor-Bad-Display", display_name="")
+    with pytest.raises(ValueError, match="description"):
+        WindowsAppContainerProfile("VoxRigor-Bad-Description", description="")
+
+
 def test_appcontainer_profiles_fail_closed_on_non_windows_hosts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
