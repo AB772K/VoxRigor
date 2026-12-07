@@ -182,6 +182,7 @@ def test_real_rootless_worker_exports_host_validated_artifact(tmp_path) -> None:
     assert result.plugin_id == "demo.artifacts"
     assert result.artifacts[0].relative_path == "evidence/probe.json"
     assert len(artifacts) == 1
+    assert artifacts[0].reference == result.artifacts[0]
     exported = artifacts[0]
     assert exported.path.is_file()
     assert not exported.path.is_symlink()
