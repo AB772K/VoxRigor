@@ -244,7 +244,9 @@ class WindowsJobObject:
             or actual.cpu_time_seconds != cpu_time_seconds
             or not actual.kill_on_close
         ):
-            raise WindowsJobObjectError("Windows Job Object limits did not match the requested policy")
+            raise WindowsJobObjectError(
+                "Windows Job Object limits did not match the requested policy"
+            )
 
         information = _ExtendedLimitInformation()
         returned = ctypes.c_uint32()
@@ -256,8 +258,13 @@ class WindowsJobObject:
             ctypes.byref(returned),
         ):
             raise _win32_error("QueryInformationJobObject")
-        if information.BasicLimitInformation.LimitFlags & _REQUIRED_LIMIT_FLAGS != _REQUIRED_LIMIT_FLAGS:
-            raise WindowsJobObjectError("The Job Object is missing one or more required limit flags")
+        if (
+            information.BasicLimitInformation.LimitFlags & _REQUIRED_LIMIT_FLAGS
+            != _REQUIRED_LIMIT_FLAGS
+        ):
+            raise WindowsJobObjectError(
+                "The Job Object is missing one or more required limit flags"
+            )
         return actual
 
     def close(self) -> None:
