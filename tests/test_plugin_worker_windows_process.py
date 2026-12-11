@@ -42,7 +42,18 @@ def test_staging_area_rejects_path_traversal_and_cleans_up(
 ) -> None:
     root = tmp_path / "worker-stage"
     root.mkdir()
-    monkeypatch.setattr(windows_process, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(
+        windows_process,
+        "os",
+        SimpleNamespace(
+            name="nt",
+            environ={
+                "SYSTEMROOT": r"C:\Windows",
+                "WINDIR": r"C:\Windows",
+                "LOCALAPPDATA": r"C:\Users\runner\AppData\Local",
+            },
+        ),
+    )
     monkeypatch.setattr(windows_process.tempfile, "mkdtemp", lambda **_kwargs: str(root))
 
     staging = WindowsWorkerStagingArea()
@@ -485,6 +496,11 @@ def test_launch_uses_suspended_appcontainer_and_only_pipe_handles(
         "os",
         SimpleNamespace(
             name="nt",
+            environ={
+                "SYSTEMROOT": r"C:\Windows",
+                "WINDIR": r"C:\Windows",
+                "LOCALAPPDATA": r"C:\Users\runner\AppData\Local",
+            },
             O_WRONLY=1,
             O_RDONLY=0,
             O_BINARY=0,
