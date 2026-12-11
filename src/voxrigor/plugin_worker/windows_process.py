@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path, PurePosixPath
-from typing import IO, Any, cast
+from typing import IO, Any, Callable, cast
 
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.windows_appcontainer import (
@@ -424,13 +424,13 @@ class WindowsAppContainerProcess:
             if not mandatory_label.Label.Sid:
                 raise WindowsWorkerProcessError("The worker token has no integrity SID")
             subauthority_count = self._advapi32.GetSidSubAuthorityCount(mandatory_label.Label.Sid)
-            if not subauthority_count or subauthority_count.contents.value == 0:
+            if subauthority_count is None or subauthority_count.contents.value == 0:
                 raise WindowsWorkerProcessError("The worker integrity SID is malformed")
             integrity_rid = self._advapi32.GetSidSubAuthority(
                 mandatory_label.Label.Sid,
                 int(subauthority_count.contents.value) - 1,
             )
-            if not integrity_rid or integrity_rid.contents.value > _LOW_INTEGRITY_RID:
+            if integrity_rid is None or integrity_rid.contents.value > _LOW_INTEGRITY_RID:
                 raise WindowsWorkerProcessError("The worker integrity level is higher than Low")
         finally:
             self._close_handle(int(token.value))
@@ -528,9 +528,11 @@ class WindowsAppContainerProcess:
                 self._close_handle(handle)
             child_handles.clear()
 
-            assert self._job is not None
-            self._job.assign_process_handle(self._process_handle)
-            self._verify_worker_token(self._process_handle)
+            if self._job is None or self._process_handle is None:
+                raise WindowsWorkerProcessError("The worker Job Object or process handle is missing")
+            process_handle = self._process_handle
+            self._job.assign_process_handle(process_handle)
+            self._verify_worker_token(process_handle)
 
             previous_suspend_count = self._kernel32.ResumeThread(process_info.hThread)
             if previous_suspend_count == 0xFFFFFFFF:
@@ -544,22 +546,26 @@ class WindowsAppContainerProcess:
 
             import msvcrt
 
+            open_osfhandle = cast(
+                Callable[[int, int], int],
+                getattr(msvcrt, "open_osfhandle"),
+            )
             binary_flag = int(getattr(os, "O_BINARY", 0))
-            stdin_fd = msvcrt.open_osfhandle(
+            stdin_fd = open_osfhandle(
                 stdin_write,
                 os.O_WRONLY | binary_flag,
             )
             parent_handles.remove(stdin_write)
             self.stdin = os.fdopen(stdin_fd, "wb", buffering=0)
 
-            stdout_fd = msvcrt.open_osfhandle(
+            stdout_fd = open_osfhandle(
                 stdout_read,
                 os.O_RDONLY | binary_flag,
             )
             parent_handles.remove(stdout_read)
             self.stdout = os.fdopen(stdout_fd, "rb", buffering=0)
 
-            stderr_fd = msvcrt.open_osfhandle(
+            stderr_fd = open_osfhandle(
                 stderr_read,
                 os.O_RDONLY | binary_flag,
             )
