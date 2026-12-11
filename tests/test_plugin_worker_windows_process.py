@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 
-from voxrigor.plugin_worker import windows_process
+from voxrigor.plugin_worker import windows_appcontainer, windows_process
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.windows_appcontainer import WindowsAppContainerProfile
 from voxrigor.plugin_worker.windows_process import (
@@ -464,7 +464,7 @@ def test_launch_uses_suspended_appcontainer_and_only_pipe_handles(
         def __init__(self, profile, handles):
             assert profile is worker._profile
             self.handles = tuple(handles)
-            self.startup_info = windows_process._StartupInfoEx()
+            self.startup_info = windows_appcontainer._StartupInfoEx()
             self.startup_info.StartupInfo.cb = ctypes.sizeof(windows_process._StartupInfoEx)
             self.closed = False
 
