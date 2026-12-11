@@ -535,16 +535,17 @@ class WindowsAppContainerProcess:
 
             import msvcrt
 
+            binary_flag = int(getattr(os, "O_BINARY", 0))
             stdin_fd = msvcrt.open_osfhandle(
                 stdin_write,
-                os.O_WRONLY | os.O_BINARY,
+                os.O_WRONLY | binary_flag,
             )
             parent_handles.remove(stdin_write)
             self.stdin = os.fdopen(stdin_fd, "wb", buffering=0)
 
             stdout_fd = msvcrt.open_osfhandle(
                 stdout_read,
-                os.O_RDONLY | os.O_BINARY,
+                os.O_RDONLY | binary_flag,
             )
             parent_handles.remove(stdout_read)
             self.stdout = os.fdopen(stdout_fd, "rb", buffering=0)
