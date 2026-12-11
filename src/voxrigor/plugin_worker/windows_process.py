@@ -535,7 +535,9 @@ class WindowsAppContainerProcess:
             job = self._job
             process_handle = self._process_handle
             if job is None or process_handle is None:
-                raise WindowsWorkerProcessError("The worker Job Object or process handle is missing")
+                raise WindowsWorkerProcessError(
+                    "The worker Job Object or process handle is missing"
+                )
             job.assign_process_handle(process_handle)
             self._verify_worker_token(process_handle)
 
