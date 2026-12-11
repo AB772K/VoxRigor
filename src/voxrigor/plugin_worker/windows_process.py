@@ -136,6 +136,8 @@ def _load_process_apis(kernel32: Any, advapi32: Any) -> None:
         ctypes.POINTER(ctypes.c_wchar_p),
     ]
     advapi32.ConvertSidToStringSidW.restype = ctypes.c_int
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
 
 
 class WindowsWorkerStagingArea:
