@@ -34,7 +34,6 @@ _STARTF_USESTDHANDLES = 0x00000100
 _HANDLE_FLAG_INHERIT = 0x00000001
 _WAIT_OBJECT_0 = 0x00000000
 _WAIT_TIMEOUT = 0x00000102
-_STILL_ACTIVE = 259
 _TOKEN_QUERY = 0x0008
 _TOKEN_IS_APPCONTAINER = 29
 _TOKEN_APPCONTAINER_SID = 31
@@ -428,9 +427,7 @@ class WindowsAppContainerProcess:
                 int(subauthority_count.contents.value) - 1,
             )
             if not integrity_rid or integrity_rid.contents.value > _LOW_INTEGRITY_RID:
-                raise WindowsWorkerProcessError(
-                    "The worker integrity level is higher than Low"
-                )
+                raise WindowsWorkerProcessError("The worker integrity level is higher than Low")
         finally:
             self._close_handle(int(token.value))
 
@@ -447,7 +444,10 @@ class WindowsAppContainerProcess:
             "TMP": str(working_directory),
             "WINDIR": windows_dir,
         }
-        block = "\0".join(f"{key}={value}" for key, value in sorted(environment.items(), key=lambda item: item[0].casefold()))
+        block = "\0".join(
+            f"{key}={value}"
+            for key, value in sorted(environment.items(), key=lambda item: item[0].casefold())
+        )
         return ctypes.create_unicode_buffer(block + "\0\0")
 
     def _launch(
@@ -496,9 +496,7 @@ class WindowsAppContainerProcess:
             mutable_command_line = ctypes.create_unicode_buffer(command_line)
             environment = self._environment_block(working_directory)
             process_flags = (
-                _CREATE_SUSPENDED
-                | _CREATE_UNICODE_ENVIRONMENT
-                | _EXTENDED_STARTUPINFO_PRESENT
+                _CREATE_SUSPENDED | _CREATE_UNICODE_ENVIRONMENT | _EXTENDED_STARTUPINFO_PRESENT
             )
             if not self._kernel32.CreateProcessW(
                 str(executable),
@@ -514,9 +512,12 @@ class WindowsAppContainerProcess:
             ):
                 raise _win32_error("CreateProcessW(AppContainer)")
 
+            if process_info.hProcess:
+                self._process_handle = int(process_info.hProcess)
             if not process_info.hProcess or not process_info.hThread:
-                raise WindowsWorkerProcessError("CreateProcessW returned incomplete process handles")
-            self._process_handle = int(process_info.hProcess)
+                raise WindowsWorkerProcessError(
+                    "CreateProcessW returned incomplete process handles"
+                )
             self._process_id = int(process_info.dwProcessId)
 
             for handle in child_handles:
@@ -530,6 +531,10 @@ class WindowsAppContainerProcess:
             previous_suspend_count = self._kernel32.ResumeThread(process_info.hThread)
             if previous_suspend_count == 0xFFFFFFFF:
                 raise _win32_error("ResumeThread")
+            if previous_suspend_count != 1:
+                raise WindowsWorkerProcessError(
+                    "The worker thread did not have exactly one suspended start count"
+                )
             self._close_handle(int(process_info.hThread))
             process_info.hThread = None
 
@@ -552,7 +557,7 @@ class WindowsAppContainerProcess:
 
             stderr_fd = msvcrt.open_osfhandle(
                 stderr_read,
-                os.O_RDONLY | os.O_BINARY,
+                os.O_RDONLY | binary_flag,
             )
             parent_handles.remove(stderr_read)
             self.stderr = os.fdopen(stderr_fd, "rb", buffering=0)
@@ -586,10 +591,8 @@ class WindowsAppContainerProcess:
             ctypes.byref(exit_code),
         ):
             raise _win32_error("GetExitCodeProcess")
-        if exit_code.value == _STILL_ACTIVE:
-            raise WindowsWorkerProcessError(
-                "The worker remained active after the process handle became signaled"
-            )
+        # 259 (STILL_ACTIVE) is also a legal process exit code once the wait
+        # handle is signaled, so do not reserve or reinterpret that value.
         return int(exit_code.value)
 
     def close(self) -> None:
@@ -597,14 +600,30 @@ class WindowsAppContainerProcess:
 
         if self._closed:
             return
-        errors: list[BaseException] = []
         if self._job is not None:
             try:
                 self._job.close()
             except (WindowsJobObjectError, OSError) as exc:
-                errors.append(exc)
+                # Keep the job handle and process handle so the caller can
+                # retry cleanup; dropping the final job handle is the kill gate.
+                raise WindowsWorkerProcessError(
+                    "Could not close the worker Job Object"
+                ) from exc
             self._job = None
 
+        if self._process_handle is not None:
+            wait_result = self._kernel32.WaitForSingleObject(
+                ctypes.c_void_p(self._process_handle),
+                10_000,
+            )
+            if wait_result == _WAIT_TIMEOUT:
+                raise WindowsWorkerProcessError(
+                    "The AppContainer worker did not exit after Job Object closure"
+                )
+            if wait_result != _WAIT_OBJECT_0:
+                raise _win32_error("WaitForSingleObject(worker cleanup)")
+
+        errors: list[BaseException] = []
         for stream in (self.stdin, self.stdout, self.stderr):
             if stream is not None:
                 try:
