@@ -404,3 +404,192 @@ def test_close_keeps_job_and_process_handles_when_job_close_fails() -> None:
     assert worker._process_handle == 0x2222
     assert not worker.stdin.closed
     assert calls == 1
+
+
+
+def test_launch_uses_suspended_appcontainer_and_only_pipe_handles(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    created_pipes: list[tuple[int, int]] = []
+    inherited_flags: list[int] = []
+    closed_handles: list[int] = []
+    assigned_processes: list[int] = []
+    create_process_calls: list[tuple[object, ...]] = []
+    opened_crt_handles: list[tuple[int, int]] = []
+    next_handle = iter(range(101, 107))
+
+    def create_pipe(read_output, write_output, _security, _size):
+        read_handle = next(next_handle)
+        write_handle = next(next_handle)
+        ctypes.cast(read_output, ctypes.POINTER(ctypes.c_void_p)).contents.value = read_handle
+        ctypes.cast(write_output, ctypes.POINTER(ctypes.c_void_p)).contents.value = write_handle
+        created_pipes.append((read_handle, write_handle))
+        return 1
+
+    def create_process(*args):
+        create_process_calls.append(args)
+        info = ctypes.cast(args[9], ctypes.POINTER(windows_process._ProcessInformation)).contents
+        info.hProcess = ctypes.c_void_p(0x900)
+        info.hThread = ctypes.c_void_p(0x901)
+        info.dwProcessId = 42
+        info.dwThreadId = 43
+        return 1
+
+    def open_osfhandle(handle, flags):
+        opened_crt_handles.append((handle, flags))
+        return handle
+
+    kernel32 = SimpleNamespace(
+        SetHandleInformation=_FakeApi(lambda handle, _mask, _flags: inherited_flags.append(int(handle.value)) or 1),
+        CreateProcessW=_FakeApi(create_process),
+        ResumeThread=_FakeApi(lambda _thread: 1),
+        CreatePipe=_FakeApi(create_pipe),
+        TerminateProcess=_FakeApi(lambda _process, _exit: 1),
+        WaitForSingleObject=_FakeApi(lambda _process, _timeout: windows_process._WAIT_OBJECT_0),
+        GetExitCodeProcess=_FakeApi(lambda _process, output: 1),
+        CloseHandle=_FakeApi(lambda handle: closed_handles.append(int(handle.value)) or 1),
+        LocalFree=_FakeApi(lambda _pointer: None),
+    )
+    advapi32 = SimpleNamespace(
+        OpenProcessToken=_FakeApi(lambda _process, _access, _output: 1),
+        GetTokenInformation=_FakeApi(lambda *_args: 1),
+        GetSidSubAuthorityCount=_FakeApi(lambda _sid: None),
+        GetSidSubAuthority=_FakeApi(lambda _sid, _index: None),
+        ConvertSidToStringSidW=_FakeApi(lambda _sid, _output: 1),
+    )
+
+    class FakeAttributes:
+        def __init__(self, profile, handles):
+            assert profile is worker._profile
+            self.handles = tuple(handles)
+            self.startup_info = windows_process._StartupInfoEx()
+            self.startup_info.StartupInfo.cb = ctypes.sizeof(windows_process._StartupInfoEx)
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    attribute_instances: list[FakeAttributes] = []
+
+    def make_attributes(profile, handles):
+        attributes = FakeAttributes(profile, handles)
+        attribute_instances.append(attributes)
+        return attributes
+
+    monkeypatch.setattr(windows_process, "WindowsAppContainerLaunchAttributes", make_attributes)
+    monkeypatch.setattr(windows_process, "_load_process_apis", lambda *_args: None)
+    monkeypatch.setattr(
+        windows_process,
+        "os",
+        SimpleNamespace(
+            name="nt",
+            O_WRONLY=1,
+            O_RDONLY=0,
+            O_BINARY=0,
+            fdopen=lambda _fd, _mode, buffering=0: io.BytesIO(),
+        ),
+    )
+    import sys
+
+    monkeypatch.setitem(
+        sys.modules,
+        "msvcrt",
+        SimpleNamespace(open_osfhandle=open_osfhandle),
+    )
+
+    worker = object.__new__(WindowsAppContainerProcess)
+    worker._profile = SimpleNamespace(_kernel32=kernel32, _advapi32=advapi32)
+    worker._kernel32 = kernel32
+    worker._advapi32 = advapi32
+    worker._job = SimpleNamespace(
+        assign_process_handle=lambda handle: assigned_processes.append(handle)
+    )
+    worker._job_assigned = False
+    worker._process_handle = None
+    worker._process_id = None
+    worker._closed = False
+    worker.stdin = None
+    worker.stdout = None
+    worker.stderr = None
+    worker._verify_worker_token = lambda _handle: None
+
+    worker._launch(Path("C:/private/runtime/python.exe"), ("worker.py",), tmp_path)
+
+    assert created_pipes == [(101, 102), (103, 104), (105, 106)]
+    assert inherited_flags == [102, 103, 104, 105, 106] or inherited_flags == [102, 104, 106]
+    assert attribute_instances[0].handles == (101, 103, 105)
+    assert attribute_instances[0].closed is True
+    assert assigned_processes == [0x900]
+    assert worker._job_assigned is True
+    assert worker.process_id == 42
+    assert worker.stdin is not None and worker.stdout is not None and worker.stderr is not None
+    assert len(create_process_calls) == 1
+    args = create_process_calls[0]
+    assert args[4] == 1
+    assert args[5] & windows_process._CREATE_SUSPENDED
+    assert args[5] & windows_process._EXTENDED_STARTUPINFO_PRESENT
+    assert opened_crt_handles == [(102, 1), (104, 0), (106, 0)]
+    assert set(closed_handles) == {101, 103, 105, 0x901}
+
+
+def test_launch_rejects_create_process_failure_and_closes_all_pipe_handles(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    handles = iter(range(201, 207))
+    closed_handles: list[int] = []
+    attribute_closed: list[bool] = []
+
+    def create_pipe(read_output, write_output, _security, _size):
+        ctypes.cast(read_output, ctypes.POINTER(ctypes.c_void_p)).contents.value = next(handles)
+        ctypes.cast(write_output, ctypes.POINTER(ctypes.c_void_p)).contents.value = next(handles)
+        return 1
+
+    kernel32 = SimpleNamespace(
+        SetHandleInformation=_FakeApi(lambda *_args: 1),
+        CreateProcessW=_FakeApi(lambda *_args: 0),
+        ResumeThread=_FakeApi(lambda _thread: 1),
+        CreatePipe=_FakeApi(create_pipe),
+        TerminateProcess=_FakeApi(lambda _process, _exit: 1),
+        WaitForSingleObject=_FakeApi(lambda _process, _timeout: windows_process._WAIT_OBJECT_0),
+        GetExitCodeProcess=_FakeApi(lambda _process, _output: 1),
+        CloseHandle=_FakeApi(lambda handle: closed_handles.append(int(handle.value)) or 1),
+        LocalFree=_FakeApi(lambda _pointer: None),
+    )
+    advapi32 = SimpleNamespace(
+        OpenProcessToken=_FakeApi(lambda *_args: 1),
+        GetTokenInformation=_FakeApi(lambda *_args: 1),
+        GetSidSubAuthorityCount=_FakeApi(lambda _sid: None),
+        GetSidSubAuthority=_FakeApi(lambda _sid, _index: None),
+        ConvertSidToStringSidW=_FakeApi(lambda _sid, _output: 1),
+    )
+
+    class FakeAttributes:
+        def __init__(self, _profile, _handles):
+            self.startup_info = windows_process._StartupInfoEx()
+
+        def close(self):
+            attribute_closed.append(True)
+
+    monkeypatch.setattr(windows_process, "WindowsAppContainerLaunchAttributes", FakeAttributes)
+    monkeypatch.setattr(windows_process, "_load_process_apis", lambda *_args: None)
+    monkeypatch.setattr(windows_process, "os", SimpleNamespace(name="nt"))
+    worker = object.__new__(WindowsAppContainerProcess)
+    worker._profile = SimpleNamespace(_kernel32=kernel32, _advapi32=advapi32)
+    worker._kernel32 = kernel32
+    worker._advapi32 = advapi32
+    worker._job = None
+    worker._job_assigned = False
+    worker._process_handle = None
+    worker._process_id = None
+    worker._closed = False
+    worker.stdin = None
+    worker.stdout = None
+    worker.stderr = None
+
+    with pytest.raises(WindowsWorkerProcessError, match="CreateProcessW"):
+        worker._launch(Path("C:/private/python.exe"), (), tmp_path)
+
+    assert attribute_closed == [True]
+    assert set(closed_handles) == set(range(201, 207))
