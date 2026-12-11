@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path, PurePosixPath
 from typing import IO, Any, cast
 
@@ -38,7 +39,6 @@ _TOKEN_IS_APPCONTAINER = 29
 _TOKEN_APPCONTAINER_SID = 31
 _TOKEN_INTEGRITY_LEVEL = 25
 _LOW_INTEGRITY_RID = 0x1000
-_FILE_SHARE_FLAGS = os.O_RDONLY if hasattr(os, "O_BINARY") else 0
 
 
 class WindowsWorkerProcessError(RuntimeError):
@@ -472,10 +472,14 @@ class WindowsAppContainerProcess:
 
         try:
             stdin_read, stdin_write = self._new_pipe(security)
+            child_handles.append(stdin_read)
+            parent_handles.append(stdin_write)
             stdout_read, stdout_write = self._new_pipe(security)
+            parent_handles.append(stdout_read)
+            child_handles.append(stdout_write)
             stderr_read, stderr_write = self._new_pipe(security)
-            parent_handles = [stdin_write, stdout_read, stderr_read]
-            child_handles = [stdin_read, stdout_write, stderr_write]
+            parent_handles.append(stderr_read)
+            child_handles.append(stderr_write)
             for handle in parent_handles:
                 self._set_non_inheritable(handle)
 
@@ -531,7 +535,7 @@ class WindowsAppContainerProcess:
 
             stdin_fd = msvcrt.open_osfhandle(
                 stdin_write,
-                os.O_WRONLY | _FILE_SHARE_FLAGS | os.O_BINARY,
+                os.O_WRONLY | os.O_BINARY,
             )
             parent_handles.remove(stdin_write)
             self.stdin = os.fdopen(stdin_fd, "wb", buffering=0)
@@ -630,7 +634,3 @@ class WindowsAppContainerProcess:
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
         self.close()
 
-
-# Keep the module's path staging API self-contained while avoiding an import
-# cycle through sysconfig during module import.
-import tempfile
