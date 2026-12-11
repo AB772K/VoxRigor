@@ -10,6 +10,7 @@ access only to the private staged tree.
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import os
 import shutil
@@ -239,7 +240,7 @@ class WindowsWorkerStagingArea:
         ):
             raise _win32_error("ConvertSidToStringSidW")
         try:
-            system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+            system_root = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
             icacls = system_root / "System32" / "icacls.exe"
             if not icacls.is_file():
                 raise WindowsWorkerProcessError("Windows icacls.exe is unavailable")
@@ -356,9 +357,8 @@ class WindowsAppContainerProcess:
             raise _win32_error("SetHandleInformation")
 
     def _close_handle(self, handle: int | None) -> None:
-        if handle is not None:
-            if not self._kernel32.CloseHandle(ctypes.c_void_p(handle)):
-                raise _win32_error("CloseHandle")
+        if handle is not None and not self._kernel32.CloseHandle(ctypes.c_void_p(handle)):
+            raise _win32_error("CloseHandle")
 
     def _verify_worker_token(self, process_handle: int) -> None:
         token = ctypes.c_void_p()
@@ -560,15 +560,11 @@ class WindowsAppContainerProcess:
             if attributes is not None:
                 attributes.close()
             for handle in (*child_handles, *parent_handles):
-                try:
+                with contextlib.suppress(WindowsWorkerProcessError):
                     self._close_handle(handle)
-                except WindowsWorkerProcessError:
-                    pass
             if process_info.hThread:
-                try:
+                with contextlib.suppress(WindowsWorkerProcessError):
                     self._close_handle(int(process_info.hThread))
-                except WindowsWorkerProcessError:
-                    pass
 
     def wait(self, timeout: float) -> int:
         if self._closed or self._process_handle is None:
