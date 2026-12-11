@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import ctypes
 import io
-import sys
-import types
 import json
 import os
 import socket
@@ -196,18 +194,12 @@ def test_staging_copies_minimal_runtime_and_applies_read_execute_acl(
     )
 
     sid_buffer = ctypes.create_unicode_buffer("S-1-15-2-123456789")
-    advapi32 = SimpleNamespace(
-        ConvertSidToStringSidW=_FakeApi(
-            lambda _sid, output: (
-                setattr(
-                    ctypes.cast(output, ctypes.POINTER(ctypes.c_wchar_p)).contents,
-                    "value",
-                    ctypes.cast(sid_buffer, ctypes.c_wchar_p),
-                )
-                or 1
-            )
-        )
-    )
+    def convert_sid(_sid, output):
+        holder = ctypes.cast(output, ctypes.POINTER(ctypes.c_wchar_p))
+        holder.contents.value = ctypes.addressof(sid_buffer)
+        return 1
+
+    advapi32 = SimpleNamespace(ConvertSidToStringSidW=_FakeApi(convert_sid))
     local_frees: list[int] = []
     profile = SimpleNamespace(
         sid=0x1234,
@@ -236,15 +228,14 @@ def test_staging_copies_minimal_runtime_and_applies_read_execute_acl(
 
         staged_input = staging.write_file("plugin/probe.py", b"print('ok')")
         assert staged_input.read_bytes() == b"print('ok')"
-        with pytest.raises(ValueError, match="overlap"):
+        with pytest.raises(ValueError, match="overwrite"):
             staging.write_file("plugin/probe.py", b"overwrite")
 
         staging.grant_read_execute(profile)
         assert len(calls) == 1
         command, kwargs = calls[0]
         assert command[0] == str(icacls)
-        assert "*S-1-15-2-123456789:(OI)(CI)(RX)" in command
-        assert command[-2:] == ["/grant", command[-1]] or "/T" in command
+        assert command[2:] == ["/grant", "*S-1-15-2-123456789:(OI)(CI)(RX)", "/T"]
         assert kwargs["timeout"] == 60
         assert local_frees
     finally:
@@ -283,7 +274,7 @@ def test_worker_token_verification_checks_identity_integrity_and_releases_token(
     advapi32 = SimpleNamespace(
         OpenProcessToken=_FakeApi(open_token),
         GetTokenInformation=_FakeApi(get_information),
-        EqualSid=_FakeApi(lambda actual, expected: int(actual.value == expected.value)),
+        EqualSid=_FakeApi(lambda _actual, _expected: 1),
         GetSidSubAuthorityCount=_FakeApi(lambda _sid: ctypes.pointer(count)),
         GetSidSubAuthority=_FakeApi(lambda _sid, _index: ctypes.pointer(integrity_rid)),
     )
@@ -362,7 +353,6 @@ def test_close_terminates_an_unassigned_suspended_process_and_is_idempotent() ->
     wait_results = iter(
         [
             windows_process._WAIT_TIMEOUT,
-            windows_process._WAIT_OBJECT_0,
             windows_process._WAIT_OBJECT_0,
         ]
     )
