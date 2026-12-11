@@ -406,7 +406,6 @@ def test_close_keeps_job_and_process_handles_when_job_close_fails() -> None:
     assert calls == 1
 
 
-
 def test_launch_uses_suspended_appcontainer_and_only_pipe_handles(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -441,7 +440,9 @@ def test_launch_uses_suspended_appcontainer_and_only_pipe_handles(
         return handle
 
     kernel32 = SimpleNamespace(
-        SetHandleInformation=_FakeApi(lambda handle, _mask, _flags: inherited_flags.append(int(handle.value)) or 1),
+        SetHandleInformation=_FakeApi(
+            lambda handle, _mask, _flags: inherited_flags.append(int(handle.value)) or 1
+        ),
         CreateProcessW=_FakeApi(create_process),
         ResumeThread=_FakeApi(lambda _thread: 1),
         CreatePipe=_FakeApi(create_pipe),
