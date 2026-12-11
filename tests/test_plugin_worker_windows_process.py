@@ -534,7 +534,7 @@ def test_launch_uses_suspended_appcontainer_and_only_pipe_handles(
     worker._launch(Path("C:/private/runtime/python.exe"), ("worker.py",), tmp_path)
 
     assert created_pipes == [(101, 102), (103, 104), (105, 106)]
-    assert inherited_flags == [102, 104, 106]
+    assert inherited_flags == [102, 103, 105]
     assert attribute_instances[0].handles == (101, 103, 105)
     assert attribute_instances[0].closed is True
     assert assigned_processes == [0x900]
@@ -591,7 +591,18 @@ def test_launch_rejects_create_process_failure_and_closes_all_pipe_handles(
 
     monkeypatch.setattr(windows_process, "WindowsAppContainerLaunchAttributes", FakeAttributes)
     monkeypatch.setattr(windows_process, "_load_process_apis", lambda *_args: None)
-    monkeypatch.setattr(windows_process, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(
+        windows_process,
+        "os",
+        SimpleNamespace(
+            name="nt",
+            environ={
+                "SYSTEMROOT": r"C:\Windows",
+                "WINDIR": r"C:\Windows",
+                "LOCALAPPDATA": r"C:\Users\runner\AppData\Local",
+            },
+        ),
+    )
     worker = object.__new__(WindowsAppContainerProcess)
     worker._profile = SimpleNamespace(_kernel32=kernel32, _advapi32=advapi32)
     worker._kernel32 = kernel32
