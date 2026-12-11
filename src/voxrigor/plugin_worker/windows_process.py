@@ -17,8 +17,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from pathlib import Path, PurePosixPath
-from typing import IO, Any, Callable, cast
+from typing import IO, Any, cast
 
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.windows_appcontainer import (
@@ -373,6 +374,9 @@ class WindowsAppContainerProcess:
             ctypes.byref(token),
         ):
             raise _win32_error("OpenProcessToken")
+        token_handle = token.value
+        if token_handle is None:
+            raise WindowsWorkerProcessError("OpenProcessToken returned a null token handle")
         try:
             is_appcontainer = ctypes.c_uint32()
             returned = ctypes.c_uint32()
@@ -433,7 +437,7 @@ class WindowsAppContainerProcess:
             if integrity_rid is None or integrity_rid.contents.value > _LOW_INTEGRITY_RID:
                 raise WindowsWorkerProcessError("The worker integrity level is higher than Low")
         finally:
-            self._close_handle(int(token.value))
+            self._close_handle(token_handle)
 
     def _environment_block(self, working_directory: Path) -> ctypes.Array[Any]:
         system_root = os.environ.get("SYSTEMROOT", r"C:\Windows")
@@ -528,10 +532,11 @@ class WindowsAppContainerProcess:
                 self._close_handle(handle)
             child_handles.clear()
 
-            if self._job is None or self._process_handle is None:
-                raise WindowsWorkerProcessError("The worker Job Object or process handle is missing")
+            job = self._job
             process_handle = self._process_handle
-            self._job.assign_process_handle(process_handle)
+            if job is None or process_handle is None:
+                raise WindowsWorkerProcessError("The worker Job Object or process handle is missing")
+            job.assign_process_handle(process_handle)
             self._verify_worker_token(process_handle)
 
             previous_suspend_count = self._kernel32.ResumeThread(process_info.hThread)
@@ -548,7 +553,7 @@ class WindowsAppContainerProcess:
 
             open_osfhandle = cast(
                 Callable[[int, int], int],
-                getattr(msvcrt, "open_osfhandle"),
+                cast(Any, msvcrt).open_osfhandle,
             )
             binary_flag = int(getattr(os, "O_BINARY", 0))
             stdin_fd = open_osfhandle(
