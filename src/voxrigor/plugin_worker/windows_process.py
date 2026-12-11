@@ -452,7 +452,13 @@ class WindowsAppContainerProcess:
     def _environment_block(self, working_directory: Path) -> ctypes.Array[Any]:
         system_root = os.environ.get("SYSTEMROOT", r"C:\Windows")
         windows_dir = os.environ.get("WINDIR", system_root)
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if not local_app_data:
+            raise WindowsWorkerProcessError(
+                "The host LOCALAPPDATA value is required to resolve the AppContainer profile"
+            )
         environment = {
+            "LOCALAPPDATA": local_app_data,
             "PATH": str(Path(system_root) / "System32"),
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONHOME": str(working_directory / "runtime"),

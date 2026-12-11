@@ -298,6 +298,7 @@ def test_environment_block_is_allowlisted_and_uses_staged_pythonhome(
             environ={
                 "SYSTEMROOT": r"C:\Windows",
                 "WINDIR": r"C:\Windows",
+                "LOCALAPPDATA": r"C:\Users\runner\AppData\Local",
                 "PATH": r"C:\host\dangerous",
                 "SECRET_TOKEN": "do-not-forward",
             }
@@ -354,6 +355,7 @@ def test_close_terminates_an_unassigned_suspended_process_and_is_idempotent() ->
     worker.stdin = io.BytesIO()
     worker.stdout = io.BytesIO()
     worker.stderr = io.BytesIO()
+    streams = (worker.stdin, worker.stdout, worker.stderr)
     wait_results = iter(
         [
             windows_process._WAIT_TIMEOUT,
@@ -373,7 +375,7 @@ def test_close_terminates_an_unassigned_suspended_process_and_is_idempotent() ->
     assert worker._job is None
     assert worker._process_handle is None
     assert worker._closed is True
-    assert worker.stdin.closed and worker.stdout.closed and worker.stderr.closed
+    assert all(stream.closed for stream in streams)
     worker.close()
     assert closed_handles == [0x1111]
 
