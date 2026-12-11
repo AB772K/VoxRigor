@@ -465,7 +465,7 @@ def test_launch_uses_suspended_appcontainer_and_only_pipe_handles(
             assert profile is worker._profile
             self.handles = tuple(handles)
             self.startup_info = windows_appcontainer._StartupInfoEx()
-            self.startup_info.StartupInfo.cb = ctypes.sizeof(windows_process._StartupInfoEx)
+            self.startup_info.StartupInfo.cb = ctypes.sizeof(windows_appcontainer._StartupInfoEx)
             self.closed = False
 
         def close(self):
@@ -568,7 +568,7 @@ def test_launch_rejects_create_process_failure_and_closes_all_pipe_handles(
 
     class FakeAttributes:
         def __init__(self, _profile, _handles):
-            self.startup_info = windows_process._StartupInfoEx()
+            self.startup_info = windows_appcontainer._StartupInfoEx()
 
         def close(self):
             attribute_closed.append(True)
