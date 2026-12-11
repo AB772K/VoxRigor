@@ -623,7 +623,6 @@ def test_launch_rejects_create_process_failure_and_closes_all_pipe_handles(
     assert set(closed_handles) == set(range(201, 207))
 
 
-
 def test_process_api_loader_declares_native_signatures(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
