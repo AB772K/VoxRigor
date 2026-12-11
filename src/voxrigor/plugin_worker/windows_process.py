@@ -104,6 +104,15 @@ def _load_process_apis(kernel32: Any, advapi32: Any) -> None:
     kernel32.CreateProcessW.restype = ctypes.c_int
     kernel32.ResumeThread.argtypes = [ctypes.c_void_p]
     kernel32.ResumeThread.restype = ctypes.c_uint32
+    kernel32.CreatePipe.argtypes = [
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(_SecurityAttributes),
+        ctypes.c_uint32,
+    ]
+    kernel32.CreatePipe.restype = ctypes.c_int
+    kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.TerminateProcess.restype = ctypes.c_int
     kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
     kernel32.WaitForSingleObject.restype = ctypes.c_uint32
     kernel32.GetExitCodeProcess.argtypes = [
@@ -324,6 +333,7 @@ class WindowsAppContainerProcess:
         self._job: WindowsJobObject | None = WindowsJobObject(policy)
         self._process_handle: int | None = None
         self._process_id: int | None = None
+        self._job_assigned = False
         self._closed = False
         self.stdin: IO[bytes] | None = None
         self.stdout: IO[bytes] | None = None
@@ -539,6 +549,7 @@ class WindowsAppContainerProcess:
                     "The worker Job Object or process handle is missing"
                 )
             job.assign_process_handle(process_handle)
+            self._job_assigned = True
             self._verify_worker_token(process_handle)
 
             previous_suspend_count = self._kernel32.ResumeThread(process_info.hThread)
@@ -627,8 +638,22 @@ class WindowsAppContainerProcess:
             self._job = None
 
         if self._process_handle is not None:
+            process_handle = ctypes.c_void_p(self._process_handle)
+            if not self._job_assigned:
+                # A process that failed Job Object assignment is still
+                # suspended. Kill it directly; closing an empty job would
+                # otherwise leave an orphan outside the kill-on-close tree.
+                initial_wait = self._kernel32.WaitForSingleObject(process_handle, 0)
+                if initial_wait == _WAIT_TIMEOUT and not self._kernel32.TerminateProcess(
+                    process_handle,
+                    1,
+                ):
+                    if self._kernel32.WaitForSingleObject(process_handle, 0) == _WAIT_TIMEOUT:
+                        raise _win32_error("TerminateProcess(unassigned worker)")
+                elif initial_wait not in {_WAIT_OBJECT_0, _WAIT_TIMEOUT}:
+                    raise _win32_error("WaitForSingleObject(unassigned worker)")
             wait_result = self._kernel32.WaitForSingleObject(
-                ctypes.c_void_p(self._process_handle),
+                process_handle,
                 10_000,
             )
             if wait_result == _WAIT_TIMEOUT:

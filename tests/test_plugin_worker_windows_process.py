@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import ctypes
+import io
+import sys
+import types
 import json
 import os
 import socket
@@ -144,3 +147,264 @@ def test_native_appcontainer_process_denies_host_file_and_network_and_kills_desc
         host_secret.unlink(missing_ok=True)
         profile.close()
         profile.delete_profile()
+
+
+
+class _FakeApi:
+    def __init__(self, callback):
+        self.callback = callback
+        self.argtypes = None
+        self.restype = None
+
+    def __call__(self, *args):
+        return self.callback(*args)
+
+
+def test_staging_copies_minimal_runtime_and_applies_read_execute_acl(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    base = tmp_path / "python"
+    (base / "DLLs").mkdir(parents=True)
+    (base / "Lib" / "encodings").mkdir(parents=True)
+    (base / "Lib" / "site-packages").mkdir(parents=True)
+    (base / "python.exe").write_bytes(b"python")
+    (base / "python313.dll").write_bytes(b"dll")
+    (base / "python313.zip").write_bytes(b"stdlib")
+    (base / "DLLs" / "_ctypes.pyd").write_bytes(b"extension")
+    (base / "Lib" / "encodings" / "__init__.py").write_text("", encoding="utf-8")
+    (base / "Lib" / "site-packages" / "untrusted.pth").write_text(
+        "must-not-be-copied",
+        encoding="utf-8",
+    )
+
+    root = tmp_path / "private-stage"
+    system_root = tmp_path / "Windows"
+    icacls = system_root / "System32" / "icacls.exe"
+    icacls.parent.mkdir(parents=True)
+    icacls.write_bytes(b"stub")
+    monkeypatch.setattr(
+        windows_process,
+        "os",
+        SimpleNamespace(name="nt", environ={"SYSTEMROOT": str(system_root)}),
+    )
+    monkeypatch.setattr(windows_process.tempfile, "mkdtemp", lambda **_kwargs: str(root))
+    monkeypatch.setattr(
+        windows_process,
+        "sys",
+        SimpleNamespace(base_prefix=str(base), executable=str(base / "python.exe")),
+    )
+
+    sid_buffer = ctypes.create_unicode_buffer("S-1-15-2-123456789")
+    advapi32 = SimpleNamespace(
+        ConvertSidToStringSidW=_FakeApi(
+            lambda _sid, output: (
+                setattr(
+                    ctypes.cast(output, ctypes.POINTER(ctypes.c_wchar_p)).contents,
+                    "value",
+                    ctypes.cast(sid_buffer, ctypes.c_wchar_p),
+                )
+                or 1
+            )
+        )
+    )
+    local_frees: list[int] = []
+    profile = SimpleNamespace(
+        sid=0x1234,
+        _advapi32=advapi32,
+        _kernel32=SimpleNamespace(
+            LocalFree=_FakeApi(lambda pointer: local_frees.append(int(pointer.value or 0)) or None)
+        ),
+    )
+    calls: list[tuple[list[str], dict[str, object]]] = []
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs))
+        return SimpleNamespace(returncode=0, stderr="")
+
+    monkeypatch.setattr(windows_process.subprocess, "run", run)
+    staging = WindowsWorkerStagingArea()
+    try:
+        executable = staging.stage_python_runtime()
+        assert executable == root / "runtime" / "python.exe"
+        assert executable.read_bytes() == b"python"
+        assert (root / "runtime" / "python313.dll").read_bytes() == b"dll"
+        assert (root / "runtime" / "DLLs" / "_ctypes.pyd").read_bytes() == b"extension"
+        assert (root / "runtime" / "Lib" / "encodings" / "__init__.py").is_file()
+        assert not (root / "runtime" / "Lib" / "site-packages").exists()
+        assert staging.stage_python_runtime() == executable
+
+        staged_input = staging.write_file("plugin/probe.py", b"print('ok')")
+        assert staged_input.read_bytes() == b"print('ok')"
+        with pytest.raises(ValueError, match="overlap"):
+            staging.write_file("plugin/probe.py", b"overwrite")
+
+        staging.grant_read_execute(profile)
+        assert len(calls) == 1
+        command, kwargs = calls[0]
+        assert command[0] == str(icacls)
+        assert "*S-1-15-2-123456789:(OI)(CI)(RX)" in command
+        assert command[-2:] == ["/grant", command[-1]] or "/T" in command
+        assert kwargs["timeout"] == 60
+        assert local_frees
+    finally:
+        staging.close()
+    assert not root.exists()
+
+
+def test_worker_token_verification_checks_identity_integrity_and_releases_token() -> None:
+    count = ctypes.c_ubyte(1)
+    integrity_rid = ctypes.c_uint32(0x1000)
+    token_closes: list[int] = []
+    profile_sid = 0x5555
+
+    def open_token(_process, _access, output):
+        ctypes.cast(output, ctypes.POINTER(ctypes.c_void_p)).contents.value = 0x3333
+        return 1
+
+    def get_information(_token, information_class, buffer, _size, returned):
+        if information_class == windows_process._TOKEN_IS_APPCONTAINER:
+            ctypes.cast(buffer, ctypes.POINTER(ctypes.c_uint32)).contents.value = 1
+        elif information_class == windows_process._TOKEN_APPCONTAINER_SID:
+            info = ctypes.cast(
+                buffer,
+                ctypes.POINTER(windows_process._TokenAppContainerInformation),
+            ).contents
+            info.TokenAppContainer = ctypes.c_void_p(profile_sid)
+        elif information_class == windows_process._TOKEN_INTEGRITY_LEVEL:
+            info = ctypes.cast(
+                buffer,
+                ctypes.POINTER(windows_process._TokenMandatoryLabel),
+            ).contents
+            info.Label.Sid = ctypes.c_void_p(0x7777)
+        ctypes.cast(returned, ctypes.POINTER(ctypes.c_uint32)).contents.value = 4
+        return 1
+
+    advapi32 = SimpleNamespace(
+        OpenProcessToken=_FakeApi(open_token),
+        GetTokenInformation=_FakeApi(get_information),
+        EqualSid=_FakeApi(lambda actual, expected: int(actual.value == expected.value)),
+        GetSidSubAuthorityCount=_FakeApi(lambda _sid: ctypes.pointer(count)),
+        GetSidSubAuthority=_FakeApi(lambda _sid, _index: ctypes.pointer(integrity_rid)),
+    )
+    worker = object.__new__(WindowsAppContainerProcess)
+    worker._advapi32 = advapi32
+    worker._profile = SimpleNamespace(sid=profile_sid)
+    worker._close_handle = token_closes.append
+
+    worker._verify_worker_token(0x2222)
+    assert token_closes == [0x3333]
+
+
+def test_environment_block_is_allowlisted_and_uses_staged_pythonhome(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        windows_process,
+        "os",
+        SimpleNamespace(
+            environ={
+                "SYSTEMROOT": r"C:\Windows",
+                "WINDIR": r"C:\Windows",
+                "PATH": r"C:\host\dangerous",
+                "SECRET_TOKEN": "do-not-forward",
+            }
+        ),
+    )
+    worker = object.__new__(WindowsAppContainerProcess)
+    block = worker._environment_block(tmp_path)
+    entries = [entry for entry in block[:] .split("\0") if entry]
+    environment = dict(entry.split("=", 1) for entry in entries)
+    assert environment["PYTHONHOME"] == str(tmp_path / "runtime")
+    assert environment["PATH"] == r"C:\Windows\System32"
+    assert environment["PYTHONNOUSERSITE"] == "1"
+    assert "SECRET_TOKEN" not in environment
+    assert "C:\\host\\dangerous" not in block[:]
+
+
+def test_wait_accepts_exit_code_259_and_classifies_timeout() -> None:
+    exit_code = ctypes.c_uint32(259)
+    worker = object.__new__(WindowsAppContainerProcess)
+    worker._closed = False
+    worker._process_handle = 0x1010
+    worker._kernel32 = SimpleNamespace(
+        WaitForSingleObject=_FakeApi(lambda _handle, _timeout: windows_process._WAIT_OBJECT_0),
+        GetExitCodeProcess=_FakeApi(
+            lambda _handle, output: (
+                setattr(ctypes.cast(output, ctypes.POINTER(ctypes.c_uint32)).contents, "value", exit_code.value)
+                or 1
+            )
+        ),
+    )
+    assert worker.wait(1) == 259
+    with pytest.raises(ValueError, match="positive"):
+        worker.wait(0)
+
+    worker._kernel32.WaitForSingleObject = _FakeApi(
+        lambda _handle, _timeout: windows_process._WAIT_TIMEOUT
+    )
+    with pytest.raises(TimeoutError, match="wall-clock"):
+        worker.wait(1)
+
+
+def test_close_terminates_an_unassigned_suspended_process_and_is_idempotent() -> None:
+    closed_handles: list[int] = []
+    job = SimpleNamespace(close=lambda: None)
+    worker = object.__new__(WindowsAppContainerProcess)
+    worker._closed = False
+    worker._job = job
+    worker._job_assigned = False
+    worker._process_handle = 0x1111
+    worker.stdin = io.BytesIO()
+    worker.stdout = io.BytesIO()
+    worker.stderr = io.BytesIO()
+    wait_results = iter(
+        [
+            windows_process._WAIT_TIMEOUT,
+            windows_process._WAIT_OBJECT_0,
+            windows_process._WAIT_OBJECT_0,
+        ]
+    )
+    terminated: list[int] = []
+    worker._kernel32 = SimpleNamespace(
+        WaitForSingleObject=_FakeApi(lambda _handle, _timeout: next(wait_results)),
+        TerminateProcess=_FakeApi(lambda handle, _code: terminated.append(int(handle.value)) or 1),
+    )
+    worker._close_handle = closed_handles.append
+
+    worker.close()
+    assert terminated == [0x1111]
+    assert closed_handles == [0x1111]
+    assert worker._job is None
+    assert worker._process_handle is None
+    assert worker._closed is True
+    assert worker.stdin.closed and worker.stdout.closed and worker.stderr.closed
+    worker.close()
+    assert closed_handles == [0x1111]
+
+
+def test_close_keeps_job_and_process_handles_when_job_close_fails() -> None:
+    calls = 0
+
+    def fail_close():
+        nonlocal calls
+        calls += 1
+        raise windows_process.WindowsJobObjectError("still open")
+
+    job = SimpleNamespace(close=fail_close)
+    worker = object.__new__(WindowsAppContainerProcess)
+    worker._closed = False
+    worker._job = job
+    worker._job_assigned = True
+    worker._process_handle = 0x2222
+    worker.stdin = io.BytesIO()
+    worker.stdout = io.BytesIO()
+    worker.stderr = io.BytesIO()
+
+    with pytest.raises(WindowsWorkerProcessError, match="Job Object"):
+        worker.close()
+    assert worker._job is job
+    assert worker._process_handle == 0x2222
+    assert not worker.stdin.closed
+    assert calls == 1
