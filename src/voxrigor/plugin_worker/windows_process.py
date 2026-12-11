@@ -300,8 +300,14 @@ class WindowsAppContainerProcess:
         policy: IsolationPolicy | None = None,
     ) -> None:
         if os.name != "nt":
-            raise WindowsWorkerProcessError("AppContainer process creation is available only on Windows")
-        if not isinstance(executable, Path) or not executable.is_absolute() or not executable.is_file():
+            raise WindowsWorkerProcessError(
+                "AppContainer process creation is available only on Windows"
+            )
+        if (
+            not isinstance(executable, Path)
+            or not executable.is_absolute()
+            or not executable.is_file()
+        ):
             raise ValueError("executable must be an existing absolute file path")
         if not isinstance(working_directory, Path) or not working_directory.is_absolute():
             raise ValueError("working_directory must be an absolute directory path")
@@ -417,9 +423,7 @@ class WindowsAppContainerProcess:
             ).contents
             if not mandatory_label.Label.Sid:
                 raise WindowsWorkerProcessError("The worker token has no integrity SID")
-            subauthority_count = self._advapi32.GetSidSubAuthorityCount(
-                mandatory_label.Label.Sid
-            )
+            subauthority_count = self._advapi32.GetSidSubAuthorityCount(mandatory_label.Label.Sid)
             if not subauthority_count or subauthority_count.contents.value == 0:
                 raise WindowsWorkerProcessError("The worker integrity SID is malformed")
             integrity_rid = self._advapi32.GetSidSubAuthority(
@@ -606,9 +610,7 @@ class WindowsAppContainerProcess:
             except (WindowsJobObjectError, OSError) as exc:
                 # Keep the job handle and process handle so the caller can
                 # retry cleanup; dropping the final job handle is the kill gate.
-                raise WindowsWorkerProcessError(
-                    "Could not close the worker Job Object"
-                ) from exc
+                raise WindowsWorkerProcessError("Could not close the worker Job Object") from exc
             self._job = None
 
         if self._process_handle is not None:
