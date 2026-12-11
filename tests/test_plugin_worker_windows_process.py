@@ -535,7 +535,7 @@ def test_launch_uses_suspended_appcontainer_and_only_pipe_handles(
 
     assert created_pipes == [(101, 102), (103, 104), (105, 106)]
     assert inherited_flags == [102, 103, 105]
-    assert attribute_instances[0].handles == (101, 103, 105)
+    assert attribute_instances[0].handles == (101, 104, 106)
     assert attribute_instances[0].closed is True
     assert assigned_processes == [0x900]
     assert worker._job_assigned is True
@@ -621,3 +621,61 @@ def test_launch_rejects_create_process_failure_and_closes_all_pipe_handles(
 
     assert attribute_closed == [True]
     assert set(closed_handles) == set(range(201, 207))
+
+
+
+def test_process_api_loader_declares_native_signatures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    libraries: dict[str, object] = {}
+
+    class FakeLibrary:
+        def __getattr__(self, name: str):
+            api = _FakeApi(lambda *_args: 1)
+            setattr(self, name, api)
+            return api
+
+    def load_library(name: str, *, use_last_error: bool):
+        assert use_last_error is True
+        libraries.setdefault(name, FakeLibrary())
+        return libraries[name]
+
+    monkeypatch.setattr(windows_process, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(windows_process.ctypes, "WinDLL", load_library, raising=False)
+
+    kernel32, advapi32 = FakeLibrary(), FakeLibrary()
+    windows_process._load_process_apis(kernel32, advapi32)
+
+    assert kernel32.CreateProcessW.restype is ctypes.c_int
+    assert len(kernel32.CreateProcessW.argtypes) == 10
+    assert kernel32.CreatePipe.argtypes[2] is ctypes.POINTER(windows_process._SecurityAttributes)
+    assert kernel32.LocalFree.restype is ctypes.c_void_p
+    assert advapi32.GetTokenInformation.restype is ctypes.c_int
+    assert advapi32.GetSidSubAuthority.restype is ctypes.POINTER(ctypes.c_uint32)
+
+
+def test_process_api_loader_fails_closed_off_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(windows_process, "os", SimpleNamespace(name="posix"))
+    with pytest.raises(WindowsWorkerProcessError, match="only on Windows"):
+        windows_process._load_process_apis(SimpleNamespace(), SimpleNamespace())
+
+
+def test_wait_rejects_unexpected_win32_results_and_exit_code_api_failure() -> None:
+    worker = object.__new__(WindowsAppContainerProcess)
+    worker._closed = False
+    worker._process_handle = 0x1212
+    worker._kernel32 = SimpleNamespace(
+        WaitForSingleObject=_FakeApi(lambda _handle, _timeout: 0xFFFFFFFF),
+        GetExitCodeProcess=_FakeApi(lambda _handle, _output: 1),
+    )
+    with pytest.raises(WindowsWorkerProcessError, match="WaitForSingleObject"):
+        worker.wait(1)
+
+    worker._kernel32.WaitForSingleObject = _FakeApi(
+        lambda _handle, _timeout: windows_process._WAIT_OBJECT_0
+    )
+    worker._kernel32.GetExitCodeProcess = _FakeApi(lambda _handle, _output: 0)
+    with pytest.raises(WindowsWorkerProcessError, match="GetExitCodeProcess"):
+        worker.wait(1)
