@@ -147,7 +147,6 @@ def test_native_appcontainer_process_denies_host_file_and_network_and_kills_desc
         profile.delete_profile()
 
 
-
 class _FakeApi:
     def __init__(self, callback):
         self.callback = callback
@@ -194,6 +193,7 @@ def test_staging_copies_minimal_runtime_and_applies_read_execute_acl(
     )
 
     sid_buffer = ctypes.create_unicode_buffer("S-1-15-2-123456789")
+
     def convert_sid(_sid, output):
         holder = ctypes.cast(output, ctypes.POINTER(ctypes.c_wchar_p))
         holder.contents.value = ctypes.addressof(sid_buffer)
@@ -305,7 +305,7 @@ def test_environment_block_is_allowlisted_and_uses_staged_pythonhome(
     )
     worker = object.__new__(WindowsAppContainerProcess)
     block = worker._environment_block(tmp_path)
-    entries = [entry for entry in block[:] .split("\0") if entry]
+    entries = [entry for entry in block[:].split("\0") if entry]
     environment = dict(entry.split("=", 1) for entry in entries)
     assert environment["PYTHONHOME"] == str(tmp_path / "runtime")
     assert environment["PATH"] == r"C:\Windows\System32"
@@ -323,7 +323,11 @@ def test_wait_accepts_exit_code_259_and_classifies_timeout() -> None:
         WaitForSingleObject=_FakeApi(lambda _handle, _timeout: windows_process._WAIT_OBJECT_0),
         GetExitCodeProcess=_FakeApi(
             lambda _handle, output: (
-                setattr(ctypes.cast(output, ctypes.POINTER(ctypes.c_uint32)).contents, "value", exit_code.value)
+                setattr(
+                    ctypes.cast(output, ctypes.POINTER(ctypes.c_uint32)).contents,
+                    "value",
+                    exit_code.value,
+                )
                 or 1
             )
         ),
