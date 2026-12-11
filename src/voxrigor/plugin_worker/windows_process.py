@@ -435,7 +435,7 @@ class WindowsAppContainerProcess:
             self._close_handle(int(token.value))
 
     def _environment_block(self, working_directory: Path) -> ctypes.Array[Any]:
-        system_root = os.environ.get("SystemRoot", r"C:\Windows")
+        system_root = os.environ.get("SYSTEMROOT", r"C:\Windows")
         windows_dir = os.environ.get("WINDIR", system_root)
         environment = {
             "PATH": str(Path(system_root) / "System32"),
