@@ -309,7 +309,7 @@ def test_environment_block_is_allowlisted_and_uses_staged_pythonhome(
     entries = [entry for entry in block[:].split("\0") if entry]
     environment = dict(entry.split("=", 1) for entry in entries)
     assert environment["PYTHONHOME"] == str(tmp_path / "runtime")
-    assert environment["PATH"] == r"C:\Windows\System32"
+    assert environment["PATH"] == str(Path(r"C:\Windows") / "System32")
     assert environment["PYTHONNOUSERSITE"] == "1"
     assert "SECRET_TOKEN" not in environment
     assert "C:\\host\\dangerous" not in block[:]
@@ -517,7 +517,7 @@ def test_launch_uses_suspended_appcontainer_and_only_pipe_handles(
     worker._launch(Path("C:/private/runtime/python.exe"), ("worker.py",), tmp_path)
 
     assert created_pipes == [(101, 102), (103, 104), (105, 106)]
-    assert inherited_flags == [102, 103, 104, 105, 106] or inherited_flags == [102, 104, 106]
+    assert inherited_flags == [102, 104, 106]
     assert attribute_instances[0].handles == (101, 103, 105)
     assert attribute_instances[0].closed is True
     assert assigned_processes == [0x900]
