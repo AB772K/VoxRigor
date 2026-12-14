@@ -269,6 +269,7 @@ class _FakeProfile:
         self._advapi32 = advapi32
         self._sid = advapi32.sid_address
         self._active_attribute_lists = 0
+        self._local_data_folder = r"C:\Users\Test\AppData\Local\Packages\VoxRigor\AC"
 
     @property
     def sid(self) -> int:
@@ -280,6 +281,9 @@ class _FakeProfile:
 
     def _release_sid(self) -> None:
         self._active_attribute_lists -= 1
+
+    def local_data_folder(self) -> str:
+        return self._local_data_folder
 
 
 class _FakeJob:
@@ -305,6 +309,30 @@ class _FakeJob:
     def close(self) -> None:
         self.closed = True
         self.events.append("close_job")
+
+
+def test_appcontainer_environment_injects_profile_local_and_temp_paths() -> None:
+    profile = SimpleNamespace(
+        local_data_folder=lambda: r"C:\Users\Test\Packages\VoxRigor\AC"
+    )
+    environment = windows_process._appcontainer_environment(
+        cast(WindowsAppContainerProfile, profile),
+        {"SystemRoot": r"C:\Windows", "PATH": r"C:\Windows\System32"},
+    )
+    assert environment["LOCALAPPDATA"] == r"C:\Users\Test\Packages\VoxRigor\AC"
+    assert environment["TEMP"] == r"C:\Users\Test\Packages\VoxRigor\AC\Temp"
+    assert environment["TMP"] == environment["TEMP"]
+    assert environment["SystemRoot"] == r"C:\Windows"
+
+
+@pytest.mark.parametrize("reserved", ["LOCALAPPDATA", "LocalAppData", "TEMP", "tmp", "TMP"])
+def test_appcontainer_environment_rejects_caller_overrides(reserved: str) -> None:
+    profile = SimpleNamespace(local_data_folder=lambda: r"C:\Profile")
+    with pytest.raises(ValueError, match="reserved AppContainer"):
+        windows_process._appcontainer_environment(
+            cast(WindowsAppContainerProfile, profile),
+            {reserved: r"C:\Outside"},
+        )
 
 
 def test_explicit_environment_block_is_sorted_and_double_terminated() -> None:
@@ -860,6 +888,8 @@ def test_native_appcontainer_process_runs_with_restricted_token_and_pipe_io() ->
     profile = WindowsAppContainerProfile(f"VoxRigor-Launch-{uuid.uuid4().hex[:12]}")
     process: windows_process.WindowsAppContainerProcess | None = None
     try:
+        appcontainer_temp = os.path.join(profile.local_data_folder(), "Temp")
+        os.makedirs(appcontainer_temp, exist_ok=True)
         process = windows_process.WindowsAppContainerProcess(
             profile,
             (whoami,),
