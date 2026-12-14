@@ -113,6 +113,7 @@ def _configure_process_apis(kernel32: Any, advapi32: Any) -> None:
             kernel32,
             "CreateProcessW",
             [
+                ctypes.c_wchar_p,
                 ctypes.POINTER(ctypes.c_wchar),
                 ctypes.c_void_p,
                 ctypes.c_void_p,
