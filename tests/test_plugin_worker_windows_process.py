@@ -6,8 +6,8 @@ import os
 import sys
 import types
 import uuid
-from types import SimpleNamespace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -713,12 +713,12 @@ def test_stream_from_windows_handle_wraps_binary_descriptors(
     write: bool,
 ) -> None:
     read_fd, write_fd = os.pipe()
-    fake_msvcrt = types.ModuleType("msvcrt")
+    fake_msvcrt = cast(Any, types.ModuleType("msvcrt"))
     if write:
-        setattr(fake_msvcrt, "open_osfhandle", lambda _handle, _flags: write_fd)
+        fake_msvcrt.open_osfhandle = lambda _handle, _flags: write_fd
     else:
         os.write(write_fd, b"worker-output")
-        setattr(fake_msvcrt, "open_osfhandle", lambda _handle, _flags: read_fd)
+        fake_msvcrt.open_osfhandle = lambda _handle, _flags: read_fd
     monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
     stream = windows_process.WindowsAppContainerProcess._stream_from_handle(
         1234,
