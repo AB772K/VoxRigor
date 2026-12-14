@@ -461,8 +461,15 @@ class WindowsAppContainerProcess:
                 self._advapi32,
             )
 
-            if self._kernel32.ResumeThread(ctypes.c_void_p(thread_handle)) == _WAIT_FAILED:
+            previous_suspend_count = int(
+                self._kernel32.ResumeThread(ctypes.c_void_p(thread_handle))
+            )
+            if previous_suspend_count == _WAIT_FAILED:
                 raise _win32_error("ResumeThread(AppContainer worker)")
+            if previous_suspend_count != 1:
+                raise WindowsAppContainerProcessError(
+                    "The AppContainer worker did not have exactly one initial suspend count"
+                )
             if not self._kernel32.CloseHandle(ctypes.c_void_p(thread_handle)):
                 raise _win32_error("CloseHandle(worker thread)")
             thread_handle = 0

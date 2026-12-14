@@ -32,6 +32,7 @@ class _FakeKernel32:
         self.closed: list[int] = []
         self.created_flags = 0
         self.created_inherit_handles = False
+        self.resume_count = 1
 
     @staticmethod
     def _handle_value(value: object) -> int:
@@ -123,7 +124,7 @@ class _FakeKernel32:
 
     def ResumeThread(self, _thread: object) -> int:
         self.events.append("resume_thread")
-        return 1
+        return self.resume_count
 
     def WaitForSingleObject(self, _handle: object, _timeout: int) -> int:
         return windows_process._WAIT_OBJECT_0
@@ -388,6 +389,39 @@ def test_worker_is_not_resumed_when_token_verification_fails(
     assert "create_process" in events
     assert "assign_job" in events
     assert "resume_thread" not in events
+    assert "close_job" in events
+
+
+
+def test_worker_is_terminated_if_resume_does_not_release_exactly_one_suspend(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(windows_process.os, "name", "nt")
+    monkeypatch.setattr(windows_process.ctypes, "get_last_error", lambda: 122, raising=False)
+    events: list[str] = []
+    kernel32 = _FakeKernel32(events)
+    kernel32.resume_count = 0
+    sid = _FakeSid(1, 1, (ctypes.c_ubyte * 6)(0, 0, 0, 0, 0, 16), 0x1000)
+    advapi32 = _FakeAdvapi32(sid)
+    profile = _FakeProfile(kernel32, advapi32)
+    monkeypatch.setattr(
+        windows_process,
+        "WindowsJobObject",
+        lambda policy: _FakeJob(policy, events),
+    )
+    executable = tmp_path / "worker.exe"
+    executable.write_bytes(b"test executable placeholder")
+
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="suspend count"):
+        windows_process.WindowsAppContainerProcess(
+            cast(WindowsAppContainerProfile, profile),
+            (str(executable), "--probe"),
+            cwd=str(tmp_path),
+            environment={"SystemRoot": r"C:\\Windows"},
+        )
+
+    assert events.index("assign_job") < events.index("resume_thread")
     assert "close_job" in events
 
 
