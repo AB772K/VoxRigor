@@ -659,7 +659,7 @@ class WindowsAppContainerProcess:
                 self.stdin.close()
             except Exception as exc:
                 cleanup_errors.append(exc)
-            finally:
+            else:
                 self.stdin = None
 
         termination_confirmed = False
@@ -676,7 +676,7 @@ class WindowsAppContainerProcess:
                     stream.close()
                 except Exception as exc:
                     cleanup_errors.append(exc)
-                finally:
+                else:
                     setattr(self, stream_name, None)
 
         if termination_confirmed and self._process_handle is not None:
@@ -686,7 +686,13 @@ class WindowsAppContainerProcess:
             else:
                 self._process_handle = None
 
-        self._closed = self._job is None and self._process_handle is None
+        self._closed = (
+            self._job is None
+            and self._process_handle is None
+            and self.stdin is None
+            and self.stdout is None
+            and self.stderr is None
+        )
         if cleanup_errors:
             error = WindowsAppContainerProcessError(
                 f"Windows worker cleanup encountered {len(cleanup_errors)} error(s)"
