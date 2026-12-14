@@ -8,7 +8,7 @@ import types
 import uuid
 from types import SimpleNamespace
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -492,9 +492,10 @@ def _bare_process(
     process = windows_process.WindowsAppContainerProcess.__new__(
         windows_process.WindowsAppContainerProcess
     )
+    fake_job = _FakeJob(selected, events)
     process._policy = selected
     process._kernel32 = kernel32
-    process._job = _FakeJob(selected, events)
+    process._job = cast(Any, fake_job)
     process._process_handle = 0x500
     process._process_id = 1200
     process._exit_code = None
@@ -502,7 +503,7 @@ def _bare_process(
     process.stdin = None
     process.stdout = None
     process.stderr = None
-    return process, cast(_FakeJob, process._job)
+    return process, fake_job
 
 
 def test_configure_process_api_signatures_and_skip_plain_python_callables() -> None:
@@ -714,10 +715,10 @@ def test_stream_from_windows_handle_wraps_binary_descriptors(
     read_fd, write_fd = os.pipe()
     fake_msvcrt = types.ModuleType("msvcrt")
     if write:
-        fake_msvcrt.open_osfhandle = lambda _handle, _flags: write_fd
+        setattr(fake_msvcrt, "open_osfhandle", lambda _handle, _flags: write_fd)
     else:
         os.write(write_fd, b"worker-output")
-        fake_msvcrt.open_osfhandle = lambda _handle, _flags: read_fd
+        setattr(fake_msvcrt, "open_osfhandle", lambda _handle, _flags: read_fd)
     monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
     stream = windows_process.WindowsAppContainerProcess._stream_from_handle(
         1234,
