@@ -95,12 +95,29 @@ def _load_windows_apis() -> tuple[Any, Any, Any]:
     userenv.DeriveAppContainerSidFromAppContainerName.restype = ctypes.c_int32
     userenv.DeleteAppContainerProfile.argtypes = [ctypes.c_wchar_p]
     userenv.DeleteAppContainerProfile.restype = ctypes.c_int32
+    userenv.GetAppContainerFolderPath.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    userenv.GetAppContainerFolderPath.restype = ctypes.c_int32
+
+    ole32 = loader("ole32", use_last_error=True)
+    ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    ole32.CoTaskMemFree.restype = None
+    userenv._voxrigor_co_task_mem_free = ole32.CoTaskMemFree
 
     advapi32 = loader("advapi32", use_last_error=True)
     advapi32.FreeSid.argtypes = [ctypes.c_void_p]
     advapi32.FreeSid.restype = ctypes.c_void_p
     advapi32.EqualSid.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
     advapi32.EqualSid.restype = ctypes.c_int
+    advapi32.ConvertSidToStringSidW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.ConvertSidToStringSidW.restype = ctypes.c_int
+    advapi32.LocalFree.argtypes = [ctypes.c_void_p]
+    advapi32.LocalFree.restype = ctypes.c_void_p
 
     kernel32 = loader("kernel32", use_last_error=True)
     kernel32.InitializeProcThreadAttributeList.argtypes = [
@@ -245,6 +262,49 @@ class WindowsAppContainerProfile:
                 ctypes.c_void_p(other.sid),
             )
         )
+
+    def local_data_folder(self) -> str:
+        """Return the OS-resolved LOCALAPPDATA folder for this AppContainer.
+
+        Windows supplies this folder through GetAppContainerFolderPath. The
+        returned path must be used to construct the AppContainer's
+        LOCALAPPDATA, TEMP and TMP environment variables; synthesizing a
+        package path from the profile name or SID is not safe.
+        """
+
+        sid_string = ctypes.c_void_p()
+        if not self._advapi32.ConvertSidToStringSidW(
+            ctypes.c_void_p(self.sid),
+            ctypes.byref(sid_string),
+        ):
+            raise _win32_error("ConvertSidToStringSidW(AppContainer SID)")
+        if not sid_string.value:
+            raise WindowsAppContainerError(
+                "ConvertSidToStringSidW returned a null SID string"
+            )
+
+        folder_path = ctypes.c_void_p()
+        try:
+            status = int(
+                self._userenv.GetAppContainerFolderPath(
+                    ctypes.cast(sid_string, ctypes.c_wchar_p),
+                    ctypes.byref(folder_path),
+                )
+            )
+            if _hresult_value(status) != _HRESULT_S_OK:
+                raise _hresult_message("GetAppContainerFolderPath", status)
+            if not folder_path.value:
+                raise WindowsAppContainerError(
+                    "GetAppContainerFolderPath returned a null folder path"
+                )
+            return ctypes.wstring_at(folder_path.value)
+        finally:
+            if folder_path.value:
+                self._userenv._voxrigor_co_task_mem_free(folder_path)
+            if sid_string.value:
+                local_free_result = self._advapi32.LocalFree(sid_string)
+                if local_free_result:
+                    raise _win32_error("LocalFree(AppContainer SID string)")
 
     def _acquire_sid(self) -> int:
         sid = self.sid
