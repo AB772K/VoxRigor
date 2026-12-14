@@ -1,0 +1,595 @@
+"""Suspended native process launcher for AppContainer worker experiments.
+
+The launcher creates a process with an explicit anonymous-pipe handle list,
+assigns it to a bounded Job Object while suspended, verifies the resulting
+AppContainer identity and low integrity level, and only then resumes it.
+
+This is a process-launch primitive, not a complete plugin isolation backend:
+callers must still provide a safely staged runtime and enforce filesystem and
+registry ACLs before third-party plugin code can be enabled.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import os
+import subprocess
+from collections.abc import Mapping, Sequence
+from typing import Any, BinaryIO, cast
+
+from voxrigor.plugin_worker.isolation import IsolationPolicy
+from voxrigor.plugin_worker.windows_appcontainer import (
+    WindowsAppContainerLaunchAttributes,
+    WindowsAppContainerProfile,
+    _FILE_TYPE_PIPE,
+    _HANDLE_FLAG_INHERIT,
+    _StartupInfoEx,
+)
+from voxrigor.plugin_worker.windows_job import WindowsJobObject
+
+_CREATE_SUSPENDED = 0x00000004
+_CREATE_UNICODE_ENVIRONMENT = 0x00000400
+_EXTENDED_STARTUPINFO_PRESENT = 0x00080000
+_CREATE_NO_WINDOW = 0x08000000
+_STARTF_USESTDHANDLES = 0x00000100
+_WAIT_OBJECT_0 = 0x00000000
+_WAIT_TIMEOUT = 0x00000102
+_WAIT_FAILED = 0xFFFFFFFF
+_INFINITE = 0xFFFFFFFF
+_TOKEN_QUERY = 0x0008
+_TOKEN_INTEGRITY_LEVEL = 25
+_TOKEN_IS_APPCONTAINER = 29
+_TOKEN_APPCONTAINER_SID = 31
+_LOW_INTEGRITY_RID = 0x1000
+_STILL_ACTIVE = 259
+
+
+class WindowsAppContainerProcessError(RuntimeError):
+    """Raised when a restricted Windows worker process cannot be launched safely."""
+
+
+class _SecurityAttributes(ctypes.Structure):
+    _fields_ = [
+        ("nLength", ctypes.c_uint32),
+        ("lpSecurityDescriptor", ctypes.c_void_p),
+        ("bInheritHandle", ctypes.c_int),
+    ]
+
+
+class _ProcessInformation(ctypes.Structure):
+    _fields_ = [
+        ("hProcess", ctypes.c_void_p),
+        ("hThread", ctypes.c_void_p),
+        ("dwProcessId", ctypes.c_uint32),
+        ("dwThreadId", ctypes.c_uint32),
+    ]
+
+
+class _SidAndAttributes(ctypes.Structure):
+    _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", ctypes.c_uint32)]
+
+
+class _TokenAppContainerInformation(ctypes.Structure):
+    _fields_ = [("AppContainerSid", ctypes.c_void_p)]
+
+
+class _TokenMandatoryLabel(ctypes.Structure):
+    _fields_ = [("Label", _SidAndAttributes)]
+
+
+def _win32_error(operation: str) -> WindowsAppContainerProcessError:
+    get_last_error = cast(Any, getattr(ctypes, "get_last_error", lambda: 0))
+    return WindowsAppContainerProcessError(
+        f"{operation} failed (Win32 error {get_last_error()})"
+    )
+
+
+def _configure_process_apis(kernel32: Any, advapi32: Any) -> None:
+    """Declare the Win32 APIs used by the launcher."""
+
+    kernel32.SetHandleInformation.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+    ]
+    kernel32.SetHandleInformation.restype = ctypes.c_int
+    kernel32.CreateProcessW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_wchar_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_wchar_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(_ProcessInformation),
+    ]
+    kernel32.CreateProcessW.restype = ctypes.c_int
+    kernel32.ResumeThread.argtypes = [ctypes.c_void_p]
+    kernel32.ResumeThread.restype = ctypes.c_uint32
+    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.WaitForSingleObject.restype = ctypes.c_uint32
+    kernel32.GetExitCodeProcess.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    kernel32.GetExitCodeProcess.restype = ctypes.c_int
+    kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    kernel32.TerminateProcess.restype = ctypes.c_int
+
+    advapi32.OpenProcessToken.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.OpenProcessToken.restype = ctypes.c_int
+    advapi32.GetTokenInformation.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    advapi32.GetTokenInformation.restype = ctypes.c_int
+    advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
+    advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
+    advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    advapi32.GetSidSubAuthority.restype = ctypes.POINTER(ctypes.c_uint32)
+
+
+def _make_environment_block(environment: Mapping[str, str]) -> Any:
+    """Build a Unicode environment block without inheriting host variables."""
+
+    if not isinstance(environment, Mapping):
+        raise TypeError("environment must be an explicit mapping of strings")
+    normalized: dict[str, str] = {}
+    for key, value in environment.items():
+        if (
+            not isinstance(key, str)
+            or not key
+            or "=" in key
+            or "\x00" in key
+            or not isinstance(value, str)
+            or "\x00" in value
+        ):
+            raise ValueError("environment entries must have valid string names and values")
+        folded = key.casefold()
+        if folded in normalized:
+            raise ValueError("environment names must be unique case-insensitively")
+        normalized[folded] = f"{key}={value}"
+
+    entries = [normalized[key] for key in sorted(normalized)]
+    block = "\x00".join(entries) + "\x00\x00"
+    buffer_type = ctypes.c_wchar * len(block)
+    return buffer_type(*block)
+
+
+def _verify_appcontainer_token(
+    process_handle: int,
+    profile: WindowsAppContainerProfile,
+    kernel32: Any,
+    advapi32: Any,
+) -> None:
+    """Verify AppContainer membership, the exact profile SID and low integrity."""
+
+    token = ctypes.c_void_p()
+    if not advapi32.OpenProcessToken(
+        ctypes.c_void_p(process_handle),
+        _TOKEN_QUERY,
+        ctypes.byref(token),
+    ):
+        raise _win32_error("OpenProcessToken")
+    try:
+        returned = ctypes.c_uint32()
+        is_appcontainer = ctypes.c_uint32()
+        if not advapi32.GetTokenInformation(
+            token,
+            _TOKEN_IS_APPCONTAINER,
+            ctypes.byref(is_appcontainer),
+            ctypes.sizeof(is_appcontainer),
+            ctypes.byref(returned),
+        ):
+            raise _win32_error("GetTokenInformation(TokenIsAppContainer)")
+        if is_appcontainer.value != 1:
+            raise WindowsAppContainerProcessError(
+                "The worker token is not an AppContainer; refusing to resume it"
+            )
+
+        appcontainer_info = _TokenAppContainerInformation()
+        if not advapi32.GetTokenInformation(
+            token,
+            _TOKEN_APPCONTAINER_SID,
+            ctypes.byref(appcontainer_info),
+            ctypes.sizeof(appcontainer_info),
+            ctypes.byref(returned),
+        ):
+            raise _win32_error("GetTokenInformation(TokenAppContainerSid)")
+        if not appcontainer_info.AppContainerSid or not advapi32.EqualSid(
+            appcontainer_info.AppContainerSid,
+            ctypes.c_void_p(profile.sid),
+        ):
+            raise WindowsAppContainerProcessError(
+                "The worker AppContainer SID does not match the requested profile"
+            )
+
+        required = ctypes.c_uint32()
+        advapi32.GetTokenInformation(
+            token,
+            _TOKEN_INTEGRITY_LEVEL,
+            None,
+            0,
+            ctypes.byref(required),
+        )
+        if required.value < ctypes.sizeof(_TokenMandatoryLabel):
+            raise WindowsAppContainerProcessError(
+                "The worker token did not return a valid mandatory integrity label"
+            )
+        integrity_buffer = ctypes.create_string_buffer(required.value)
+        if not advapi32.GetTokenInformation(
+            token,
+            _TOKEN_INTEGRITY_LEVEL,
+            integrity_buffer,
+            required.value,
+            ctypes.byref(returned),
+        ):
+            raise _win32_error("GetTokenInformation(TokenIntegrityLevel)")
+        mandatory_label = ctypes.cast(
+            integrity_buffer,
+            ctypes.POINTER(_TokenMandatoryLabel),
+        ).contents
+        sid = mandatory_label.Label.Sid
+        if not sid:
+            raise WindowsAppContainerProcessError(
+                "The worker token integrity label contains a null SID"
+            )
+        subauthority_count = advapi32.GetSidSubAuthorityCount(sid)
+        if not subauthority_count or subauthority_count.contents.value == 0:
+            raise WindowsAppContainerProcessError(
+                "The worker token integrity SID is malformed"
+            )
+        integrity_rid = advapi32.GetSidSubAuthority(
+            sid,
+            int(subauthority_count.contents.value) - 1,
+        )
+        if not integrity_rid or integrity_rid.contents.value != _LOW_INTEGRITY_RID:
+            raise WindowsAppContainerProcessError(
+                "The worker token does not have Low Integrity; refusing to resume it"
+            )
+    finally:
+        if token.value and not kernel32.CloseHandle(token):
+            raise _win32_error("CloseHandle(process token)")
+
+
+class WindowsAppContainerProcess:
+    """Launch a command in a verified AppContainer and bounded Job Object.
+
+    The command executable and working directory must be absolute paths that
+    the AppContainer can already read. Only an explicit environment mapping
+    and three anonymous IPC pipe handles are provided to the child. The
+    process is created suspended; it is assigned to a Job Object and its
+    AppContainer SID/Low Integrity token are verified before it resumes.
+
+    This class does not grant filesystem access, stage Python/plugin runtimes,
+    configure registry ACLs, or enforce an output-directory quota. It must not
+    be treated as a complete plugin isolation backend.
+    """
+
+    def __init__(
+        self,
+        profile: WindowsAppContainerProfile,
+        command: Sequence[str],
+        *,
+        cwd: str,
+        environment: Mapping[str, str],
+        policy: IsolationPolicy | None = None,
+    ) -> None:
+        if os.name != "nt":
+            raise WindowsAppContainerProcessError(
+                "AppContainer process launching is available only on Windows"
+            )
+        if not command or any(not isinstance(item, str) or "\x00" in item for item in command):
+            raise ValueError("command must be a non-empty sequence of valid strings")
+        if not command[0] or not os.path.isabs(command[0]) or not os.path.isfile(command[0]):
+            raise ValueError("command[0] must be an existing absolute executable path")
+        if not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd):
+            raise ValueError("cwd must be an existing absolute directory path")
+
+        self._policy = policy or IsolationPolicy()
+        self._kernel32 = profile._kernel32
+        self._advapi32 = profile._advapi32
+        _configure_process_apis(self._kernel32, self._advapi32)
+        self._job: WindowsJobObject | None = WindowsJobObject(self._policy)
+        self._process_handle: int | None = None
+        self._process_id = 0
+        self._exit_code: int | None = None
+        self._closed = False
+        self.stdin: BinaryIO | None = None
+        self.stdout: BinaryIO | None = None
+        self.stderr: BinaryIO | None = None
+
+        raw_handles: list[int] = []
+        process_info = _ProcessInformation()
+        assigned_to_job = False
+        try:
+            security_attributes = _SecurityAttributes(
+                ctypes.sizeof(_SecurityAttributes),
+                None,
+                1,
+            )
+            child_stdin, parent_stdin = self._create_pipe(security_attributes)
+            child_stdout, parent_stdout = self._create_pipe(security_attributes)
+            child_stderr, parent_stderr = self._create_pipe(security_attributes)
+            raw_handles.extend(
+                [
+                    child_stdin,
+                    parent_stdin,
+                    child_stdout,
+                    parent_stdout,
+                    child_stderr,
+                    parent_stderr,
+                ]
+            )
+
+            for parent_handle in (parent_stdin, parent_stdout, parent_stderr):
+                if not self._kernel32.SetHandleInformation(
+                    ctypes.c_void_p(parent_handle),
+                    _HANDLE_FLAG_INHERIT,
+                    0,
+                ):
+                    raise _win32_error("SetHandleInformation(parent pipe)")
+
+            inherited_handles = (child_stdin, child_stdout, child_stderr)
+            startup_info: _StartupInfoEx
+            with WindowsAppContainerLaunchAttributes(profile, inherited_handles) as attributes:
+                startup_info = attributes.startup_info
+                startup = startup_info.StartupInfo
+                startup.dwFlags |= _STARTF_USESTDHANDLES
+                startup.hStdInput = child_stdin
+                startup.hStdOutput = parent_stdout if False else child_stdout
+                startup.hStdError = child_stderr
+
+                command_line = ctypes.create_unicode_buffer(
+                    subprocess.list2cmdline(tuple(command))
+                )
+                environment_block = _make_environment_block(environment)
+                if not self._kernel32.CreateProcessW(
+                    command[0],
+                    command_line,
+                    None,
+                    None,
+                    1,
+                    (
+                        _CREATE_SUSPENDED
+                        | _CREATE_UNICODE_ENVIRONMENT
+                        | _EXTENDED_STARTUPINFO_PRESENT
+                        | _CREATE_NO_WINDOW
+                    ),
+                    ctypes.cast(environment_block, ctypes.c_void_p),
+                    cwd,
+                    ctypes.byref(startup_info),
+                    ctypes.byref(process_info),
+                ):
+                    raise _win32_error("CreateProcessW(AppContainer)")
+
+            process_handle = int(process_info.hProcess or 0)
+            thread_handle = int(process_info.hThread or 0)
+            if not process_handle or not thread_handle or not process_info.dwProcessId:
+                raise WindowsAppContainerProcessError(
+                    "CreateProcessW returned incomplete process information"
+                )
+
+            self._close_raw_handle(child_stdin)
+            raw_handles.remove(child_stdin)
+            self._close_raw_handle(child_stdout)
+            raw_handles.remove(child_stdout)
+            self._close_raw_handle(child_stderr)
+            raw_handles.remove(child_stderr)
+
+            if self._job is None:
+                raise WindowsAppContainerProcessError("The worker Job Object is unavailable")
+            self._job.assign_process_handle(process_handle)
+            assigned_to_job = True
+            _verify_appcontainer_token(
+                process_handle,
+                profile,
+                self._kernel32,
+                self._advapi32,
+            )
+
+            if self._kernel32.ResumeThread(ctypes.c_void_p(thread_handle)) == _WAIT_FAILED:
+                raise _win32_error("ResumeThread(AppContainer worker)")
+            if not self._kernel32.CloseHandle(ctypes.c_void_p(thread_handle)):
+                raise _win32_error("CloseHandle(worker thread)")
+            thread_handle = 0
+
+            self.stdin = self._stream_from_handle(parent_stdin, write=True)
+            raw_handles.remove(parent_stdin)
+            self.stdout = self._stream_from_handle(parent_stdout, write=False)
+            raw_handles.remove(parent_stdout)
+            self.stderr = self._stream_from_handle(parent_stderr, write=False)
+            raw_handles.remove(parent_stderr)
+            self._process_handle = process_handle
+            self._process_id = int(process_info.dwProcessId)
+            process_handle = 0
+        except BaseException as exc:
+            for stream in (self.stdin, self.stdout, self.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except OSError as cleanup_error:
+                        exc.add_note(f"Closing a worker pipe also failed: {cleanup_error}")
+            process_handle = int(process_info.hProcess or 0)
+            thread_handle = int(process_info.hThread or 0)
+            if process_handle:
+                if assigned_to_job and self._job is not None:
+                    try:
+                        self._job.close()
+                        self._job = None
+                    except Exception as cleanup_error:
+                        exc.add_note(f"Closing the worker Job Object also failed: {cleanup_error}")
+                else:
+                    if not self._kernel32.TerminateProcess(
+                        ctypes.c_void_p(process_handle),
+                        1,
+                    ):
+                        exc.add_note(
+                            "Terminating a suspended worker also failed: "
+                            + str(_win32_error("TerminateProcess"))
+                        )
+                self._kernel32.WaitForSingleObject(ctypes.c_void_p(process_handle), 5000)
+            if thread_handle and not self._kernel32.CloseHandle(ctypes.c_void_p(thread_handle)):
+                exc.add_note(
+                    "Closing the worker thread handle also failed: "
+                    + str(_win32_error("CloseHandle(worker thread)"))
+                )
+            if process_handle and not self._kernel32.CloseHandle(ctypes.c_void_p(process_handle)):
+                exc.add_note(
+                    "Closing the worker process handle also failed: "
+                    + str(_win32_error("CloseHandle(worker process)"))
+                )
+            for handle in raw_handles:
+                if not self._kernel32.CloseHandle(ctypes.c_void_p(handle)):
+                    exc.add_note(
+                        "Closing a worker pipe handle also failed: "
+                        + str(_win32_error("CloseHandle(worker pipe)"))
+                    )
+            if self._job is not None:
+                try:
+                    self._job.close()
+                    self._job = None
+                except Exception as cleanup_error:
+                    exc.add_note(f"Closing the worker Job Object also failed: {cleanup_error}")
+            raise
+
+    def _create_pipe(self, security_attributes: _SecurityAttributes) -> tuple[int, int]:
+        read_handle = ctypes.c_void_p()
+        write_handle = ctypes.c_void_p()
+        if not self._kernel32.CreatePipe(
+            ctypes.byref(read_handle),
+            ctypes.byref(write_handle),
+            ctypes.byref(security_attributes),
+            0,
+        ):
+            raise _win32_error("CreatePipe(worker IPC)")
+        if not read_handle.value or not write_handle.value:
+            raise WindowsAppContainerProcessError("CreatePipe returned a null pipe handle")
+        return int(read_handle.value), int(write_handle.value)
+
+    def _close_raw_handle(self, handle: int) -> None:
+        if not self._kernel32.CloseHandle(ctypes.c_void_p(handle)):
+            raise _win32_error("CloseHandle(worker pipe)")
+
+    @staticmethod
+    def _stream_from_handle(handle: int, *, write: bool) -> BinaryIO:
+        import msvcrt
+
+        flags = getattr(os, "O_BINARY", 0) | (os.O_WRONLY if write else os.O_RDONLY)
+        descriptor = msvcrt.open_osfhandle(handle, flags)
+        return os.fdopen(descriptor, "wb" if write else "rb", buffering=0)
+
+    @property
+    def process_id(self) -> int:
+        """Return the Windows process ID assigned by CreateProcessW."""
+
+        return self._process_id
+
+    @property
+    def exit_code(self) -> int | None:
+        """Return the exit code after wait() has completed."""
+
+        return self._exit_code
+
+    @property
+    def job_limits(self) -> Any:
+        """Return kernel-read-back Job Object limits for this worker."""
+
+        if self._job is None:
+            raise WindowsAppContainerProcessError("The worker Job Object has been closed")
+        return self._job.read_limits()
+
+    def wait(self, timeout_seconds: float | None = None) -> int:
+        """Wait for the worker, terminating its entire Job Object on timeout."""
+
+        if self._process_handle is None or self._closed:
+            raise WindowsAppContainerProcessError("The worker process is closed")
+        timeout = self._policy.wall_time_seconds if timeout_seconds is None else timeout_seconds
+        if isinstance(timeout, bool) or timeout <= 0:
+            raise ValueError("timeout_seconds must be greater than zero")
+        timeout_ms = min(int(timeout * 1000), _INFINITE - 1)
+        result = int(
+            self._kernel32.WaitForSingleObject(
+                ctypes.c_void_p(self._process_handle),
+                timeout_ms,
+            )
+        )
+        if result == _WAIT_TIMEOUT:
+            self.terminate()
+            raise TimeoutError(
+                f"AppContainer worker exceeded its {timeout:g}-second wall-clock deadline"
+            )
+        if result == _WAIT_FAILED:
+            raise _win32_error("WaitForSingleObject(worker)")
+        if result != _WAIT_OBJECT_0:
+            raise WindowsAppContainerProcessError(
+                f"WaitForSingleObject returned unexpected status 0x{result:08X}"
+            )
+
+        exit_code = ctypes.c_uint32()
+        if not self._kernel32.GetExitCodeProcess(
+            ctypes.c_void_p(self._process_handle),
+            ctypes.byref(exit_code),
+        ):
+            raise _win32_error("GetExitCodeProcess(worker)")
+        if exit_code.value == _STILL_ACTIVE:
+            raise WindowsAppContainerProcessError(
+                "The worker remained active after its process handle was signaled"
+            )
+        self._exit_code = int(exit_code.value)
+        return self._exit_code
+
+    def terminate(self) -> None:
+        """Close the kill-on-job-close boundary and wait for the process to stop."""
+
+        if self._job is not None:
+            self._job.close()
+            self._job = None
+        if self._process_handle is not None:
+            result = int(
+                self._kernel32.WaitForSingleObject(
+                    ctypes.c_void_p(self._process_handle),
+                    5000,
+                )
+            )
+            if result != _WAIT_OBJECT_0:
+                raise WindowsAppContainerProcessError(
+                    "The AppContainer worker did not stop after its Job Object was closed"
+                )
+
+    def close(self) -> None:
+        """Close IPC streams and the Job Object, terminating remaining children."""
+
+        if self._closed:
+            return
+        if self.stdin is not None:
+            self.stdin.close()
+            self.stdin = None
+        self.terminate()
+        if self.stdout is not None:
+            self.stdout.close()
+            self.stdout = None
+        if self.stderr is not None:
+            self.stderr.close()
+            self.stderr = None
+        if self._process_handle is not None:
+            handle = self._process_handle
+            if not self._kernel32.CloseHandle(ctypes.c_void_p(handle)):
+                raise _win32_error("CloseHandle(worker process)")
+            self._process_handle = None
+        self._closed = True
+
+    def __enter__(self) -> WindowsAppContainerProcess:
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
+        self.close()
