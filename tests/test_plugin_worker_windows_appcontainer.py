@@ -90,7 +90,6 @@ class _FakeUserenv:
         self.freed_folder_pointers.append(int(value))
 
 
-
 class _FakeAdvapi32:
     def __init__(self, *, free_failure: bool = False) -> None:
         self.free_failure = free_failure
