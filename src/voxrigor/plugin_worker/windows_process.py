@@ -43,6 +43,8 @@ _TOKEN_IS_APPCONTAINER = 29
 _TOKEN_APPCONTAINER_SID = 31
 _LOW_INTEGRITY_RID = 0x1000
 _STILL_ACTIVE = 259
+_MAX_ENVIRONMENT_BLOCK_CHARS = 32_767
+_MAX_COMMAND_LINE_CHARS = 32_767
 
 
 class WindowsAppContainerProcessError(RuntimeError):
@@ -203,6 +205,8 @@ def _make_environment_block(environment: Mapping[str, str]) -> Any:
 
     entries = [normalized[key] for key in sorted(normalized)]
     block = "\x00".join(entries) + "\x00\x00"
+    if len(block) > _MAX_ENVIRONMENT_BLOCK_CHARS:
+        raise ValueError("environment block exceeds the Windows 32,767-character limit")
     buffer_type = ctypes.c_wchar * len(block)
     return buffer_type(*block)
 
@@ -337,13 +341,21 @@ class WindowsAppContainerProcess:
             raise WindowsAppContainerProcessError(
                 "AppContainer process launching is available only on Windows"
             )
-        if not command or any(not isinstance(item, str) or "\x00" in item for item in command):
+        if (
+            isinstance(command, (str, bytes))
+            or not isinstance(command, Sequence)
+            or not command
+            or any(not isinstance(item, str) or "\x00" in item for item in command)
+        ):
             raise ValueError("command must be a non-empty sequence of valid strings")
         if not command[0] or not os.path.isabs(command[0]) or not os.path.isfile(command[0]):
             raise ValueError("command[0] must be an existing absolute executable path")
         if not isinstance(cwd, str) or not os.path.isabs(cwd) or not os.path.isdir(cwd):
             raise ValueError("cwd must be an existing absolute directory path")
 
+        command_line_text = subprocess.list2cmdline(tuple(command))
+        if len(command_line_text) >= _MAX_COMMAND_LINE_CHARS:
+            raise ValueError("command line exceeds the Windows 32,767-character limit")
         self._policy = policy or IsolationPolicy()
         self._kernel32 = profile._kernel32
         self._advapi32 = profile._advapi32
@@ -401,9 +413,7 @@ class WindowsAppContainerProcess:
                 startup.hStdOutput = child_stdout
                 startup.hStdError = child_stderr
 
-                command_line = ctypes.create_unicode_buffer(
-                    subprocess.list2cmdline(tuple(command))
-                )
+                command_line = ctypes.create_unicode_buffer(command_line_text)
                 environment_block = _make_environment_block(environment)
                 if not self._kernel32.CreateProcessW(
                     command[0],
@@ -582,12 +592,12 @@ class WindowsAppContainerProcess:
         if (
             isinstance(timeout, bool)
             or not isinstance(timeout, (int, float))
-            or not math.isfinite(timeout)
+            or (isinstance(timeout, float) and not math.isfinite(timeout))
             or timeout <= 0
         ):
             raise ValueError("timeout_seconds must be a finite positive number")
-        timeout = min(float(timeout), float(self._policy.wall_time_seconds))
-        timeout_ms = min(int(timeout * 1000), _INFINITE - 1)
+        timeout = min(timeout, self._policy.wall_time_seconds)
+        timeout_ms = max(1, min(int(float(timeout) * 1000), _INFINITE - 1))
         result = int(
             self._kernel32.WaitForSingleObject(
                 ctypes.c_void_p(self._process_handle),
