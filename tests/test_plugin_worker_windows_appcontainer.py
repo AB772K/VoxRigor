@@ -43,10 +43,6 @@ class _FakeUserenv:
         self.freed_folder_pointers: list[int] = []
         self.folder_status = 0
         self.null_folder_path = False
-        self.folder_path = r"C:\Users\Test\AppData\Local\Packages\VoxRigor\AC"
-        self.folder_buffer = ctypes.create_unicode_buffer(self.folder_path)
-        self.folder_calls: list[str] = []
-        self.freed_folder_pointers: list[int] = []
 
     def CreateAppContainerProfile(
         self,
@@ -94,18 +90,6 @@ class _FakeUserenv:
             int(ctypes.cast(pointer, ctypes.c_void_p).value or 0)
         )
 
-    def GetAppContainerFolderPath(self, sid_string: str, folder_pointer: object) -> int:
-        self.folder_calls.append(sid_string)
-        ctypes.cast(
-            folder_pointer,
-            ctypes.POINTER(ctypes.c_void_p),
-        ).contents.value = ctypes.cast(self.folder_buffer, ctypes.c_void_p).value
-        return 0
-
-    def _voxrigor_co_task_mem_free(self, pointer: object) -> None:
-        self.freed_folder_pointers.append(
-            int(ctypes.cast(pointer, ctypes.c_void_p).value or 0)
-        )
 
 
 class _FakeAdvapi32:
@@ -114,10 +98,6 @@ class _FakeAdvapi32:
         self.freed_sids: list[int] = []
         self.sid_string_buffer = ctypes.create_unicode_buffer("S-1-15-2-123456789")
         self.convert_sid_success = True
-        self.sid_string_buffer = ctypes.create_unicode_buffer("S-1-15-2-123456789")
-        self.sid_string_frees: list[int] = []
-        self.null_sid_string = False
-        self.null_sid_string_free_result = 0
 
     def FreeSid(self, sid: object) -> int:
         value = int(ctypes.cast(sid, ctypes.c_void_p).value or 0)
@@ -142,23 +122,6 @@ class _FakeAdvapi32:
         ).contents.value = value
         return int(self.convert_sid_success)
 
-    def ConvertSidToStringSidW(self, sid: object, string_pointer: object) -> int:
-        _ = int(ctypes.cast(sid, ctypes.c_void_p).value or 0)
-        value = (
-            0
-            if self.null_sid_string
-            else ctypes.cast(self.sid_string_buffer, ctypes.c_void_p).value
-        )
-        ctypes.cast(
-            string_pointer,
-            ctypes.POINTER(ctypes.c_void_p),
-        ).contents.value = value
-        return 1
-
-    def LocalFree(self, pointer: object) -> int:
-        value = int(ctypes.cast(pointer, ctypes.c_void_p).value or 0)
-        self.sid_string_frees.append(value)
-        return self.null_sid_string_free_result
 
 
 class _FakeKernel32:
@@ -359,6 +322,8 @@ def test_appcontainer_profile_creates_and_reuses_profiles_and_frees_sids(
 
 
 
+
+
 def test_appcontainer_profile_resolves_and_frees_its_local_data_folder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -373,57 +338,12 @@ def test_appcontainer_profile_resolves_and_frees_its_local_data_folder(
         profile.close()
 
 
-@pytest.mark.parametrize("failure", ["null-sid-string", "folder-failed", "null-folder"])
-def test_appcontainer_profile_folder_lookup_fails_closed(
-    monkeypatch: pytest.MonkeyPatch,
-    failure: str,
-) -> None:
-    userenv, advapi32, _kernel32 = _fake_apis(monkeypatch)
-    profile = WindowsAppContainerProfile("VoxRigor-Folder-Failure")
-    if failure == "null-sid-string":
-        advapi32.null_sid_string = True
-    elif failure == "folder-failed":
-        userenv.GetAppContainerFolderPath = lambda _sid, _path: 0x80070005  # type: ignore[method-assign]
-    else:
-        def null_folder(_sid: str, folder_pointer: object) -> int:
-            ctypes.cast(
-                folder_pointer,
-                ctypes.POINTER(ctypes.c_void_p),
-            ).contents.value = None
-            return 0
-        userenv.GetAppContainerFolderPath = null_folder  # type: ignore[method-assign]
-
-    expected = {
-        "null-sid-string": "ConvertSidToStringSidW",
-        "folder-failed": "GetAppContainerFolderPath",
-        "null-folder": "null folder path",
-    }[failure]
-    with pytest.raises(WindowsAppContainerError, match=expected):
-        profile.local_data_folder()
-    profile.close()
-
-
-
-def test_appcontainer_profile_resolves_and_frees_its_local_data_folder(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    userenv, advapi32, _kernel32 = _fake_apis(monkeypatch)
-    profile = WindowsAppContainerProfile("VoxRigor-Folder")
-    try:
-        assert profile.local_data_folder() == userenv.folder_path
-        assert userenv.folder_calls == ["S-1-15-2-123456789"]
-        assert len(userenv.freed_folder_pointers) == 1
-        assert len(advapi32.sid_string_frees) == 1
-    finally:
-        profile.close()
-
-
 @pytest.mark.parametrize("failure", ["sid-conversion", "folder-lookup", "null-folder"])
 def test_appcontainer_profile_folder_lookup_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
     failure: str,
 ) -> None:
-    userenv, advapi32, _kernel32 = _fake_apis(monkeypatch)
+    userenv, advapi32, kernel32 = _fake_apis(monkeypatch)
     profile = WindowsAppContainerProfile("VoxRigor-Folder-Failure")
     if failure == "sid-conversion":
         advapi32.convert_sid_success = False
