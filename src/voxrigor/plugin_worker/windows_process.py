@@ -489,7 +489,17 @@ class WindowsAppContainerProcess:
                             "Terminating a suspended worker also failed: "
                             + str(_win32_error("TerminateProcess"))
                         )
-                self._kernel32.WaitForSingleObject(ctypes.c_void_p(process_handle), 5000)
+                wait_result = int(
+                    self._kernel32.WaitForSingleObject(
+                        ctypes.c_void_p(process_handle),
+                        5000,
+                    )
+                )
+                if wait_result != _WAIT_OBJECT_0:
+                    exc.add_note(
+                        "The failed worker launch could not be confirmed stopped "
+                        f"(WaitForSingleObject status 0x{wait_result:08X})"
+                    )
             if thread_handle and not self._kernel32.CloseHandle(ctypes.c_void_p(thread_handle)):
                 exc.add_note(
                     "Closing the worker thread handle also failed: "
@@ -632,22 +642,48 @@ class WindowsAppContainerProcess:
 
         if self._closed:
             return
+
+        cleanup_errors: list[Exception] = []
         if self.stdin is not None:
-            self.stdin.close()
-            self.stdin = None
-        self.terminate()
-        if self.stdout is not None:
-            self.stdout.close()
-            self.stdout = None
-        if self.stderr is not None:
-            self.stderr.close()
-            self.stderr = None
-        if self._process_handle is not None:
+            try:
+                self.stdin.close()
+            except Exception as exc:
+                cleanup_errors.append(exc)
+            finally:
+                self.stdin = None
+
+        termination_confirmed = False
+        try:
+            self.terminate()
+            termination_confirmed = True
+        except Exception as exc:
+            cleanup_errors.append(exc)
+
+        for stream_name in ("stdout", "stderr"):
+            stream = getattr(self, stream_name)
+            if stream is not None:
+                try:
+                    stream.close()
+                except Exception as exc:
+                    cleanup_errors.append(exc)
+                finally:
+                    setattr(self, stream_name, None)
+
+        if termination_confirmed and self._process_handle is not None:
             handle = self._process_handle
             if not self._kernel32.CloseHandle(ctypes.c_void_p(handle)):
-                raise _win32_error("CloseHandle(worker process)")
-            self._process_handle = None
-        self._closed = True
+                cleanup_errors.append(_win32_error("CloseHandle(worker process)"))
+            else:
+                self._process_handle = None
+
+        self._closed = self._job is None and self._process_handle is None
+        if cleanup_errors:
+            error = WindowsAppContainerProcessError(
+                f"Windows worker cleanup encountered {len(cleanup_errors)} error(s)"
+            )
+            for cleanup_error in cleanup_errors:
+                error.add_note(str(cleanup_error))
+            raise error from cleanup_errors[0]
 
     def __enter__(self) -> WindowsAppContainerProcess:
         return self
