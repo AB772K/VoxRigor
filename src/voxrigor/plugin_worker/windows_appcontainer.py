@@ -116,10 +116,9 @@ def _load_windows_apis() -> tuple[Any, Any, Any]:
         ctypes.POINTER(ctypes.c_void_p),
     ]
     advapi32.ConvertSidToStringSidW.restype = ctypes.c_int
-    advapi32.LocalFree.argtypes = [ctypes.c_void_p]
-    advapi32.LocalFree.restype = ctypes.c_void_p
-
     kernel32 = loader("kernel32", use_last_error=True)
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
     kernel32.InitializeProcThreadAttributeList.argtypes = [
         ctypes.c_void_p,
         ctypes.c_uint32,
@@ -302,7 +301,7 @@ class WindowsAppContainerProfile:
             if folder_path.value:
                 self._userenv._voxrigor_co_task_mem_free(folder_path)
             if sid_string.value:
-                local_free_result = self._advapi32.LocalFree(sid_string)
+                local_free_result = self._kernel32.LocalFree(sid_string)
                 if local_free_result:
                     raise _win32_error("LocalFree(AppContainer SID string)")
 

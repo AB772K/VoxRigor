@@ -113,7 +113,6 @@ class _FakeAdvapi32:
         self.free_failure = free_failure
         self.freed_sids: list[int] = []
         self.sid_string_buffer = ctypes.create_unicode_buffer("S-1-15-2-123456789")
-        self.sid_string_frees: list[int] = []
         self.convert_sid_success = True
         self.sid_string_buffer = ctypes.create_unicode_buffer("S-1-15-2-123456789")
         self.sid_string_frees: list[int] = []
@@ -142,12 +141,6 @@ class _FakeAdvapi32:
             ctypes.POINTER(ctypes.c_void_p),
         ).contents.value = value
         return int(self.convert_sid_success)
-
-    def LocalFree(self, pointer: object) -> int:
-        self.sid_string_frees.append(
-            int(ctypes.cast(pointer, ctypes.c_void_p).value or 0)
-        )
-        return 0
 
     def ConvertSidToStringSidW(self, sid: object, string_pointer: object) -> int:
         _ = int(ctypes.cast(sid, ctypes.c_void_p).value or 0)
@@ -191,6 +184,7 @@ class _FakeKernel32:
         self.updated_capabilities: windows_appcontainer._SecurityCapabilities | None = None
         self.updated_handles: tuple[int, ...] | None = None
         self.deleted_lists: list[int] = []
+        self.sid_string_frees: list[int] = []
 
     def InitializeProcThreadAttributeList(
         self,
@@ -247,6 +241,12 @@ class _FakeKernel32:
 
     def DeleteProcThreadAttributeList(self, attribute_list: object) -> None:
         self.deleted_lists.append(int(ctypes.cast(attribute_list, ctypes.c_void_p).value or 0))
+
+    def LocalFree(self, pointer: object) -> int:
+        self.sid_string_frees.append(
+            int(ctypes.cast(pointer, ctypes.c_void_p).value or 0)
+        )
+        return 0
 
 
 def _fake_apis(
@@ -362,13 +362,13 @@ def test_appcontainer_profile_creates_and_reuses_profiles_and_frees_sids(
 def test_appcontainer_profile_resolves_and_frees_its_local_data_folder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    userenv, advapi32, _kernel32 = _fake_apis(monkeypatch)
+    userenv, advapi32, kernel32 = _fake_apis(monkeypatch)
     profile = WindowsAppContainerProfile("VoxRigor-Folder")
     try:
         assert profile.local_data_folder() == userenv.folder_path
         assert userenv.folder_calls == ["S-1-15-2-123456789"]
         assert len(userenv.freed_folder_pointers) == 1
-        assert len(advapi32.sid_string_frees) == 1
+        assert len(kernel32.sid_string_frees) == 1
     finally:
         profile.close()
 
