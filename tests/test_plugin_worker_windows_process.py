@@ -392,7 +392,6 @@ def test_worker_is_not_resumed_when_token_verification_fails(
     assert "close_job" in events
 
 
-
 def test_worker_is_terminated_if_resume_does_not_release_exactly_one_suspend(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
