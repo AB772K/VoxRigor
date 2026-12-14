@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+import ntpath
 import os
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -207,6 +208,37 @@ def _make_environment_block(environment: Mapping[str, str]) -> Any:
         raise ValueError("environment block exceeds the Windows 32,767-character limit")
     buffer_type = ctypes.c_wchar * len(block)
     return buffer_type(*block)
+
+
+def _appcontainer_environment(
+    profile: WindowsAppContainerProfile,
+    environment: Mapping[str, str],
+) -> dict[str, str]:
+    """Add the OS-resolved AppContainer profile and temp locations.
+
+    These three variables are reserved: callers cannot redirect AppContainer
+    local data or temp storage to a path selected outside the profile.
+    """
+
+    if not isinstance(environment, Mapping):
+        raise TypeError("environment must be an explicit mapping of strings")
+    reserved = {"localappdata", "temp", "tmp"}
+    for key in environment:
+        if not isinstance(key, str) or key.casefold() in reserved:
+            raise ValueError(
+                "LOCALAPPDATA, TEMP and TMP are reserved AppContainer environment entries"
+            )
+    local_data = profile.local_data_folder()
+    temporary = ntpath.join(local_data, "Temp")
+    result = dict(environment)
+    result.update(
+        {
+            "LOCALAPPDATA": local_data,
+            "TEMP": temporary,
+            "TMP": temporary,
+        }
+    )
+    return result
 
 
 def _verify_appcontainer_token(
@@ -416,7 +448,8 @@ class WindowsAppContainerProcess:
                 startup.hStdError = child_stderr
 
                 command_line = ctypes.create_unicode_buffer(command_line_text)
-                environment_block = _make_environment_block(environment)
+                worker_environment = _appcontainer_environment(profile, environment)
+                environment_block = _make_environment_block(worker_environment)
                 if not self._kernel32.CreateProcessW(
                     command[0],
                     command_line,
