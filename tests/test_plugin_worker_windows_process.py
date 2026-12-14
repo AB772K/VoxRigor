@@ -3,7 +3,10 @@ from __future__ import annotations
 import ctypes
 import io
 import os
+import sys
+import types
 import uuid
+from types import SimpleNamespace
 from pathlib import Path
 from typing import cast
 
@@ -462,6 +465,384 @@ def test_worker_is_terminated_if_resume_does_not_release_exactly_one_suspend(
 
     assert events.index("assign_job") < events.index("resume_thread")
     assert "close_job" in events
+
+
+
+
+class _FakeApiFunction:
+    def __init__(self) -> None:
+        self.argtypes: list[object] | None = None
+        self.restype: object | None = None
+
+
+def _token_probe() -> tuple[_FakeKernel32, _FakeAdvapi32, _FakeProfile]:
+    events: list[str] = []
+    kernel32 = _FakeKernel32(events)
+    sid = _FakeSid(1, 1, (ctypes.c_ubyte * 6)(0, 0, 0, 0, 0, 16), 0x1000)
+    advapi32 = _FakeAdvapi32(sid)
+    return kernel32, advapi32, _FakeProfile(kernel32, advapi32)
+
+
+def _bare_process(
+    kernel32: _FakeKernel32,
+    policy: IsolationPolicy | None = None,
+) -> tuple[windows_process.WindowsAppContainerProcess, _FakeJob]:
+    selected = policy or IsolationPolicy()
+    events: list[str] = []
+    process = windows_process.WindowsAppContainerProcess.__new__(
+        windows_process.WindowsAppContainerProcess
+    )
+    process._policy = selected
+    process._kernel32 = kernel32
+    process._job = _FakeJob(selected, events)
+    process._process_handle = 0x500
+    process._process_id = 1200
+    process._exit_code = None
+    process._closed = False
+    process.stdin = None
+    process.stdout = None
+    process.stderr = None
+    return process, cast(_FakeJob, process._job)
+
+
+def test_configure_process_api_signatures_and_skip_plain_python_callables() -> None:
+    names = [
+        "SetHandleInformation",
+        "CreateProcessW",
+        "ResumeThread",
+        "WaitForSingleObject",
+        "GetExitCodeProcess",
+        "TerminateProcess",
+        "OpenProcessToken",
+        "GetTokenInformation",
+        "GetSidSubAuthorityCount",
+        "GetSidSubAuthority",
+    ]
+    kernel32 = SimpleNamespace(**{name: _FakeApiFunction() for name in names[:6]})
+    advapi32 = SimpleNamespace(**{name: _FakeApiFunction() for name in names[6:]})
+    windows_process._configure_process_apis(kernel32, advapi32)
+    assert kernel32.CreateProcessW.argtypes is not None
+    assert kernel32.CreateProcessW.restype is ctypes.c_int
+    assert advapi32.GetTokenInformation.argtypes is not None
+    windows_process._set_api_signature(
+        SimpleNamespace(plain_callable=lambda: None),
+        "plain_callable",
+        [],
+        None,
+    )
+
+
+def test_win32_error_includes_the_last_error_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(windows_process.ctypes, "get_last_error", lambda: 5, raising=False)
+    error = windows_process._win32_error("Probe")
+    assert "Win32 error 5" in str(error)
+
+
+def test_environment_builder_requires_a_mapping() -> None:
+    with pytest.raises(TypeError, match="explicit mapping"):
+        windows_process._make_environment_block(None)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("command_kind", "path_kind", "message"),
+    [
+        ("string", "valid", "command"),
+        ("empty", "valid", "command"),
+        ("relative", "valid", "absolute executable"),
+        ("missing", "valid", "existing absolute executable"),
+        ("valid", "relative-cwd", "cwd"),
+        ("too-long", "valid", "32,767-character limit"),
+    ],
+)
+def test_launcher_rejects_invalid_command_and_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    command_kind: str,
+    path_kind: str,
+    message: str,
+) -> None:
+    monkeypatch.setattr(windows_process.os, "name", "nt")
+    executable = tmp_path / "worker.exe"
+    executable.write_bytes(b"placeholder")
+    if command_kind == "string":
+        command: object = str(executable)
+    elif command_kind == "empty":
+        command = ()
+    elif command_kind == "relative":
+        command = ("worker.exe",)
+    elif command_kind == "missing":
+        command = (str(tmp_path / "missing.exe"),)
+    elif command_kind == "too-long":
+        command = (str(executable), "x" * 32_768)
+    else:
+        command = (str(executable),)
+    cwd = "relative" if path_kind == "relative-cwd" else str(tmp_path)
+    with pytest.raises(ValueError, match=message):
+        windows_process.WindowsAppContainerProcess(
+            cast(WindowsAppContainerProfile, object()),
+            cast(tuple[str, ...], command),
+            cwd=cwd,
+            environment={},
+        )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "open-failed",
+        "null-token",
+        "appcontainer-query",
+        "sid-query",
+        "size-query-success",
+        "size-query-wrong-error",
+        "size-too-small",
+        "integrity-read",
+        "null-integrity-sid",
+        "malformed-integrity-sid",
+        "null-subauthority",
+        "token-close",
+    ],
+)
+def test_token_verification_fails_closed_on_win32_api_errors(
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    monkeypatch.setattr(windows_process.ctypes, "get_last_error", lambda: 122, raising=False)
+    kernel32, advapi32, profile = _token_probe()
+    if failure == "open-failed":
+        advapi32.open_token_result = 0
+    elif failure == "null-token":
+        advapi32.token_handle = 0
+    elif failure == "appcontainer-query":
+        advapi32.failed_information_classes.add(windows_process._TOKEN_IS_APPCONTAINER)
+    elif failure == "sid-query":
+        advapi32.failed_information_classes.add(windows_process._TOKEN_APPCONTAINER_SID)
+    elif failure == "size-query-success":
+        advapi32.integrity_size_query_succeeds = True
+    elif failure == "size-query-wrong-error":
+        monkeypatch.setattr(
+            windows_process.ctypes,
+            "get_last_error",
+            lambda: 5,
+            raising=False,
+        )
+    elif failure == "size-too-small":
+        advapi32.integrity_required_size = 1
+    elif failure == "integrity-read":
+        advapi32.integrity_read_succeeds = False
+    elif failure == "null-integrity-sid":
+        advapi32.integrity_sid_address = 0
+    elif failure == "malformed-integrity-sid":
+        advapi32.sid.subauthority_count = 0
+    elif failure == "null-subauthority":
+        advapi32.null_subauthority_pointer = True
+    elif failure == "token-close":
+        kernel32.close_failures.add(advapi32.token_handle)
+
+    with pytest.raises(windows_process.WindowsAppContainerProcessError):
+        windows_process._verify_appcontainer_token(
+            0x500,
+            cast(WindowsAppContainerProfile, profile),
+            kernel32,
+            advapi32,
+        )
+
+
+def test_token_verification_rejects_null_subauthority_rid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(windows_process.ctypes, "get_last_error", lambda: 122, raising=False)
+    kernel32, advapi32, profile = _token_probe()
+    monkeypatch.setattr(
+        advapi32,
+        "GetSidSubAuthority",
+        lambda _sid, _index: ctypes.POINTER(ctypes.c_uint32)(),
+    )
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="integrity"):
+        windows_process._verify_appcontainer_token(
+            0x500,
+            cast(WindowsAppContainerProfile, profile),
+            kernel32,
+            advapi32,
+        )
+
+
+def test_pipe_creation_failure_closes_any_partial_handles(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(windows_process.ctypes, "get_last_error", lambda: 6, raising=False)
+    kernel32 = _FakeKernel32([])
+    kernel32.create_pipe_result = 0
+    worker = windows_process.WindowsAppContainerProcess.__new__(
+        windows_process.WindowsAppContainerProcess
+    )
+    worker._kernel32 = kernel32
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="CreatePipe"):
+        worker._create_pipe(windows_process._SecurityAttributes())
+    assert {11, 12}.issubset(set(kernel32.closed))
+
+
+def test_pipe_creation_rejects_and_closes_a_null_handle() -> None:
+    kernel32 = _FakeKernel32([])
+    kernel32.null_pipe_write = True
+    worker = windows_process.WindowsAppContainerProcess.__new__(
+        windows_process.WindowsAppContainerProcess
+    )
+    worker._kernel32 = kernel32
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="null pipe"):
+        worker._create_pipe(windows_process._SecurityAttributes())
+    assert 11 in kernel32.closed
+
+
+def test_raw_pipe_close_errors_are_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(windows_process.ctypes, "get_last_error", lambda: 6, raising=False)
+    kernel32 = _FakeKernel32([])
+    kernel32.close_failures.add(77)
+    worker = windows_process.WindowsAppContainerProcess.__new__(
+        windows_process.WindowsAppContainerProcess
+    )
+    worker._kernel32 = kernel32
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="CloseHandle"):
+        worker._close_raw_handle(77)
+
+
+@pytest.mark.parametrize("write", [True, False])
+def test_stream_from_windows_handle_wraps_binary_descriptors(
+    monkeypatch: pytest.MonkeyPatch,
+    write: bool,
+) -> None:
+    read_fd, write_fd = os.pipe()
+    fake_msvcrt = types.ModuleType("msvcrt")
+    if write:
+        fake_msvcrt.open_osfhandle = lambda _handle, _flags: write_fd
+    else:
+        os.write(write_fd, b"worker-output")
+        fake_msvcrt.open_osfhandle = lambda _handle, _flags: read_fd
+    monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
+    stream = windows_process.WindowsAppContainerProcess._stream_from_handle(
+        1234,
+        write=write,
+    )
+    if write:
+        stream.write(b"host-input")
+        assert os.read(read_fd, 10) == b"host-input"
+    else:
+        assert stream.read() == b"worker-output"
+    stream.close()
+    if write:
+        os.close(read_fd)
+    else:
+        os.close(write_fd)
+
+
+@pytest.mark.parametrize(
+    "timeout",
+    [0, True, -1, float("nan"), float("inf")],
+)
+def test_wait_rejects_invalid_timeout_values(timeout: object) -> None:
+    kernel32 = _FakeKernel32([])
+    process, _job = _bare_process(kernel32)
+    with pytest.raises(ValueError, match="finite positive"):
+        process.wait(cast(float, timeout))
+
+
+def test_wait_rejects_closed_process_and_job_limits_after_close() -> None:
+    process, _job = _bare_process(_FakeKernel32([]))
+    process._process_handle = None
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="closed"):
+        process.wait()
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="Job Object"):
+        _ = process.job_limits
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        windows_process._WAIT_FAILED,
+        0xDEADBEEF,
+    ],
+)
+def test_wait_reports_failed_or_unexpected_wait_status(status: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(windows_process.ctypes, "get_last_error", lambda: 6, raising=False)
+    kernel32 = _FakeKernel32([])
+    kernel32.wait_result = status
+    process, _job = _bare_process(kernel32)
+    with pytest.raises(windows_process.WindowsAppContainerProcessError):
+        process.wait(timeout_seconds=1)
+
+
+def test_wait_reports_exit_code_api_failure_and_still_active(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(windows_process.ctypes, "get_last_error", lambda: 6, raising=False)
+    kernel32 = _FakeKernel32([])
+    kernel32.fail_get_exit_code = True
+    process, _job = _bare_process(kernel32)
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="GetExitCodeProcess"):
+        process.wait(timeout_seconds=1)
+
+    kernel32 = _FakeKernel32([])
+    kernel32.exit_code = windows_process._STILL_ACTIVE
+    process, _job = _bare_process(kernel32)
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="remained active"):
+        process.wait(timeout_seconds=1)
+
+
+def test_wait_timeout_closes_job_and_respects_wall_time_policy() -> None:
+    policy = IsolationPolicy(wall_time_seconds=1)
+    kernel32 = _FakeKernel32([])
+    kernel32.wait_results = [
+        windows_process._WAIT_TIMEOUT,
+        windows_process._WAIT_OBJECT_0,
+    ]
+    process, job = _bare_process(kernel32, policy)
+    with pytest.raises(TimeoutError, match="wall-clock deadline"):
+        process.wait(timeout_seconds=30)
+    assert job.closed
+    assert kernel32.wait_timeouts[0] == 1000
+
+
+def test_terminate_reports_if_job_close_does_not_stop_worker() -> None:
+    kernel32 = _FakeKernel32([])
+    kernel32.wait_result = windows_process._WAIT_TIMEOUT
+    process, job = _bare_process(kernel32)
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="did not stop"):
+        process.terminate()
+    assert job.closed
+
+
+def test_close_aggregates_pipe_and_termination_errors() -> None:
+    class BrokenStream:
+        def close(self) -> None:
+            raise OSError("simulated pipe close failure")
+
+    process, job = _bare_process(_FakeKernel32([]))
+    process.stdin = BrokenStream()  # type: ignore[assignment]
+    process.stdout = BrokenStream()  # type: ignore[assignment]
+    process.stderr = BrokenStream()  # type: ignore[assignment]
+
+    def fail_termination() -> None:
+        raise RuntimeError("simulated job termination failure")
+
+    process.terminate = fail_termination  # type: ignore[method-assign]
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="cleanup"):
+        process.close()
+    assert not process._closed
+    assert process.stdin is not None
+    assert process.stdout is not None
+    assert process.stderr is not None
+    assert not job.closed
+
+
+def test_context_manager_exit_closes_worker() -> None:
+    process, job = _bare_process(_FakeKernel32([]))
+    process._process_handle = None
+    process._job = None
+    process._closed = False
+    with process:
+        assert process.process_id == 1200
+    assert process._closed
+    assert job.closed is False
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Native AppContainer process test requires Windows")
