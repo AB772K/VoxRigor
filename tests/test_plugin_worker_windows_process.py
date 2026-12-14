@@ -42,6 +42,8 @@ class _FakeKernel32:
         self.fail_create_process = False
         self.incomplete_process_info = False
         self.wait_result = windows_process._WAIT_OBJECT_0
+        self.wait_results: list[int] = []
+        self.wait_timeouts: list[int] = []
         self.exit_code = 0
         self.fail_get_exit_code = False
 
@@ -146,7 +148,10 @@ class _FakeKernel32:
         self.events.append("resume_thread")
         return self.resume_count
 
-    def WaitForSingleObject(self, _handle: object, _timeout: int) -> int:
+    def WaitForSingleObject(self, _handle: object, timeout: int) -> int:
+        self.wait_timeouts.append(timeout)
+        if self.wait_results:
+            return self.wait_results.pop(0)
         return self.wait_result
 
     def GetExitCodeProcess(self, _handle: object, exit_code_pointer: object) -> int:
