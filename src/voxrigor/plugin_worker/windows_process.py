@@ -12,6 +12,7 @@ registry ACLs before third-party plugin code can be enabled.
 from __future__ import annotations
 
 import ctypes
+import math
 import os
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -21,11 +22,10 @@ from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.windows_appcontainer import (
     WindowsAppContainerLaunchAttributes,
     WindowsAppContainerProfile,
-    _FILE_TYPE_PIPE,
     _HANDLE_FLAG_INHERIT,
     _StartupInfoEx,
 )
-from voxrigor.plugin_worker.windows_job import WindowsJobObject
+from voxrigor.plugin_worker.windows_job import WindowsJobObject, WindowsJobLimits
 
 _CREATE_SUSPENDED = 0x00000004
 _CREATE_UNICODE_ENVIRONMENT = 0x00000400
@@ -318,18 +318,11 @@ class WindowsAppContainerProcess:
                 1,
             )
             child_stdin, parent_stdin = self._create_pipe(security_attributes)
+            raw_handles.extend([child_stdin, parent_stdin])
             child_stdout, parent_stdout = self._create_pipe(security_attributes)
+            raw_handles.extend([child_stdout, parent_stdout])
             child_stderr, parent_stderr = self._create_pipe(security_attributes)
-            raw_handles.extend(
-                [
-                    child_stdin,
-                    parent_stdin,
-                    child_stdout,
-                    parent_stdout,
-                    child_stderr,
-                    parent_stderr,
-                ]
-            )
+            raw_handles.extend([child_stderr, parent_stderr])
 
             for parent_handle in (parent_stdin, parent_stdout, parent_stderr):
                 if not self._kernel32.SetHandleInformation(
@@ -346,7 +339,7 @@ class WindowsAppContainerProcess:
                 startup = startup_info.StartupInfo
                 startup.dwFlags |= _STARTF_USESTDHANDLES
                 startup.hStdInput = child_stdin
-                startup.hStdOutput = parent_stdout if False else child_stdout
+                startup.hStdOutput = child_stdout
                 startup.hStdError = child_stderr
 
                 command_line = ctypes.create_unicode_buffer(
@@ -473,6 +466,9 @@ class WindowsAppContainerProcess:
         ):
             raise _win32_error("CreatePipe(worker IPC)")
         if not read_handle.value or not write_handle.value:
+            for handle in (read_handle.value, write_handle.value):
+                if handle and not self._kernel32.CloseHandle(handle):
+                    raise _win32_error("CloseHandle(partial worker pipe)")
             raise WindowsAppContainerProcessError("CreatePipe returned a null pipe handle")
         return int(read_handle.value), int(write_handle.value)
 
@@ -501,7 +497,7 @@ class WindowsAppContainerProcess:
         return self._exit_code
 
     @property
-    def job_limits(self) -> Any:
+    def job_limits(self) -> WindowsJobLimits:
         """Return kernel-read-back Job Object limits for this worker."""
 
         if self._job is None:
@@ -514,8 +510,14 @@ class WindowsAppContainerProcess:
         if self._process_handle is None or self._closed:
             raise WindowsAppContainerProcessError("The worker process is closed")
         timeout = self._policy.wall_time_seconds if timeout_seconds is None else timeout_seconds
-        if isinstance(timeout, bool) or timeout <= 0:
-            raise ValueError("timeout_seconds must be greater than zero")
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError("timeout_seconds must be a finite positive number")
+        timeout = min(float(timeout), float(self._policy.wall_time_seconds))
         timeout_ms = min(int(timeout * 1000), _INFINITE - 1)
         result = int(
             self._kernel32.WaitForSingleObject(
