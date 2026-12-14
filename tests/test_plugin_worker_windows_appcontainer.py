@@ -86,9 +86,8 @@ class _FakeUserenv:
         return self.folder_status
 
     def _voxrigor_co_task_mem_free(self, pointer: object) -> None:
-        self.freed_folder_pointers.append(
-            int(ctypes.cast(pointer, ctypes.c_void_p).value or 0)
-        )
+        value = ctypes.cast(pointer, ctypes.c_void_p).value or 0
+        self.freed_folder_pointers.append(int(value))
 
 
 

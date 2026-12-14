@@ -278,9 +278,7 @@ class WindowsAppContainerProfile:
         ):
             raise _win32_error("ConvertSidToStringSidW(AppContainer SID)")
         if not sid_string.value:
-            raise WindowsAppContainerError(
-                "ConvertSidToStringSidW returned a null SID string"
-            )
+            raise WindowsAppContainerError("ConvertSidToStringSidW returned a null SID string")
 
         folder_path = ctypes.c_void_p()
         try:

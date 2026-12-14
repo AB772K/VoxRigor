@@ -313,7 +313,7 @@ class _FakeJob:
 
 def test_appcontainer_environment_injects_profile_local_and_temp_paths() -> None:
     profile = SimpleNamespace(
-        local_data_folder=lambda: r"C:\Users\Test\Packages\VoxRigor\AC"
+        local_data_folder=lambda: r"C:\Users\Test\Packages\VoxRigor\AC",
     )
     environment = windows_process._appcontainer_environment(
         cast(WindowsAppContainerProfile, profile),
