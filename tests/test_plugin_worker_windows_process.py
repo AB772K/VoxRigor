@@ -350,7 +350,6 @@ def test_suspended_launch_assigns_job_and_verifies_token_before_resume(
     assert all(handle not in kernel32.inheritable for handle in (12, 13, 15))
 
 
-
 @pytest.mark.parametrize("failure", ["not_appcontainer", "wrong_sid", "high_integrity"])
 def test_worker_is_not_resumed_when_token_verification_fails(
     monkeypatch: pytest.MonkeyPatch,
