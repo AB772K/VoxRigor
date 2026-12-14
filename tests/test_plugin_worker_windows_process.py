@@ -752,6 +752,7 @@ def test_wait_rejects_closed_process_and_job_limits_after_close() -> None:
     process._process_handle = None
     with pytest.raises(windows_process.WindowsAppContainerProcessError, match="closed"):
         process.wait()
+    process._job = None
     with pytest.raises(windows_process.WindowsAppContainerProcessError, match="Job Object"):
         _ = process.job_limits
 
