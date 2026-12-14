@@ -37,6 +37,7 @@ _WAIT_TIMEOUT = 0x00000102
 _WAIT_FAILED = 0xFFFFFFFF
 _INFINITE = 0xFFFFFFFF
 _TOKEN_QUERY = 0x0008
+_ERROR_INSUFFICIENT_BUFFER = 122
 _TOKEN_INTEGRITY_LEVEL = 25
 _TOKEN_IS_APPCONTAINER = 29
 _TOKEN_APPCONTAINER_SID = 31
@@ -255,13 +256,20 @@ def _verify_appcontainer_token(
             )
 
         required = ctypes.c_uint32()
-        advapi32.GetTokenInformation(
+        size_query_succeeded = advapi32.GetTokenInformation(
             token,
             _TOKEN_INTEGRITY_LEVEL,
             None,
             0,
             ctypes.byref(required),
         )
+        if size_query_succeeded:
+            raise WindowsAppContainerProcessError(
+                "The worker token integrity-size query unexpectedly succeeded"
+            )
+        get_last_error = cast(Any, getattr(ctypes, "get_last_error", lambda: 0))
+        if get_last_error() != _ERROR_INSUFFICIENT_BUFFER:
+            raise _win32_error("GetTokenInformation(TokenIntegrityLevel size query)")
         if required.value < ctypes.sizeof(_TokenMandatoryLabel):
             raise WindowsAppContainerProcessError(
                 "The worker token did not return a valid mandatory integrity label"
@@ -518,7 +526,7 @@ class WindowsAppContainerProcess:
             raise _win32_error("CreatePipe(worker IPC)")
         if not read_handle.value or not write_handle.value:
             for handle in (read_handle.value, write_handle.value):
-                if handle and not self._kernel32.CloseHandle(handle):
+                if handle and not self._kernel32.CloseHandle(ctypes.c_void_p(handle)):
                     raise _win32_error("CloseHandle(partial worker pipe)")
             raise WindowsAppContainerProcessError("CreatePipe returned a null pipe handle")
         return int(read_handle.value), int(write_handle.value)
