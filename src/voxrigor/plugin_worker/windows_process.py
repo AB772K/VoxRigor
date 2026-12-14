@@ -84,58 +84,99 @@ def _win32_error(operation: str) -> WindowsAppContainerProcessError:
     )
 
 
+def _set_api_signature(
+    library: Any,
+    name: str,
+    arguments: list[Any],
+    result: Any,
+) -> None:
+    """Set ctypes signatures while leaving simple fake API methods untouched."""
+
+    function = getattr(library, name)
+    if hasattr(function, "argtypes"):
+        function.argtypes = arguments
+        function.restype = result
+
+
 def _configure_process_apis(kernel32: Any, advapi32: Any) -> None:
     """Declare the Win32 APIs used by the launcher."""
 
-    kernel32.SetHandleInformation.argtypes = [
-        ctypes.c_void_p,
-        ctypes.c_uint32,
-        ctypes.c_uint32,
-    ]
-    kernel32.SetHandleInformation.restype = ctypes.c_int
-    kernel32.CreateProcessW.argtypes = [
-        ctypes.c_wchar_p,
-        ctypes.c_wchar_p,
-        ctypes.c_void_p,
-        ctypes.c_void_p,
-        ctypes.c_int,
-        ctypes.c_uint32,
-        ctypes.c_void_p,
-        ctypes.c_wchar_p,
-        ctypes.c_void_p,
-        ctypes.POINTER(_ProcessInformation),
-    ]
-    kernel32.CreateProcessW.restype = ctypes.c_int
-    kernel32.ResumeThread.argtypes = [ctypes.c_void_p]
-    kernel32.ResumeThread.restype = ctypes.c_uint32
-    kernel32.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-    kernel32.WaitForSingleObject.restype = ctypes.c_uint32
-    kernel32.GetExitCodeProcess.argtypes = [
-        ctypes.c_void_p,
-        ctypes.POINTER(ctypes.c_uint32),
-    ]
-    kernel32.GetExitCodeProcess.restype = ctypes.c_int
-    kernel32.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-    kernel32.TerminateProcess.restype = ctypes.c_int
-
-    advapi32.OpenProcessToken.argtypes = [
-        ctypes.c_void_p,
-        ctypes.c_uint32,
-        ctypes.POINTER(ctypes.c_void_p),
-    ]
-    advapi32.OpenProcessToken.restype = ctypes.c_int
-    advapi32.GetTokenInformation.argtypes = [
-        ctypes.c_void_p,
-        ctypes.c_int,
-        ctypes.c_void_p,
-        ctypes.c_uint32,
-        ctypes.POINTER(ctypes.c_uint32),
-    ]
-    advapi32.GetTokenInformation.restype = ctypes.c_int
-    advapi32.GetSidSubAuthorityCount.argtypes = [ctypes.c_void_p]
-    advapi32.GetSidSubAuthorityCount.restype = ctypes.POINTER(ctypes.c_ubyte)
-    advapi32.GetSidSubAuthority.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-    advapi32.GetSidSubAuthority.restype = ctypes.POINTER(ctypes.c_uint32)
+    signatures = (
+        (
+            kernel32,
+            "SetHandleInformation",
+            [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32],
+            ctypes.c_int,
+        ),
+        (
+            kernel32,
+            "CreateProcessW",
+            [
+                ctypes.c_wchar_p,
+                ctypes.c_wchar_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_int,
+                ctypes.c_uint32,
+                ctypes.c_void_p,
+                ctypes.c_wchar_p,
+                ctypes.c_void_p,
+                ctypes.POINTER(_ProcessInformation),
+            ],
+            ctypes.c_int,
+        ),
+        (kernel32, "ResumeThread", [ctypes.c_void_p], ctypes.c_uint32),
+        (
+            kernel32,
+            "WaitForSingleObject",
+            [ctypes.c_void_p, ctypes.c_uint32],
+            ctypes.c_uint32,
+        ),
+        (
+            kernel32,
+            "GetExitCodeProcess",
+            [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)],
+            ctypes.c_int,
+        ),
+        (
+            kernel32,
+            "TerminateProcess",
+            [ctypes.c_void_p, ctypes.c_uint32],
+            ctypes.c_int,
+        ),
+        (
+            advapi32,
+            "OpenProcessToken",
+            [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)],
+            ctypes.c_int,
+        ),
+        (
+            advapi32,
+            "GetTokenInformation",
+            [
+                ctypes.c_void_p,
+                ctypes.c_int,
+                ctypes.c_void_p,
+                ctypes.c_uint32,
+                ctypes.POINTER(ctypes.c_uint32),
+            ],
+            ctypes.c_int,
+        ),
+        (
+            advapi32,
+            "GetSidSubAuthorityCount",
+            [ctypes.c_void_p],
+            ctypes.POINTER(ctypes.c_ubyte),
+        ),
+        (
+            advapi32,
+            "GetSidSubAuthority",
+            [ctypes.c_void_p, ctypes.c_uint32],
+            ctypes.POINTER(ctypes.c_uint32),
+        ),
+    )
+    for library, name, arguments, result in signatures:
+        _set_api_signature(library, name, arguments, result)
 
 
 def _make_environment_block(environment: Mapping[str, str]) -> Any:
@@ -331,6 +372,16 @@ class WindowsAppContainerProcess:
                     0,
                 ):
                     raise _win32_error("SetHandleInformation(parent pipe)")
+                flags = ctypes.c_uint32()
+                if not self._kernel32.GetHandleInformation(
+                    ctypes.c_void_p(parent_handle),
+                    ctypes.byref(flags),
+                ):
+                    raise _win32_error("GetHandleInformation(parent pipe)")
+                if flags.value & _HANDLE_FLAG_INHERIT:
+                    raise WindowsAppContainerProcessError(
+                        "A host-side IPC pipe handle remains inheritable"
+                    )
 
             inherited_handles = (child_stdin, child_stdout, child_stderr)
             startup_info: _StartupInfoEx
