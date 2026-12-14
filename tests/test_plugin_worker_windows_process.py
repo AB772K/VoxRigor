@@ -33,6 +33,17 @@ class _FakeKernel32:
         self.created_flags = 0
         self.created_inherit_handles = False
         self.resume_count = 1
+        self.close_failures: set[int] = set()
+        self.create_pipe_result = 1
+        self.null_pipe_read = False
+        self.null_pipe_write = False
+        self.fail_set_handle_information = False
+        self.fail_get_handle_information = False
+        self.fail_create_process = False
+        self.incomplete_process_info = False
+        self.wait_result = windows_process._WAIT_OBJECT_0
+        self.exit_code = 0
+        self.fail_get_exit_code = False
 
     @staticmethod
     def _handle_value(value: object) -> int:
@@ -48,13 +59,18 @@ class _FakeKernel32:
         read_handle = self.next_handle + 1
         write_handle = self.next_handle + 2
         self.next_handle += 2
-        self.inheritable.update((read_handle, write_handle))
-        ctypes.cast(read_pointer, ctypes.POINTER(ctypes.c_void_p)).contents.value = read_handle
-        ctypes.cast(write_pointer, ctypes.POINTER(ctypes.c_void_p)).contents.value = write_handle
-        return 1
+        if not self.null_pipe_read:
+            self.inheritable.add(read_handle)
+            ctypes.cast(read_pointer, ctypes.POINTER(ctypes.c_void_p)).contents.value = read_handle
+        if not self.null_pipe_write:
+            self.inheritable.add(write_handle)
+            ctypes.cast(write_pointer, ctypes.POINTER(ctypes.c_void_p)).contents.value = write_handle
+        return self.create_pipe_result
 
     def SetHandleInformation(self, handle: object, _mask: int, flags: int) -> int:
         value = self._handle_value(handle)
+        if self.fail_set_handle_information:
+            return 0
         if flags & windows_process._HANDLE_FLAG_INHERIT:
             self.inheritable.add(value)
         else:
@@ -63,6 +79,8 @@ class _FakeKernel32:
 
     def GetHandleInformation(self, handle: object, flags_pointer: object) -> int:
         value = self._handle_value(handle)
+        if self.fail_get_handle_information:
+            return 0
         flags = windows_process._HANDLE_FLAG_INHERIT if value in self.inheritable else 0
         ctypes.cast(flags_pointer, ctypes.POINTER(ctypes.c_uint32)).contents.value = flags
         return 1
@@ -111,14 +129,16 @@ class _FakeKernel32:
     ) -> int:
         self.events.append("create_process")
         self.created_flags = creation_flags
+        if self.fail_create_process:
+            return 0
         self.created_inherit_handles = bool(inherit_handles)
         info = ctypes.cast(
             process_info_pointer,
             ctypes.POINTER(windows_process._ProcessInformation),
         ).contents
         info.hProcess = 0x500
-        info.hThread = 0x501
-        info.dwProcessId = 1200
+        info.hThread = 0 if self.incomplete_process_info else 0x501
+        info.dwProcessId = 0 if self.incomplete_process_info else 1200
         info.dwThreadId = 1201
         return 1
 
@@ -127,10 +147,12 @@ class _FakeKernel32:
         return self.resume_count
 
     def WaitForSingleObject(self, _handle: object, _timeout: int) -> int:
-        return windows_process._WAIT_OBJECT_0
+        return self.wait_result
 
     def GetExitCodeProcess(self, _handle: object, exit_code_pointer: object) -> int:
-        ctypes.cast(exit_code_pointer, ctypes.POINTER(ctypes.c_uint32)).contents.value = 0
+        if self.fail_get_exit_code:
+            return 0
+        ctypes.cast(exit_code_pointer, ctypes.POINTER(ctypes.c_uint32)).contents.value = self.exit_code
         return 1
 
     def TerminateProcess(self, _handle: object, _exit_code: int) -> int:
@@ -138,8 +160,9 @@ class _FakeKernel32:
         return 1
 
     def CloseHandle(self, handle: object) -> int:
-        self.closed.append(self._handle_value(handle))
-        return 1
+        value = self._handle_value(handle)
+        self.closed.append(value)
+        return int(value not in self.close_failures)
 
 
 class _FakeAdvapi32:
@@ -148,6 +171,14 @@ class _FakeAdvapi32:
         self.sid_address = ctypes.addressof(sid)
         self.appcontainer_sid_address = self.sid_address
         self.is_appcontainer = True
+        self.open_token_result = 1
+        self.token_handle = 0x777
+        self.failed_information_classes: set[int] = set()
+        self.integrity_size_query_succeeds = False
+        self.integrity_required_size = ctypes.sizeof(windows_process._TokenMandatoryLabel)
+        self.integrity_read_succeeds = True
+        self.integrity_sid_address = self.sid_address
+        self.null_subauthority_pointer = False
 
     @staticmethod
     def _handle_value(value: object) -> int:
@@ -161,8 +192,8 @@ class _FakeAdvapi32:
         _access: int,
         token_pointer: object,
     ) -> int:
-        ctypes.cast(token_pointer, ctypes.POINTER(ctypes.c_void_p)).contents.value = 0x777
-        return 1
+        ctypes.cast(token_pointer, ctypes.POINTER(ctypes.c_void_p)).contents.value = self.token_handle
+        return self.open_token_result
 
     def GetTokenInformation(
         self,
@@ -173,6 +204,8 @@ class _FakeAdvapi32:
         returned_pointer: object,
     ) -> int:
         returned = ctypes.cast(returned_pointer, ctypes.POINTER(ctypes.c_uint32))
+        if information_class in self.failed_information_classes:
+            return 0
         if information_class == windows_process._TOKEN_IS_APPCONTAINER:
             ctypes.cast(information, ctypes.POINTER(ctypes.c_uint32)).contents.value = int(
                 self.is_appcontainer
@@ -189,13 +222,15 @@ class _FakeAdvapi32:
             return 1
         if information_class == windows_process._TOKEN_INTEGRITY_LEVEL:
             if not information:
-                returned.contents.value = ctypes.sizeof(windows_process._TokenMandatoryLabel)
+                returned.contents.value = self.integrity_required_size
+                return int(self.integrity_size_query_succeeds)
+            if not self.integrity_read_succeeds:
                 return 0
             value = ctypes.cast(
                 information,
                 ctypes.POINTER(windows_process._TokenMandatoryLabel),
             ).contents
-            value.Label.Sid = self.sid_address
+            value.Label.Sid = self.integrity_sid_address
             returned.contents.value = ctypes.sizeof(windows_process._TokenMandatoryLabel)
             return 1
         return 0
@@ -208,7 +243,7 @@ class _FakeAdvapi32:
         return ctypes.cast(address, ctypes.POINTER(ctypes.c_ubyte))
 
     def GetSidSubAuthority(self, _sid: object, index: int) -> object:
-        if index != 0:
+        if self.null_subauthority_pointer or index != 0:
             return ctypes.POINTER(ctypes.c_uint32)()
         address = ctypes.addressof(self.sid) + _FakeSid.rid.offset
         return ctypes.cast(address, ctypes.POINTER(ctypes.c_uint32))
