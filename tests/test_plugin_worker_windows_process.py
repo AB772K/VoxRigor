@@ -722,6 +722,7 @@ def test_stream_from_windows_handle_wraps_binary_descriptors(
         fake_msvcrt.open_osfhandle = lambda _handle, _flags: write_fd
     else:
         os.write(write_fd, b"worker-output")
+        os.close(write_fd)
         fake_msvcrt.open_osfhandle = lambda _handle, _flags: read_fd
     monkeypatch.setitem(sys.modules, "msvcrt", fake_msvcrt)
     stream = windows_process.WindowsAppContainerProcess._stream_from_handle(
@@ -736,8 +737,6 @@ def test_stream_from_windows_handle_wraps_binary_descriptors(
     stream.close()
     if write:
         os.close(read_fd)
-    else:
-        os.close(write_fd)
 
 
 @pytest.mark.parametrize(
