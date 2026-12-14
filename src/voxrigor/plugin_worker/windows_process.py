@@ -113,8 +113,7 @@ def _configure_process_apis(kernel32: Any, advapi32: Any) -> None:
             kernel32,
             "CreateProcessW",
             [
-                ctypes.c_wchar_p,
-                ctypes.c_wchar_p,
+                ctypes.POINTER(ctypes.c_wchar),
                 ctypes.c_void_p,
                 ctypes.c_void_p,
                 ctypes.c_int,
@@ -224,6 +223,8 @@ def _verify_appcontainer_token(
         ctypes.byref(token),
     ):
         raise _win32_error("OpenProcessToken")
+    if not token.value:
+        raise WindowsAppContainerProcessError("OpenProcessToken returned a null token handle")
     try:
         returned = ctypes.c_uint32()
         is_appcontainer = ctypes.c_uint32()
@@ -305,7 +306,11 @@ def _verify_appcontainer_token(
             raise WindowsAppContainerProcessError(
                 "The worker token does not have Low Integrity; refusing to resume it"
             )
-    finally:
+    except BaseException as exc:
+        if token.value and not kernel32.CloseHandle(token):
+            exc.add_note(str(_win32_error("CloseHandle(process token)")))
+        raise
+    else:
         if token.value and not kernel32.CloseHandle(token):
             raise _win32_error("CloseHandle(process token)")
 
@@ -533,18 +538,24 @@ class WindowsAppContainerProcess:
     def _create_pipe(self, security_attributes: _SecurityAttributes) -> tuple[int, int]:
         read_handle = ctypes.c_void_p()
         write_handle = ctypes.c_void_p()
-        if not self._kernel32.CreatePipe(
+        created = self._kernel32.CreatePipe(
             ctypes.byref(read_handle),
             ctypes.byref(write_handle),
             ctypes.byref(security_attributes),
             0,
-        ):
-            raise _win32_error("CreatePipe(worker IPC)")
-        if not read_handle.value or not write_handle.value:
+        )
+        if not created:
+            error = _win32_error("CreatePipe(worker IPC)")
             for handle in (read_handle.value, write_handle.value):
                 if handle and not self._kernel32.CloseHandle(ctypes.c_void_p(handle)):
-                    raise _win32_error("CloseHandle(partial worker pipe)")
-            raise WindowsAppContainerProcessError("CreatePipe returned a null pipe handle")
+                    error.add_note(str(_win32_error("CloseHandle(partial worker pipe)")))
+            raise error
+        if not read_handle.value or not write_handle.value:
+            error = WindowsAppContainerProcessError("CreatePipe returned a null pipe handle")
+            for handle in (read_handle.value, write_handle.value):
+                if handle and not self._kernel32.CloseHandle(ctypes.c_void_p(handle)):
+                    error.add_note(str(_win32_error("CloseHandle(partial worker pipe)")))
+            raise error
         return int(read_handle.value), int(write_handle.value)
 
     def _close_raw_handle(self, handle: int) -> None:
