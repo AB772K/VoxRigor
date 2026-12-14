@@ -473,8 +473,6 @@ def test_worker_is_terminated_if_resume_does_not_release_exactly_one_suspend(
     assert "close_job" in events
 
 
-
-
 class _FakeApiFunction:
     def __init__(self) -> None:
         self.argtypes: list[object] | None = None
