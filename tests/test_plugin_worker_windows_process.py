@@ -5,13 +5,13 @@ import io
 import os
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 from typing import cast
 
 import pytest
 
 from voxrigor.plugin_worker import windows_process
 from voxrigor.plugin_worker.isolation import IsolationPolicy
+from voxrigor.plugin_worker import windows_appcontainer
 from voxrigor.plugin_worker.windows_appcontainer import WindowsAppContainerProfile
 from voxrigor.plugin_worker.windows_job import WindowsJobLimits
 
@@ -69,7 +69,7 @@ class _FakeKernel32:
 
     def GetFileType(self, handle: object) -> int:
         _ = self._handle_value(handle)
-        return windows_process._FILE_TYPE_PIPE
+        return windows_appcontainer._FILE_TYPE_PIPE
 
     def InitializeProcThreadAttributeList(
         self,
@@ -149,6 +149,8 @@ class _FakeAdvapi32:
 
     @staticmethod
     def _handle_value(value: object) -> int:
+        if isinstance(value, int):
+            return value
         return int(ctypes.cast(value, ctypes.c_void_p).value or 0)
 
     def OpenProcessToken(
