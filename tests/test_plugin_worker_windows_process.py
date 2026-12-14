@@ -663,7 +663,7 @@ def test_token_verification_rejects_null_subauthority_rid(
         "GetSidSubAuthority",
         lambda _sid, _index: ctypes.POINTER(ctypes.c_uint32)(),
     )
-    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="integrity"):
+    with pytest.raises(windows_process.WindowsAppContainerProcessError, match="Low Integrity"):
         windows_process._verify_appcontainer_token(
             0x500,
             cast(WindowsAppContainerProfile, profile),
