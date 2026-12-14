@@ -69,7 +69,9 @@ class _FakeKernel32:
             ctypes.cast(read_pointer, ctypes.POINTER(ctypes.c_void_p)).contents.value = read_handle
         if not self.null_pipe_write:
             self.inheritable.add(write_handle)
-            ctypes.cast(write_pointer, ctypes.POINTER(ctypes.c_void_p)).contents.value = write_handle
+            ctypes.cast(
+                write_pointer, ctypes.POINTER(ctypes.c_void_p)
+            ).contents.value = write_handle
         return self.create_pipe_result
 
     def SetHandleInformation(self, handle: object, _mask: int, flags: int) -> int:
@@ -160,7 +162,9 @@ class _FakeKernel32:
     def GetExitCodeProcess(self, _handle: object, exit_code_pointer: object) -> int:
         if self.fail_get_exit_code:
             return 0
-        ctypes.cast(exit_code_pointer, ctypes.POINTER(ctypes.c_uint32)).contents.value = self.exit_code
+        ctypes.cast(
+            exit_code_pointer, ctypes.POINTER(ctypes.c_uint32)
+        ).contents.value = self.exit_code
         return 1
 
     def TerminateProcess(self, _handle: object, _exit_code: int) -> int:
@@ -200,7 +204,9 @@ class _FakeAdvapi32:
         _access: int,
         token_pointer: object,
     ) -> int:
-        ctypes.cast(token_pointer, ctypes.POINTER(ctypes.c_void_p)).contents.value = self.token_handle
+        ctypes.cast(
+            token_pointer, ctypes.POINTER(ctypes.c_void_p)
+        ).contents.value = self.token_handle
         return self.open_token_result
 
     def GetTokenInformation(
@@ -764,7 +770,9 @@ def test_wait_rejects_closed_process_and_job_limits_after_close() -> None:
         0xDEADBEEF,
     ],
 )
-def test_wait_reports_failed_or_unexpected_wait_status(status: int, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_wait_reports_failed_or_unexpected_wait_status(
+    status: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(windows_process.ctypes, "get_last_error", lambda: 6, raising=False)
     kernel32 = _FakeKernel32([])
     kernel32.wait_result = status
