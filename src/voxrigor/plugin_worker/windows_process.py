@@ -575,7 +575,8 @@ class WindowsAppContainerProcess:
         import msvcrt
 
         flags = getattr(os, "O_BINARY", 0) | (os.O_WRONLY if write else os.O_RDONLY)
-        descriptor = msvcrt.open_osfhandle(handle, flags)
+        open_osfhandle = cast(Any, getattr(msvcrt, "open_osfhandle"))
+        descriptor = open_osfhandle(handle, flags)
         return os.fdopen(descriptor, "wb" if write else "rb", buffering=0)
 
     @property
