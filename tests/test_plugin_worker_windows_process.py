@@ -146,6 +146,8 @@ class _FakeAdvapi32:
     def __init__(self, sid: _FakeSid) -> None:
         self.sid = sid
         self.sid_address = ctypes.addressof(sid)
+        self.appcontainer_sid_address = self.sid_address
+        self.is_appcontainer = True
 
     @staticmethod
     def _handle_value(value: object) -> int:
@@ -172,7 +174,9 @@ class _FakeAdvapi32:
     ) -> int:
         returned = ctypes.cast(returned_pointer, ctypes.POINTER(ctypes.c_uint32))
         if information_class == windows_process._TOKEN_IS_APPCONTAINER:
-            ctypes.cast(information, ctypes.POINTER(ctypes.c_uint32)).contents.value = 1
+            ctypes.cast(information, ctypes.POINTER(ctypes.c_uint32)).contents.value = int(
+                self.is_appcontainer
+            )
             returned.contents.value = ctypes.sizeof(ctypes.c_uint32)
             return 1
         if information_class == windows_process._TOKEN_APPCONTAINER_SID:
@@ -180,7 +184,7 @@ class _FakeAdvapi32:
                 information,
                 ctypes.POINTER(windows_process._TokenAppContainerInformation),
             ).contents
-            value.AppContainerSid = self.sid_address
+            value.AppContainerSid = self.appcontainer_sid_address
             returned.contents.value = ctypes.sizeof(
                 windows_process._TokenAppContainerInformation
             )
@@ -344,6 +348,48 @@ def test_suspended_launch_assigns_job_and_verifies_token_before_resume(
     assert profile._active_attribute_lists == 0
     assert {11, 14, 16}.issubset(set(kernel32.closed))
     assert all(handle not in kernel32.inheritable for handle in (12, 13, 15))
+
+
+
+@pytest.mark.parametrize("failure", ["not_appcontainer", "wrong_sid", "high_integrity"])
+def test_worker_is_not_resumed_when_token_verification_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failure: str,
+) -> None:
+    monkeypatch.setattr(windows_process.os, "name", "nt")
+    monkeypatch.setattr(windows_process.ctypes, "get_last_error", lambda: 122, raising=False)
+    events: list[str] = []
+    kernel32 = _FakeKernel32(events)
+    sid = _FakeSid(1, 1, (ctypes.c_ubyte * 6)(0, 0, 0, 0, 0, 16), 0x1000)
+    advapi32 = _FakeAdvapi32(sid)
+    if failure == "not_appcontainer":
+        advapi32.is_appcontainer = False
+    elif failure == "wrong_sid":
+        advapi32.appcontainer_sid_address += 16
+    else:
+        sid.rid = 0x2000
+    profile = _FakeProfile(kernel32, advapi32)
+    monkeypatch.setattr(
+        windows_process,
+        "WindowsJobObject",
+        lambda policy: _FakeJob(policy, events),
+    )
+    executable = tmp_path / "worker.exe"
+    executable.write_bytes(b"test executable placeholder")
+
+    with pytest.raises(windows_process.WindowsAppContainerProcessError):
+        windows_process.WindowsAppContainerProcess(
+            cast(WindowsAppContainerProfile, profile),
+            (str(executable), "--probe"),
+            cwd=str(tmp_path),
+            environment={"SystemRoot": r"C:\\Windows"},
+        )
+
+    assert "create_process" in events
+    assert "assign_job" in events
+    assert "resume_thread" not in events
+    assert "close_job" in events
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Native AppContainer process test requires Windows")
