@@ -398,7 +398,7 @@ def test_worker_is_not_resumed_when_token_verification_fails(
 
 @pytest.mark.skipif(os.name != "nt", reason="Native AppContainer process test requires Windows")
 def test_native_appcontainer_process_runs_with_restricted_token_and_pipe_io() -> None:
-    system_root = os.environ["SystemRoot"]
+    system_root = os.environ["SYSTEMROOT"]
     system32 = os.path.join(system_root, "System32")
     whoami = os.path.join(system32, "whoami.exe")
     profile = WindowsAppContainerProfile(f"VoxRigor-Launch-{uuid.uuid4().hex[:12]}")

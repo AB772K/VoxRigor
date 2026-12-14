@@ -20,12 +20,12 @@ from typing import Any, BinaryIO, cast
 
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.windows_appcontainer import (
+    _HANDLE_FLAG_INHERIT,
     WindowsAppContainerLaunchAttributes,
     WindowsAppContainerProfile,
-    _HANDLE_FLAG_INHERIT,
     _StartupInfoEx,
 )
-from voxrigor.plugin_worker.windows_job import WindowsJobObject, WindowsJobLimits
+from voxrigor.plugin_worker.windows_job import WindowsJobLimits, WindowsJobObject
 
 _CREATE_SUSPENDED = 0x00000004
 _CREATE_UNICODE_ENVIRONMENT = 0x00000400
