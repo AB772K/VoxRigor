@@ -184,9 +184,7 @@ class _FakeAdvapi32:
                 ctypes.POINTER(windows_process._TokenAppContainerInformation),
             ).contents
             value.AppContainerSid = self.appcontainer_sid_address
-            returned.contents.value = ctypes.sizeof(
-                windows_process._TokenAppContainerInformation
-            )
+            returned.contents.value = ctypes.sizeof(windows_process._TokenAppContainerInformation)
             return 1
         if information_class == windows_process._TOKEN_INTEGRITY_LEVEL:
             if not information:
@@ -263,9 +261,7 @@ def test_explicit_environment_block_is_sorted_and_double_terminated() -> None:
     block = windows_process._make_environment_block(
         {"SystemRoot": r"C:\Windows", "PATH": r"C:\Windows\System32"}
     )
-    assert "".join(block) == (
-        "PATH=C:\\Windows\\System32\x00SystemRoot=C:\\Windows\x00\x00"
-    )
+    assert "".join(block) == ("PATH=C:\\Windows\\System32\x00SystemRoot=C:\\Windows\x00\x00")
 
 
 def test_environment_block_enforces_windows_size_limit() -> None:

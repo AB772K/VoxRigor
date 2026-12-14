@@ -82,9 +82,7 @@ class _TokenMandatoryLabel(ctypes.Structure):
 
 def _win32_error(operation: str) -> WindowsAppContainerProcessError:
     get_last_error = cast(Any, getattr(ctypes, "get_last_error", lambda: 0))
-    return WindowsAppContainerProcessError(
-        f"{operation} failed (Win32 error {get_last_error()})"
-    )
+    return WindowsAppContainerProcessError(f"{operation} failed (Win32 error {get_last_error()})")
 
 
 def _set_api_signature(
@@ -298,9 +296,7 @@ def _verify_appcontainer_token(
             )
         subauthority_count = advapi32.GetSidSubAuthorityCount(sid)
         if not subauthority_count or subauthority_count.contents.value == 0:
-            raise WindowsAppContainerProcessError(
-                "The worker token integrity SID is malformed"
-            )
+            raise WindowsAppContainerProcessError("The worker token integrity SID is malformed")
         integrity_rid = advapi32.GetSidSubAuthority(
             sid,
             int(subauthority_count.contents.value) - 1,
