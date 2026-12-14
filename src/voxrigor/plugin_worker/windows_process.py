@@ -360,9 +360,9 @@ class WindowsAppContainerProcess:
             )
             child_stdin, parent_stdin = self._create_pipe(security_attributes)
             raw_handles.extend([child_stdin, parent_stdin])
-            child_stdout, parent_stdout = self._create_pipe(security_attributes)
+            parent_stdout, child_stdout = self._create_pipe(security_attributes)
             raw_handles.extend([child_stdout, parent_stdout])
-            child_stderr, parent_stderr = self._create_pipe(security_attributes)
+            parent_stderr, child_stderr = self._create_pipe(security_attributes)
             raw_handles.extend([child_stderr, parent_stderr])
 
             for parent_handle in (parent_stdin, parent_stdout, parent_stderr):
