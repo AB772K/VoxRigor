@@ -9,9 +9,8 @@ from typing import cast
 
 import pytest
 
-from voxrigor.plugin_worker import windows_process
+from voxrigor.plugin_worker import windows_appcontainer, windows_process
 from voxrigor.plugin_worker.isolation import IsolationPolicy
-from voxrigor.plugin_worker import windows_appcontainer
 from voxrigor.plugin_worker.windows_appcontainer import WindowsAppContainerProfile
 from voxrigor.plugin_worker.windows_job import WindowsJobLimits
 
@@ -267,6 +266,11 @@ def test_explicit_environment_block_is_sorted_and_double_terminated() -> None:
     assert "".join(block) == (
         "PATH=C:\\Windows\\System32\x00SystemRoot=C:\\Windows\x00\x00"
     )
+
+
+def test_environment_block_enforces_windows_size_limit() -> None:
+    with pytest.raises(ValueError, match="32,767-character limit"):
+        windows_process._make_environment_block({"V": "x" * 32_767})
 
 
 @pytest.mark.parametrize(
