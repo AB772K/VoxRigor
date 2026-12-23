@@ -34,6 +34,13 @@ _MODIFY_MASK = "0x1301bf"
 _PLUGIN_ENTRY_POINT_GROUP = "voxrigor.plugins"
 
 
+class _CaseSensitiveConfigParser(configparser.ConfigParser):
+    """Preserve the exact installed entry-point names while filtering metadata."""
+
+    def optionxform(self, optionstr: str) -> str:
+        return optionstr
+
+
 class WindowsStagingError(RuntimeError):
     """Raised when a Windows AppContainer staging boundary cannot be established."""
 
@@ -489,8 +496,7 @@ class WindowsAppContainerStaging:
         # to the worker's plugin entry-point resolver.
         selected_entry_points = 0
         for entry_file in staged_site_packages.rglob("entry_points.txt"):
-            parser = configparser.ConfigParser(interpolation=None)
-            parser.optionxform = str
+            parser = _CaseSensitiveConfigParser(interpolation=None)
             try:
                 parser.read(entry_file, encoding="utf-8")
             except (OSError, configparser.Error) as exc:
