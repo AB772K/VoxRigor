@@ -278,8 +278,11 @@ def test_real_rootless_worker_classifies_cgroup_oom_and_cleans_container(
     _assert_no_worker_containers_remain()
 
 
-def _remove_worker_container_during_execution(worker_future: Future[object]) -> None:
-    """Remove the active worker container to simulate external runtime loss."""
+def _remove_worker_container_during_execution(
+    worker_future: Future[object],
+    provenance_path: Path,
+) -> None:
+    """Remove the worker only after its handshake and plugin description complete."""
 
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
@@ -287,6 +290,7 @@ def _remove_worker_container_during_execution(worker_future: Future[object]) -> 
             worker_future.result()
             raise AssertionError("Worker completed before the runtime-loss probe")
 
+        provenance = load_worker_execution_provenance(provenance_path)
         completed = subprocess.run(
             [
                 "podman",
@@ -303,7 +307,14 @@ def _remove_worker_container_during_execution(worker_future: Future[object]) -> 
         )
         assert completed.returncode == 0, completed.stderr
         container_ids = completed.stdout.split()
-        if container_ids:
+        # plugin_name is written by the host only after a valid hello and
+        # description response. The following execution request is then sent;
+        # briefly allow the non-cooperative probe to enter its test body.
+        if container_ids and provenance.plugin_name is not None:
+            time.sleep(0.5)
+            if worker_future.done():
+                worker_future.result()
+                raise AssertionError("Worker completed before the runtime-loss probe")
             removed = subprocess.run(
                 ["podman", "rm", "--force", "--volumes", container_ids[0]],
                 capture_output=True,
@@ -315,7 +326,9 @@ def _remove_worker_container_during_execution(worker_future: Future[object]) -> 
             return
         time.sleep(0.2)
 
-    raise AssertionError("No active worker container appeared for the runtime-loss probe")
+    raise AssertionError(
+        "The worker did not complete its handshake and plugin description before the runtime-loss probe"
+    )
 
 
 def test_real_rootless_worker_classifies_external_container_removal(tmp_path: Path) -> None:
@@ -335,7 +348,7 @@ def test_real_rootless_worker_classifies_external_container_removal(tmp_path: Pa
             spec,
             provenance_path=provenance_path,
         )
-        _remove_worker_container_during_execution(worker_future)
+        _remove_worker_container_during_execution(worker_future, provenance_path)
         with pytest.raises(WorkerRuntimeLostError):
             worker_future.result(timeout=20)
 
