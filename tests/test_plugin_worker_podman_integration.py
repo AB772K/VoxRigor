@@ -8,10 +8,12 @@ import tempfile
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
 from voxrigor.plugin_worker.isolation import IsolationPolicy
+from voxrigor.plugin_worker.provenance import load_worker_execution_provenance
 from voxrigor.plugin_worker.podman import (
     RootlessPodmanBackend,
     WorkerExecutionCancelled,
@@ -29,7 +31,9 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_real_rootless_worker_denies_host_file_and_host_loopback_access() -> None:
+def test_real_rootless_worker_denies_host_file_and_host_loopback_access(
+    tmp_path: Path,
+) -> None:
     image = os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
     backend = RootlessPodmanBackend(worker_image=image)
 
@@ -47,7 +51,10 @@ def test_real_rootless_worker_denies_host_file_and_host_loopback_access() -> Non
                 test_id="demo.voice.worker-boundary-probe",
                 project_name=f"{sentinel.name}|{host_port}",
             )
-            description, result, artifacts = execute_isolated_plugin_test(backend, spec)
+            provenance_path = tmp_path / "boundary-probe.json"
+            description, result, artifacts = execute_isolated_plugin_test(
+                backend, spec, provenance_path=provenance_path
+            )
 
     assert description.metadata.plugin_id == "demo.voice"
     assert result.plugin_id == "demo.voice"
@@ -56,6 +63,10 @@ def test_real_rootless_worker_denies_host_file_and_host_loopback_access() -> Non
     assert result.measurements["host_loopback_reachable"] is False
     assert result.status.value == "inconclusive"
     assert artifacts == ()
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "succeeded"
+    assert provenance.backend_verified is True
+    assert provenance.result_sha256 is not None
 
 
 def _request_cancellation_when_worker_is_running(
@@ -137,16 +148,23 @@ def _run_real_worker_cancellation_probe(test_id: str, expected_error: str) -> No
         policy=IsolationPolicy(wall_time_seconds=30, cpu_time_seconds=30),
     )
 
-    with ThreadPoolExecutor(max_workers=1) as executor:
-        worker_future = executor.submit(
-            execute_isolated_plugin_test,
-            backend,
-            spec,
-            cancellation_event=cancellation_event,
-        )
-        _request_cancellation_when_worker_is_running(cancellation_event, worker_future)
-        with pytest.raises(WorkerExecutionCancelled, match=expected_error):
-            worker_future.result(timeout=20)
+    with tempfile.TemporaryDirectory(prefix="voxrigor-provenance-") as provenance_directory:
+        provenance_path = Path(provenance_directory) / "cancellation.json"
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            worker_future = executor.submit(
+                execute_isolated_plugin_test,
+                backend,
+                spec,
+                provenance_path=provenance_path,
+                cancellation_event=cancellation_event,
+            )
+            _request_cancellation_when_worker_is_running(cancellation_event, worker_future)
+            with pytest.raises(WorkerExecutionCancelled, match=expected_error):
+                worker_future.result(timeout=20)
+
+        provenance = load_worker_execution_provenance(provenance_path)
+        assert provenance.status == "cancelled"
+        assert provenance.failure_stage == "plugin_execution"
 
     _assert_no_worker_containers_remain()
 
@@ -179,7 +197,14 @@ def test_real_rootless_worker_exports_host_validated_artifact(tmp_path) -> None:
         policy=IsolationPolicy(output_bytes=1_048_576),
         artifact_directory=destination,
     )
-    description, result, artifacts = execute_isolated_plugin_test(backend, spec)
+    provenance_path = tmp_path / "artifact-probe.json"
+    description, result, artifacts = execute_isolated_plugin_test(
+        backend, spec, provenance_path=provenance_path
+    )
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "succeeded"
+    assert len(provenance.declared_artifacts) == 1
+    assert len(provenance.published_artifacts) == 1
 
     assert description.metadata.plugin_id == "demo.artifacts"
     assert result.plugin_id == "demo.artifacts"
@@ -202,7 +227,7 @@ def test_real_rootless_worker_exports_host_validated_artifact(tmp_path) -> None:
     assert exported.path.stat().st_nlink == 1
 
 
-def test_real_rootless_worker_classifies_unexpected_process_crash() -> None:
+def test_real_rootless_worker_classifies_unexpected_process_crash(tmp_path: Path) -> None:
     backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
     spec = WorkerExecutionSpec(
         plugin_id="demo.voice",
@@ -211,14 +236,21 @@ def test_real_rootless_worker_classifies_unexpected_process_crash() -> None:
         policy=IsolationPolicy(wall_time_seconds=30, cpu_time_seconds=30),
     )
 
+    provenance_path = tmp_path / "crash-probe.json"
     with pytest.raises(WorkerExecutionCrashedError) as captured:
-        execute_isolated_plugin_test(backend, spec)
+        execute_isolated_plugin_test(backend, spec, provenance_path=provenance_path)
 
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_type == "WorkerExecutionCrashedError"
+    assert provenance.failure_stage == "plugin_execution"
     assert captured.value.exit_code == 23
     _assert_no_worker_containers_remain()
 
 
-def test_real_rootless_worker_classifies_cgroup_oom_and_cleans_container() -> None:
+def test_real_rootless_worker_classifies_cgroup_oom_and_cleans_container(
+    tmp_path: Path,
+) -> None:
     backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
     spec = WorkerExecutionSpec(
         plugin_id="demo.voice",
@@ -231,9 +263,14 @@ def test_real_rootless_worker_classifies_cgroup_oom_and_cleans_container() -> No
         ),
     )
 
+    provenance_path = tmp_path / "oom-probe.json"
     with pytest.raises(WorkerExecutionOOMError):
-        execute_isolated_plugin_test(backend, spec)
+        execute_isolated_plugin_test(backend, spec, provenance_path=provenance_path)
 
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_type == "WorkerExecutionOOMError"
+    assert provenance.failure_stage == "plugin_execution"
     _assert_no_worker_containers_remain()
 
 
@@ -277,7 +314,7 @@ def _remove_worker_container_during_execution(worker_future: Future[object]) -> 
     raise AssertionError("No active worker container appeared for the runtime-loss probe")
 
 
-def test_real_rootless_worker_classifies_external_container_removal() -> None:
+def test_real_rootless_worker_classifies_external_container_removal(tmp_path: Path) -> None:
     backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
     spec = WorkerExecutionSpec(
         plugin_id="demo.voice",
@@ -286,10 +323,20 @@ def test_real_rootless_worker_classifies_external_container_removal() -> None:
         policy=IsolationPolicy(wall_time_seconds=60, cpu_time_seconds=60),
     )
 
+    provenance_path = tmp_path / "runtime-loss-probe.json"
     with ThreadPoolExecutor(max_workers=1) as executor:
-        worker_future = executor.submit(execute_isolated_plugin_test, backend, spec)
+        worker_future = executor.submit(
+            execute_isolated_plugin_test,
+            backend,
+            spec,
+            provenance_path=provenance_path,
+        )
         _remove_worker_container_during_execution(worker_future)
         with pytest.raises(WorkerRuntimeLostError):
             worker_future.result(timeout=20)
 
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_type == "WorkerRuntimeLostError"
+    assert provenance.failure_stage == "plugin_execution"
     _assert_no_worker_containers_remain()
