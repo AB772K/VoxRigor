@@ -18,17 +18,16 @@ import site
 import stat
 import sys
 import tempfile
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Literal, cast
 from uuid import uuid4
 
 from voxrigor.plugin_worker.protocol import StagedInputReference
 
 _ACL_DACL_SECURITY_INFORMATION = 0x00000004
 _ACL_PROTECTED_DACL_SECURITY_INFORMATION = 0x80000000
-_TOKEN_NO_REPARSE_POINT = 0x0400
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
 _READ_EXECUTE_MASK = "0x1200a9"
 _MODIFY_MASK = "0x1301bf"
@@ -240,6 +239,7 @@ class WindowsAppContainerStaging:
         self.runtime = root / "runtime"
         self.inputs = root / "inputs"
         self.output = root / "output"
+        self.python_executable: Path | None = None
         self._closed = False
 
         try:
@@ -498,7 +498,8 @@ class WindowsAppContainerStaging:
         # writable by metadata-copy operations or inherited source permissions.
         self.acl.apply_directory(self.runtime, "read_execute", inherit=True)
         self.acl.apply_directory(staged_site_packages, "read_execute", inherit=True)
-        return self.runtime / "python.exe"
+        self.python_executable = self.runtime / "python.exe"
+        return self.python_executable
 
     def stage_inputs(
         self,
