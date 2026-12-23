@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import os
+import socket
 import sys
 import uuid
 from pathlib import Path
@@ -342,6 +343,22 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
         assert denied_read_exit != 0
         assert "host-secret-value" not in denied_read_stdout
         assert host_only_sentinel.read_text(encoding="utf-8") == "host-secret-value"
+
+        import winreg
+
+        registry_path = f"Software\\VoxRigor-ACL-{uuid.uuid4().hex[:12]}"
+        registry_key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, registry_path)
+        try:
+            winreg.SetValueEx(registry_key, "Secret", 0, winreg.REG_SZ, "registry-secret")
+        finally:
+            registry_key.Close()
+        reg_executable = system32 / "reg.exe"
+        registry_exit, registry_stdout, _ = run_in_appcontainer(
+            f'"{reg_executable}" query "HKCU\\{registry_path}" /v Secret'
+        )
+        assert registry_exit != 0
+        assert "registry-secret" not in registry_stdout
+        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, registry_path)
     finally:
         if staging is not None:
             staging.close()
@@ -389,16 +406,30 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         staging = WindowsAppContainerStaging(profile)
         python_executable = staging.stage_python_runtime("demo.voice")
         environment = staging.layout.worker_environment()
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        network_probe = (
+            "import socket\\n"
+            "try:\\n"
+            f"    socket.create_connection(('127.0.0.1', {port}), timeout=1).close()\\n"
+            "except OSError:\\n"
+            "    print('network-denied')\\n"
+            "else:\\n"
+            "    print('network-allowed')\\n"
+        )
         command = (
             str(python_executable),
             "-c",
             (
                 "import voxrigor; "
                 "from demo_voice.plugin import PLUGIN_RUNTIME_MARKER; "
-                "print(PLUGIN_RUNTIME_MARKER)"
+                "print(PLUGIN_RUNTIME_MARKER); "
+                + network_probe
             ),
         )
-        process = WindowsAppContainerProcess(
+        with WindowsAppContainerProcess(
             profile,
             command,
             cwd=str(staging.runtime),
@@ -409,13 +440,48 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
                 memory_bytes=536_870_912,
                 process_count=4,
             ),
-        )
-        assert process.wait(timeout_seconds=20) == 0
-        assert process.stdout is not None
-        assert process.stderr is not None
-        stdout = process.stdout.read().decode("utf-8", errors="replace")
-        stderr = process.stderr.read().decode("utf-8", errors="replace")
+        ) as process:
+            assert process.wait(timeout_seconds=20) == 0
+            assert process.stdout is not None
+            assert process.stderr is not None
+            stdout = process.stdout.read().decode("utf-8", errors="replace")
+            stderr = process.stderr.read().decode("utf-8", errors="replace")
+        listener.close()
         assert "plugin-runtime-ok" in stdout, stderr
+        assert "network-denied" in stdout, stdout
+
+        child_marker = staging.output / "child-survived.txt"
+        child_code = (
+            "import pathlib,time; "
+            "time.sleep(3); "
+            f"pathlib.Path({str(child_marker)!r}).write_text('child-survived')"
+        )
+        parent_code = (
+            "import subprocess,sys; "
+            "subprocess.Popen([sys.executable, '-c', "
+            f"{child_code!r}], stdin=subprocess.DEVNULL, "
+            "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True); "
+            "print('parent-exited')"
+        )
+        with WindowsAppContainerProcess(
+            profile,
+            (str(python_executable), "-c", parent_code),
+            cwd=str(staging.runtime),
+            environment=environment,
+            policy=IsolationPolicy(
+                wall_time_seconds=30,
+                cpu_time_seconds=20,
+                memory_bytes=536_870_912,
+                process_count=4,
+            ),
+        ) as child_process:
+            assert child_process.wait(timeout_seconds=20) == 0
+            assert child_process.stdout is not None
+            assert "parent-exited" in child_process.stdout.read().decode(
+                "utf-8", errors="replace"
+            )
+        time.sleep(3.5)
+        assert not child_marker.exists()
     finally:
         if process is not None:
             process.close()
