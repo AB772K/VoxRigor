@@ -60,7 +60,7 @@ class WindowsStagingLayout:
 
         if self.python_executable is None or not self.python_executable.is_file():
             raise WindowsStagingError("The isolated Python runtime has not been staged")
-        system_root = os.environ.get("SystemRoot")
+        system_root = os.environ.get("SYSTEMROOT")
         if not system_root or not Path(system_root).is_dir():
             raise WindowsStagingError("The Windows system root is not available")
         return {
