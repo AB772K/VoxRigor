@@ -231,8 +231,17 @@ class WindowsAppContainerStaging:
         self.profile = profile
         self.acl = WindowsAppContainerAcl(profile)
         profile_data = Path(profile.local_data_folder())
-        if not profile_data.is_absolute() or not profile_data.is_dir():
-            raise WindowsStagingError("The OS-resolved AppContainer profile directory is unavailable")
+        if not profile_data.is_absolute():
+            raise WindowsStagingError("The OS-resolved AppContainer profile path is not absolute")
+        try:
+            profile_data.mkdir(parents=True, exist_ok=True)
+            self.temp_directory = profile_data / "Temp"
+            self.temp_directory.mkdir(exist_ok=True)
+        except OSError as exc:
+            raise WindowsStagingError(
+                "Could not prepare the OS-resolved AppContainer profile and temp directories"
+            ) from exc
+        self.acl.apply_directory(self.temp_directory, "modify", inherit=True)
 
         root = Path(tempfile.mkdtemp(prefix=f"VoxRigor-{uuid4().hex[:12]}-", dir=profile_data))
         self.root = root
