@@ -201,7 +201,9 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
     )
     monkeypatch.setattr(sys, "base_prefix", str(base_prefix))
     monkeypatch.setattr(sys, "path", [str(plugin_source)])
-    monkeypatch.setattr("voxrigor.plugin_worker.windows_staging.site.getsitepackages", lambda: [str(site_packages)])
+    monkeypatch.setattr(
+        "voxrigor.plugin_worker.windows_staging.site.getsitepackages", lambda: [str(site_packages)]
+    )
     monkeypatch.setattr(
         "voxrigor.plugin_worker.windows_staging.__file__",
         str(core_file),
@@ -319,9 +321,7 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
         assert "input-readable" in allowed_stdout
         assert output_file.read_text(encoding="utf-8").strip() == "output-approved"
 
-        denied_write_command = (
-            f'echo modified>"{staged_input}" & echo modified>"{runtime_marker}"'
-        )
+        denied_write_command = f'echo modified>"{staged_input}" & echo modified>"{runtime_marker}"'
         _, _, denied_write_stderr = run_in_appcontainer(denied_write_command)
         assert staged_input.read_text(encoding="utf-8") == "input-readable"
         assert runtime_marker.read_text(encoding="utf-8") == "runtime-readable"
