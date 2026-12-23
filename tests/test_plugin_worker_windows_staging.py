@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import ctypes
 import hashlib
+import shutil
 import importlib.metadata
 import os
 import socket
 import sys
 import time
 import uuid
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -15,6 +20,7 @@ from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.protocol import StagedInputReference
 from voxrigor.plugin_worker.windows_appcontainer import WindowsAppContainerProfile
 from voxrigor.plugin_worker.windows_process import WindowsAppContainerProcess
+from voxrigor.plugin_worker import windows_staging
 from voxrigor.plugin_worker.windows_staging import (
     WindowsAppContainerAcl,
     WindowsAppContainerStaging,
@@ -547,3 +553,333 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         finally:
             profile.close()
             profile.delete_profile()
+
+class _FakeWin32Function:
+    def __init__(self, callback: Callable[..., int]) -> None:
+        self.argtypes: object = None
+        self.restype: object = None
+        self.callback = callback
+
+    def __call__(self, *args: Any) -> int:
+        return self.callback(*args)
+
+
+def _fake_acl() -> WindowsAppContainerAcl:
+    acl = object.__new__(WindowsAppContainerAcl)
+    acl._profile = SimpleNamespace(sid=123)
+    return acl
+
+
+def test_acl_configures_win32_function_signatures() -> None:
+    names = (
+        "ConvertSidToStringSidW",
+        "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+        "SetFileSecurityW",
+    )
+    functions = {name: _FakeWin32Function(lambda *_args: 1) for name in names}
+    acl = _fake_acl()
+    acl._advapi32 = SimpleNamespace(**functions)
+    acl._kernel32 = SimpleNamespace(LocalFree=_FakeWin32Function(lambda *_args: 0))
+
+    acl._configure_apis()
+
+    for function in (*functions.values(), acl._kernel32.LocalFree):
+        assert function.argtypes is not None
+        assert function.restype is not None
+
+
+def test_acl_appcontainer_sid_string_success_and_win32_failures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    acl = _fake_acl()
+    acl._kernel32 = SimpleNamespace(LocalFree=_FakeWin32Function(lambda *_args: 0))
+
+    def set_sid(_sid: object, output: Any) -> int:
+        output._obj.value = 12345
+        return 1
+
+    acl._advapi32 = SimpleNamespace(
+        ConvertSidToStringSidW=_FakeWin32Function(set_sid)
+    )
+    monkeypatch.setattr(ctypes, "wstring_at", lambda _pointer: "S-1-15-2-123")
+
+    assert acl.appcontainer_sid_string() == "S-1-15-2-123"
+
+    acl._advapi32 = SimpleNamespace(
+        ConvertSidToStringSidW=_FakeWin32Function(lambda *_args: 0)
+    )
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
+    with pytest.raises(WindowsStagingError, match="Win32 error 5"):
+        acl.appcontainer_sid_string()
+
+    acl._advapi32 = SimpleNamespace(
+        ConvertSidToStringSidW=_FakeWin32Function(lambda *_args: 1)
+    )
+    with pytest.raises(WindowsStagingError, match="null SID string"):
+        acl.appcontainer_sid_string()
+
+
+def test_acl_sddl_writer_sets_descriptor_and_frees_native_memory(
+    tmp_path: Path,
+) -> None:
+    acl = _fake_acl()
+    calls: list[tuple[str, int, object]] = []
+
+    def convert(_sddl: str, revision: int, descriptor: Any, size: Any) -> int:
+        assert revision == 1
+        descriptor._obj.value = 789
+        size._obj.value = 128
+        return 1
+
+    def set_security(path: str, information: int, descriptor: object) -> int:
+        calls.append((path, information, descriptor))
+        return 1
+
+    freed: list[object] = []
+    acl._advapi32 = SimpleNamespace(
+        ConvertStringSecurityDescriptorToSecurityDescriptorW=_FakeWin32Function(
+            convert
+        ),
+        SetFileSecurityW=_FakeWin32Function(set_security),
+    )
+    acl._kernel32 = SimpleNamespace(
+        LocalFree=_FakeWin32Function(lambda pointer: freed.append(pointer) or 0)
+    )
+
+    target = tmp_path / "staging"
+    target.mkdir()
+    acl._set_path_sddl(target, "D:P")
+
+    assert calls[0][0] == str(target)
+    assert calls[0][1] == (
+        windows_staging._ACL_DACL_SECURITY_INFORMATION
+        | windows_staging._ACL_PROTECTED_DACL_SECURITY_INFORMATION
+    )
+    assert len(freed) == 1
+
+
+def test_acl_sddl_writer_reports_conversion_set_and_free_failures(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    acl = _fake_acl()
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 87, raising=False)
+    acl._kernel32 = SimpleNamespace(LocalFree=_FakeWin32Function(lambda *_args: 0))
+    acl._advapi32 = SimpleNamespace(
+        ConvertStringSecurityDescriptorToSecurityDescriptorW=_FakeWin32Function(
+            lambda *_args: 0
+        ),
+        SetFileSecurityW=_FakeWin32Function(lambda *_args: 0),
+    )
+    with pytest.raises(WindowsStagingError, match="Win32 error 87"):
+        acl._set_path_sddl(tmp_path, "D:P")
+
+    def convert(_sddl: str, _revision: int, descriptor: Any, size: Any) -> int:
+        descriptor._obj.value = 456
+        size._obj.value = 64
+        return 1
+
+    acl._advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW = (
+        _FakeWin32Function(convert)
+    )
+    with pytest.raises(WindowsStagingError, match="SetFileSecurityW"):
+        acl._set_path_sddl(tmp_path, "D:P")
+
+    acl._advapi32.SetFileSecurityW = _FakeWin32Function(lambda *_args: 1)
+    acl._kernel32.LocalFree = _FakeWin32Function(lambda *_args: 1)
+    with pytest.raises(WindowsStagingError, match="LocalFree"):
+        acl._set_path_sddl(tmp_path, "D:P")
+
+
+def test_acl_apply_directory_and_file_require_absolute_plain_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    acl = _fake_acl()
+    captured: list[tuple[Path, str]] = []
+    monkeypatch.setattr(acl, "security_descriptor_sddl", lambda access, **_kwargs: access)
+    monkeypatch.setattr(
+        acl,
+        "_set_path_sddl",
+        lambda path, sddl: captured.append((Path(path), sddl)),
+    )
+
+    directory = tmp_path / "directory"
+    directory.mkdir()
+    file_path = tmp_path / "input.bin"
+    file_path.write_bytes(b"input")
+    acl.apply_directory(directory, "read_execute", inherit=True)
+    acl.apply_file_read_execute(file_path)
+
+    assert captured == [
+        (directory, "read_execute"),
+        (file_path, "read_execute"),
+    ]
+    with pytest.raises(ValueError, match="absolute"):
+        acl.apply_directory(Path("relative"), "traverse")
+    with pytest.raises(ValueError, match="absolute"):
+        acl.apply_file_read_execute(Path("relative.bin"))
+
+
+def test_staging_copy_regular_file_and_rejects_invalid_sources(tmp_path: Path) -> None:
+    source = tmp_path / "source.bin"
+    source.write_bytes(b"copy me")
+    destination = tmp_path / "destination.bin"
+
+    WindowsAppContainerStaging._copy_regular_file(source, destination)
+
+    assert destination.read_bytes() == b"copy me"
+    with pytest.raises(WindowsStagingError, match="unavailable"):
+        WindowsAppContainerStaging._copy_regular_file(
+            tmp_path / "missing.bin", tmp_path / "missing-copy.bin"
+        )
+    with pytest.raises(WindowsStagingError, match="reject links"):
+        WindowsAppContainerStaging._copy_regular_file(tmp_path, tmp_path / "directory-copy")
+    link = tmp_path / "source-link"
+    try:
+        link.symlink_to(source)
+    except OSError:
+        pytest.skip("Creating a symlink is not permitted by this test runner")
+    with pytest.raises(WindowsStagingError, match="reject links"):
+        WindowsAppContainerStaging._copy_regular_file(link, tmp_path / "link-copy")
+
+
+def test_copy_package_source_handles_single_module_invalid_name_and_missing_module(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    module_root = tmp_path / "module-root"
+    module_root.mkdir()
+    module_file = module_root / "single_plugin.py"
+    module_file.write_text("VALUE = 1", encoding="utf-8")
+    destination = tmp_path / "staged"
+    destination.mkdir()
+    monkeypatch.setattr(sys, "path", [str(module_root)])
+
+    WindowsAppContainerStaging._copy_package_source("single_plugin.entry", destination)
+
+    assert (destination / "single_plugin.py").read_text(encoding="utf-8") == "VALUE = 1"
+    with pytest.raises(WindowsStagingError, match="module is invalid"):
+        WindowsAppContainerStaging._copy_package_source("bad-name.entry", destination)
+    monkeypatch.setattr(sys, "path", [str(tmp_path / "empty")])
+    with pytest.raises(WindowsStagingError, match="Could not locate installed source"):
+        WindowsAppContainerStaging._copy_package_source("missing_plugin.entry", destination)
+
+
+def test_staged_layout_reports_missing_runtime_and_invalid_system_root(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    layout = windows_staging.WindowsStagingLayout(
+        root=tmp_path,
+        runtime=tmp_path / "runtime",
+        inputs=tmp_path / "inputs",
+        output=tmp_path / "output",
+    )
+    with pytest.raises(WindowsStagingError, match="has not been staged"):
+        layout.worker_environment()
+
+    executable = tmp_path / "python.exe"
+    executable.write_bytes(b"python")
+    complete = windows_staging.WindowsStagingLayout(
+        root=tmp_path,
+        runtime=tmp_path,
+        inputs=tmp_path / "inputs",
+        output=tmp_path / "output",
+        python_executable=executable,
+    )
+    monkeypatch.delenv("SYSTEMROOT", raising=False)
+    with pytest.raises(WindowsStagingError, match="system root"):
+        complete.worker_environment()
+
+
+def test_staging_source_directory_rejects_missing_path(tmp_path: Path) -> None:
+    with pytest.raises(WindowsStagingError, match="unavailable"):
+        WindowsAppContainerStaging._assert_source_directory(tmp_path / "missing")
+
+
+def test_staging_verify_directory_acl_and_closed_state() -> None:
+    staging = object.__new__(WindowsAppContainerStaging)
+    staging._closed = False
+    staging.acl = _FakeAcl()
+    staging.verify_directory_acl(Path("target"), "traverse")
+    assert staging.acl.directories == [(Path("target"), "traverse", False)]
+
+    staging._closed = True
+    with pytest.raises(WindowsStagingError, match="layout is closed"):
+        staging.verify_directory_acl(Path("target"), "traverse")
+    with pytest.raises(WindowsStagingError, match="layout is closed"):
+        staging.stage_inputs(())
+
+
+def test_staging_close_can_retry_after_filesystem_removal_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    staging = object.__new__(WindowsAppContainerStaging)
+    staging.root = tmp_path / "staging-root"
+    staging.root.mkdir()
+    staging._closed = False
+    original_rmtree = shutil.rmtree
+    attempts = 0
+
+    def fail_once(path: Path) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise OSError("temporary filesystem error")
+        original_rmtree(path)
+
+    monkeypatch.setattr(windows_staging.shutil, "rmtree", fail_once)
+    with pytest.raises(WindowsStagingError, match="Could not remove"):
+        staging.close()
+    assert staging._closed is False
+    staging.close()
+    assert staging._closed is True
+    assert not staging.root.exists()
+
+
+def test_stage_python_runtime_rejects_closed_layout_and_missing_entry_point(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    staging = object.__new__(WindowsAppContainerStaging)
+    staging._closed = True
+    with pytest.raises(WindowsStagingError, match="layout is closed"):
+        staging.stage_python_runtime("demo.voice")
+
+    staging._closed = False
+    staging.runtime = tmp_path / "runtime"
+    staging.runtime.mkdir()
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_kwargs: ())
+    with pytest.raises(WindowsStagingError, match="exactly one installed entry point"):
+        staging.stage_python_runtime("missing.plugin")
+
+
+def test_stage_inputs_rejects_duplicate_ids_relative_paths_and_oversized_input(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "host-input.bin"
+    source.write_bytes(b"approved")
+    payload = source.read_bytes()
+    reference = StagedInputReference(
+        input_id="input_duplicate",
+        sha256=hashlib.sha256(payload).hexdigest(),
+        size_bytes=len(payload),
+        media_kind="audio",
+        display_name="voice.bin",
+    )
+    staging = object.__new__(WindowsAppContainerStaging)
+    staging._closed = False
+    staging.inputs = tmp_path / "inputs"
+    staging.inputs.mkdir()
+    staging.acl = _FakeAcl()
+
+    with pytest.raises(WindowsStagingError, match="unique"):
+        staging.stage_inputs(((reference, source), (reference, source)))
+    with pytest.raises(WindowsStagingError, match="absolute"):
+        staging.stage_inputs(((reference, Path("relative.bin")),))
+
+    oversized = reference.model_copy(update={"size_bytes": len(payload) - 1})
+    with pytest.raises(WindowsStagingError, match="exceeded its declared size"):
+        staging.stage_inputs(((oversized, source),))
