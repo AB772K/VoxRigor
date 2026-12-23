@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import ctypes
 import hashlib
-import shutil
 import importlib.metadata
 import os
+import shutil
 import socket
 import sys
 import time
@@ -16,11 +16,11 @@ from typing import Any
 
 import pytest
 
+from voxrigor.plugin_worker import windows_staging
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.protocol import StagedInputReference
 from voxrigor.plugin_worker.windows_appcontainer import WindowsAppContainerProfile
 from voxrigor.plugin_worker.windows_process import WindowsAppContainerProcess
-from voxrigor.plugin_worker import windows_staging
 from voxrigor.plugin_worker.windows_staging import (
     WindowsAppContainerAcl,
     WindowsAppContainerStaging,
