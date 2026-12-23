@@ -134,6 +134,36 @@ def test_stage_inputs_rejects_wrong_hash_and_removes_partial_file(tmp_path: Path
     assert not (staging.inputs / reference.input_id).exists()
 
 
+def test_stage_inputs_removes_copy_when_acl_application_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "host-input.bin"
+    source.write_bytes(b"approved bytes")
+    payload = source.read_bytes()
+    reference = StagedInputReference(
+        input_id="input_acl_failure",
+        sha256=hashlib.sha256(payload).hexdigest(),
+        size_bytes=len(payload),
+        media_kind="audio",
+        display_name="voice.bin",
+    )
+    staging = object.__new__(WindowsAppContainerStaging)
+    staging._closed = False
+    staging.inputs = tmp_path / "inputs"
+    staging.inputs.mkdir()
+    staging.acl = _FakeAcl()
+
+    def fail_acl(_path: Path) -> None:
+        raise WindowsStagingError("simulated ACL application failure")
+
+    monkeypatch.setattr(staging.acl, "apply_file_read_execute", fail_acl)
+    with pytest.raises(WindowsStagingError, match="ACL application failure"):
+        staging.stage_inputs(((reference, source),))
+
+    assert not (staging.inputs / reference.input_id).exists()
+
+
 def test_runtime_tree_copy_rejects_symlinked_directories(tmp_path: Path) -> None:
     source = tmp_path / "source"
     source.mkdir()
