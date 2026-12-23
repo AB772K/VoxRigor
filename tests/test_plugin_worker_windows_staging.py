@@ -441,8 +441,7 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
     distribution_metadata = metadata_root / "demo_voice_plugin-1.0.dist-info"
     distribution_metadata.mkdir(parents=True)
     (distribution_metadata / "entry_points.txt").write_text(
-        "[voxrigor.plugins]\n"
-        "demo.voice = demo_voice.plugin:create_plugin\n",
+        "[voxrigor.plugins]\ndemo.voice = demo_voice.plugin:create_plugin\n",
         encoding="utf-8",
     )
 
@@ -477,12 +476,9 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         command = (
             str(python_executable),
             "-c",
-            (
-                "import voxrigor; "
-                "from demo_voice.plugin import PLUGIN_RUNTIME_MARKER; "
-                "print(PLUGIN_RUNTIME_MARKER); "
-                + network_probe
-            ),
+            "import voxrigor; "
+            "from demo_voice.plugin import PLUGIN_RUNTIME_MARKER; "
+            "print(PLUGIN_RUNTIME_MARKER); " + network_probe,
         )
         with WindowsAppContainerProcess(
             profile,
@@ -531,9 +527,7 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         ) as child_process:
             assert child_process.wait(timeout_seconds=20) == 0
             assert child_process.stdout is not None
-            assert "parent-exited" in child_process.stdout.read().decode(
-                "utf-8", errors="replace"
-            )
+            assert "parent-exited" in child_process.stdout.read().decode("utf-8", errors="replace")
         time.sleep(3.5)
         assert not child_marker.exists()
     finally:
