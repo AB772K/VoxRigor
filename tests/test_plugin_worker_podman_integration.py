@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from voxrigor.plugin_worker.isolation import IsolationPolicy
-from voxrigor.plugin_worker.provenance import load_worker_execution_provenance
 from voxrigor.plugin_worker.podman import (
     RootlessPodmanBackend,
     WorkerExecutionCancelled,
@@ -23,6 +22,7 @@ from voxrigor.plugin_worker.podman import (
     WorkerRuntimeLostError,
     execute_isolated_plugin_test,
 )
+from voxrigor.plugin_worker.provenance import load_worker_execution_provenance
 from voxrigor.plugins import PluginPermission
 
 pytestmark = pytest.mark.skipif(
