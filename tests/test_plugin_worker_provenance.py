@@ -148,7 +148,8 @@ def test_failure_provenance_requires_failure_stage_and_type() -> None:
 
 
 def test_provenance_rejects_naive_timestamps() -> None:
+    payload = _record().model_dump()
+    payload["started_at"] = datetime.now()
+
     with pytest.raises(ValidationError, match="timezone-aware"):
-        _record().model_copy(
-            update={"started_at": datetime.now()},
-        ).model_validate(_record().model_dump())
+        WorkerExecutionProvenance.model_validate(payload)
