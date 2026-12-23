@@ -268,7 +268,13 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
     runtime.mkdir()
     staging = object.__new__(WindowsAppContainerStaging)
     staging._closed = False
+    staging.root = tmp_path / "staging-root"
+    staging.root.mkdir()
     staging.runtime = runtime
+    staging.inputs = staging.root / "inputs"
+    staging.output = staging.root / "output"
+    staging.inputs.mkdir()
+    staging.output.mkdir()
     staging.acl = _FakeAcl()
 
     executable = staging.stage_python_runtime("demo.voice")
