@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import stat
 import tempfile
 import uuid
 from pathlib import Path
@@ -14,8 +13,6 @@ from voxrigor.plugin_worker.windows_acl import (
     WindowsAppContainerAclError,
     _APPCONTAINER_READ_EXECUTE,
     _FILE_ALL_ACCESS,
-    _OBJECT_INHERIT_ACE,
-    _CONTAINER_INHERIT_ACE,
     _iter_regular_tree,
 )
 from voxrigor.plugin_worker.windows_appcontainer import WindowsAppContainerProfile
