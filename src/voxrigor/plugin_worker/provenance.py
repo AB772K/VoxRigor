@@ -109,9 +109,10 @@ class WorkerExecutionProvenance(BaseModel):
                 or self.failure_stage is not None
             ):
                 raise ValueError("successful provenance requires a validated result and zero exit")
-        elif self.status in {"failed", "cancelled", "timed_out"}:
-            if self.failure_type is None or self.failure_stage is None:
-                raise ValueError("failed provenance requires a failure type and stage")
+        elif self.status in {"failed", "cancelled", "timed_out"} and (
+            self.failure_type is None or self.failure_stage is None
+        ):
+            raise ValueError("failed provenance requires a failure type and stage")
 
         if self.record_sha256 is not None:
             expected = _record_digest(self.model_dump(mode="json", exclude={"record_sha256"}))
