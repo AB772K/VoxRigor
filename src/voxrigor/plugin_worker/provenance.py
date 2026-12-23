@@ -151,13 +151,21 @@ def write_worker_execution_provenance(
     provenance: WorkerExecutionProvenance,
     *,
     create: bool = False,
+    expected_current_sha256: str | None = None,
 ) -> None:
-    """Persist a sealed record; initial creation is exclusive and updates are atomic."""
+    """Persist a sealed record using exclusive creation or digest-checked atomic updates."""
 
     if not path.is_absolute():
         raise ValueError("provenance_path must be an absolute path")
+    provenance = WorkerExecutionProvenance.model_validate(
+        provenance.model_dump(mode="json")
+    )
     if provenance.record_sha256 is None:
         raise ValueError("worker provenance must be sealed before writing")
+    if create and expected_current_sha256 is not None:
+        raise ValueError("initial provenance creation must not include an expected prior digest")
+    if not create and expected_current_sha256 is None:
+        raise ValueError("provenance updates require the previous record SHA-256")
 
     payload = (
         json.dumps(
@@ -186,8 +194,11 @@ def write_worker_execution_provenance(
                 raise
             return
 
-        if not path.is_file() or path.is_symlink():
-            raise WorkerProvenanceError("The reserved worker provenance file is missing or unsafe")
+        current = load_worker_execution_provenance(path)
+        if current.record_sha256 != expected_current_sha256:
+            raise WorkerProvenanceError(
+                "The reserved worker provenance record changed since the previous host update"
+            )
 
         with tempfile.NamedTemporaryFile(
             mode="wb",
