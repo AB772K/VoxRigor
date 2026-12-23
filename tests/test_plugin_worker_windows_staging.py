@@ -87,6 +87,18 @@ def test_acl_broker_rejects_symlink_and_non_directory_targets(tmp_path: Path) ->
         WindowsAppContainerAcl._assert_plain_path(link, directory=True)
 
 
+def test_runtime_tree_copy_rejects_conflicting_distribution_files(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    source.mkdir()
+    destination.mkdir()
+    (source / "shared.py").write_text("VALUE = 'source'", encoding="utf-8")
+    (destination / "shared.py").write_text("VALUE = 'destination'", encoding="utf-8")
+
+    with pytest.raises(WindowsStagingError, match="conflicting files"):
+        WindowsAppContainerStaging._copy_tree_without_links(source, destination)
+
+
 def test_stage_inputs_copies_only_verified_opaque_files_and_applies_read_acl(
     tmp_path: Path,
 ) -> None:
@@ -207,6 +219,14 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
         str(tmp_path / "host-source"),
         encoding="utf-8",
     )
+    (site_packages / "__editable___voxrigor_finder.py").write_text(
+        f"HOST_SOURCE = {str(tmp_path / 'host-source')!r}",
+        encoding="utf-8",
+    )
+    (dist_info / "direct_url.json").write_text(
+        f'{{"url": "file://{tmp_path / "host-source"}"}}',
+        encoding="utf-8",
+    )
 
     plugin_source = tmp_path / "plugin-source"
     package = plugin_source / "demo_voice"
@@ -266,6 +286,8 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
     assert "other.plugin" not in staged_entry_points
     assert "demo-cli = demo_voice.cli:main" in staged_entry_points
     assert not (staged_packages / "host-editable.pth").exists()
+    assert not (staged_packages / "__editable___voxrigor_finder.py").exists()
+    assert not (staged_packages / "demo_plugin-1.0.dist-info" / "direct_url.json").exists()
     assert staging.acl.directories[-2:] == [
         (runtime, "read_execute", True),
         (staged_packages, "read_execute", True),
