@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -46,7 +47,8 @@ def test_provenance_seal_and_load_round_trip(tmp_path: Path) -> None:
 
     assert loaded_started == started
     assert loaded_started.record_sha256 is not None
-    assert path.stat().st_mode & 0o777 == 0o600
+    if os.name == "posix":
+        assert path.stat().st_mode & 0o777 == 0o600
 
     finished = seal_worker_execution_provenance(
         started.model_copy(
@@ -86,7 +88,7 @@ def test_provenance_read_rejects_tampered_payload(tmp_path: Path) -> None:
     payload["project_name"] = "tampered"
     path.write_text(json.dumps(payload), encoding="utf-8")
 
-    with pytest.raises(ValidationError, match="SHA-256"):
+    with pytest.raises(WorkerProvenanceError, match="Could not load or verify"):
         load_worker_execution_provenance(path)
 
 
