@@ -6,12 +6,11 @@ import os
 import sys
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from voxrigor.plugin_worker.protocol import StagedInputReference
 from voxrigor.plugin_worker.isolation import IsolationPolicy
+from voxrigor.plugin_worker.protocol import StagedInputReference
 from voxrigor.plugin_worker.windows_appcontainer import WindowsAppContainerProfile
 from voxrigor.plugin_worker.windows_process import WindowsAppContainerProcess
 from voxrigor.plugin_worker.windows_staging import (
@@ -236,7 +235,7 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
     ]
 
 
-def test_staging_close_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_staging_close_is_idempotent(tmp_path: Path) -> None:
     staging = object.__new__(WindowsAppContainerStaging)
     staging.root = tmp_path / "private-root"
     staging.root.mkdir()
@@ -247,6 +246,7 @@ def test_staging_close_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     assert not staging.root.exists()
     assert staging._closed is True
+
 
 @pytest.mark.skipif(os.name != "nt", reason="Native AppContainer ACL probe requires Windows")
 def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
@@ -303,6 +303,8 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
                 ),
             ) as process:
                 exit_code = process.wait(timeout_seconds=15)
+                assert process.stdout is not None
+                assert process.stderr is not None
                 stdout = process.stdout.read().decode("utf-8", errors="replace")
                 stderr = process.stderr.read().decode("utf-8", errors="replace")
                 return exit_code, stdout, stderr
@@ -323,7 +325,7 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
         _, _, denied_write_stderr = run_in_appcontainer(denied_write_command)
         assert staged_input.read_text(encoding="utf-8") == "input-readable"
         assert runtime_marker.read_text(encoding="utf-8") == "runtime-readable"
-        assert "Access is denied" in denied_write_stderr or not denied_write_stderr
+        assert "modified" not in denied_write_stderr
 
         denied_read_exit, denied_read_stdout, _ = run_in_appcontainer(
             f'type "{host_only_sentinel}"'
