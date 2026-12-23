@@ -579,15 +579,21 @@ class WindowsAppContainerStaging:
                         digest.update(block)
                         output_stream.write(block)
             except WindowsStagingError:
+                destination.unlink(missing_ok=True)
                 raise
             except OSError as exc:
+                destination.unlink(missing_ok=True)
                 raise WindowsStagingError("Could not copy a declared staged input") from exc
             if copied != reference.size_bytes or digest.hexdigest() != reference.sha256:
                 destination.unlink(missing_ok=True)
                 raise WindowsStagingError(
                     "Staged input did not match its declared size and SHA-256"
                 )
-            self.acl.apply_file_read_execute(destination)
+            try:
+                self.acl.apply_file_read_execute(destination)
+            except BaseException:
+                destination.unlink(missing_ok=True)
+                raise
             staged.append(destination)
         return tuple(staged)
 
