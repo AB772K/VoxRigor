@@ -203,7 +203,7 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
     monkeypatch.setattr(sys, "path", [str(plugin_source)])
     windows_root = tmp_path / "Windows"
     windows_root.mkdir()
-    monkeypatch.setenv("SystemRoot", str(windows_root))
+    monkeypatch.setenv("SYSTEMROOT", str(windows_root))
     monkeypatch.setattr(
         "voxrigor.plugin_worker.windows_staging.site.getsitepackages", lambda: [str(site_packages)]
     )
