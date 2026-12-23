@@ -120,6 +120,8 @@ def _iter_regular_tree(root: Path) -> Iterator[tuple[Path, bool]]:
 
     if not isinstance(root, Path) or not root.is_absolute():
         raise ValueError("staging root must be an absolute pathlib.Path")
+    if root == Path(root.anchor):
+        raise ValueError("staging root must not be a filesystem volume root")
     if _is_reparse_point(root):
         raise WindowsAppContainerAclError("Staging roots must not be reparse points")
     if not root.is_dir():
@@ -142,6 +144,10 @@ def _iter_regular_tree(root: Path) -> Iterator[tuple[Path, bool]]:
                 ) from exc
             stack.extend(children)
         elif stat.S_ISREG(metadata.st_mode):
+            if int(getattr(metadata, "st_nlink", 1)) != 1:
+                raise WindowsAppContainerAclError(
+                    "Staging trees must not contain hard-linked files"
+                )
             yield current, False
         else:
             raise WindowsAppContainerAclError(
@@ -155,7 +161,7 @@ def _configure_acl_apis(kernel32: Any, advapi32: Any) -> None:
     signatures = (
         (kernel32, "GetCurrentProcess", [], ctypes.c_void_p),
         (
-            kernel32,
+            advapi32,
             "OpenProcessToken",
             [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p)],
             ctypes.c_int,
@@ -313,12 +319,12 @@ class WindowsAppContainerAcl:
             self.verify_read_execute_path(path)
         return tuple(path for path, _ in nodes)
 
-    def _get_identity_sids(self) -> tuple[ctypes.Array[ctypes.c_char], int, int]:
+    def _get_current_user_sid(self) -> tuple[Any, int]:
         process = self._kernel32.GetCurrentProcess()
         if not process:
             raise _win32_error("GetCurrentProcess")
         token = ctypes.c_void_p()
-        if not self._kernel32.OpenProcessToken(
+        if not self._advapi32.OpenProcessToken(
             process,
             _TOKEN_QUERY,
             ctypes.byref(token),
@@ -354,10 +360,12 @@ class WindowsAppContainerAcl:
                 ctypes.byref(required),
             ):
                 raise _win32_error("GetTokenInformation(TokenUser)")
-            user = ctypes.cast(buffer, ctypes.POINTER(_TokenUser)).contents.User.Sid
-            if not user:
-                raise WindowsAppContainerAclError("The current host token contains a null user SID")
-            return buffer, int(user), self._convert_system_sid()
+            user_sid = ctypes.cast(buffer, ctypes.POINTER(_TokenUser)).contents.User.Sid
+            if not user_sid:
+                raise WindowsAppContainerAclError(
+                    "The current host token contains a null user SID"
+                )
+            return buffer, int(user_sid)
         finally:
             if token.value and not self._kernel32.CloseHandle(token):
                 raise _win32_error("CloseHandle(current process token)")
@@ -367,17 +375,27 @@ class WindowsAppContainerAcl:
         if not self._advapi32.ConvertStringSidToSidW(_SYSTEM_SID, ctypes.byref(sid)):
             raise _win32_error("ConvertStringSidToSidW(LocalSystem)")
         if not sid.value:
-            raise WindowsAppContainerAclError("ConvertStringSidToSidW returned a null SYSTEM SID")
-        # The caller releases this allocation with LocalFree after ACL creation/verification.
-        self._system_sid_to_free = int(sid.value)
+            raise WindowsAppContainerAclError(
+                "ConvertStringSidToSidW returned a null SYSTEM SID"
+            )
         return int(sid.value)
 
+    def _free_local_allocation(self, pointer: int, operation: str) -> None:
+        if pointer and self._kernel32.LocalFree(ctypes.c_void_p(pointer)):
+            raise _win32_error(f"LocalFree({operation})")
+
     def _set_read_execute_acl(self, path: Path, *, inheritance: int) -> None:
-        host_buffer, host_sid, system_sid = self._get_identity_sids()
-        del host_buffer  # Keep a named reference alive through SetEntriesInAclW below.
-        system_sid = self._system_sid_to_free
+        host_buffer, host_sid = self._get_current_user_sid()
+        system_sid = self._convert_system_sid()
         dacl = ctypes.c_void_p()
         try:
+            if self._advapi32.EqualSid(
+                ctypes.c_void_p(host_sid),
+                ctypes.c_void_p(system_sid),
+            ):
+                raise WindowsAppContainerAclError(
+                    "Running the worker host as LocalSystem is not supported"
+                )
             entries_type = _ExplicitAccessW * 3
             entries = entries_type(
                 self._entry(host_sid, _FILE_ALL_ACCESS, inheritance),
@@ -412,11 +430,10 @@ class WindowsAppContainerAcl:
                 raise _win32_error("SetNamedSecurityInfoW", status)
         finally:
             if dacl.value:
-                self._kernel32.LocalFree(dacl)
-            system_pointer = ctypes.c_void_p(getattr(self, "_system_sid_to_free", 0))
-            if system_pointer.value:
-                self._kernel32.LocalFree(system_pointer)
-                self._system_sid_to_free = 0
+                self._free_local_allocation(int(dacl.value), "new DACL")
+            self._free_local_allocation(system_sid, "SYSTEM SID")
+            # Keep the token-user buffer alive until SetEntriesInAclW copied its SID.
+            _ = host_buffer
 
     @staticmethod
     def _entry(sid: int, access_mask: int, inheritance: int) -> _ExplicitAccessW:
@@ -439,12 +456,17 @@ class WindowsAppContainerAcl:
 
         if not isinstance(path, Path) or not path.is_absolute() or _is_reparse_point(path):
             raise ValueError("ACL verification requires an absolute non-reparse path")
-        host_buffer, host_sid, system_sid = self._get_identity_sids()
-        del host_buffer
-        system_pointer = ctypes.c_void_p(system_sid)
+        host_buffer, host_sid = self._get_current_user_sid()
+        system_sid = self._convert_system_sid()
         descriptor = ctypes.c_void_p()
-        dacl = ctypes.c_void_p()
         try:
+            if self._advapi32.EqualSid(
+                ctypes.c_void_p(host_sid),
+                ctypes.c_void_p(system_sid),
+            ):
+                raise WindowsAppContainerAclError(
+                    "Running the worker host as LocalSystem is not supported"
+                )
             status = int(
                 self._advapi32.GetNamedSecurityInfoW(
                     str(path),
@@ -452,7 +474,7 @@ class WindowsAppContainerAcl:
                     _DACL_SECURITY_INFORMATION,
                     None,
                     None,
-                    ctypes.byref(dacl),
+                    None,
                     None,
                     ctypes.byref(descriptor),
                 )
@@ -486,7 +508,9 @@ class WindowsAppContainerAcl:
             ):
                 raise _win32_error("GetSecurityDescriptorControl")
             if not control.value & _DACL_PROTECTED:
-                raise WindowsAppContainerAclError("The staging DACL is not protected from inheritance")
+                raise WindowsAppContainerAclError(
+                    "The staging DACL is not protected from inheritance"
+                )
 
             information = _AclSizeInformation()
             if not self._advapi32.GetAclInformation(
@@ -507,6 +531,11 @@ class WindowsAppContainerAcl:
                 self._profile.sid: _APPCONTAINER_READ_EXECUTE,
             }
             seen: set[int] = set()
+            expected_flags = (
+                _OBJECT_INHERIT_ACE | _CONTAINER_INHERIT_ACE
+                if path.is_dir()
+                else 0
+            )
             for index in range(information.AceCount):
                 ace_pointer = ctypes.c_void_p()
                 if not self._advapi32.GetAce(
@@ -525,11 +554,17 @@ class WindowsAppContainerAcl:
                     raise WindowsAppContainerAclError("The staging DACL contains a non-allow ACE")
                 if header.AceSize < ctypes.sizeof(_AccessAllowedAce):
                     raise WindowsAppContainerAclError("The staging DACL contains a truncated ACE")
+                if int(header.AceFlags) != expected_flags:
+                    raise WindowsAppContainerAclError(
+                        "A staging DACL ACE has unexpected inheritance flags"
+                    )
                 ace = ctypes.cast(
                     ace_pointer,
                     ctypes.POINTER(_AccessAllowedAce),
                 ).contents
-                sid_pointer = ctypes.c_void_p(ctypes.addressof(ace) + _AccessAllowedAce.SidStart.offset)
+                sid_pointer = ctypes.c_void_p(
+                    ctypes.addressof(ace) + _AccessAllowedAce.SidStart.offset
+                )
                 matched_sid = next(
                     (
                         expected_sid
@@ -554,6 +589,6 @@ class WindowsAppContainerAcl:
                 raise WindowsAppContainerAclError("The staging DACL is missing a required trustee")
         finally:
             if descriptor.value:
-                self._kernel32.LocalFree(descriptor)
-            if system_pointer.value:
-                self._kernel32.LocalFree(system_pointer)
+                self._free_local_allocation(int(descriptor.value), "security descriptor")
+            self._free_local_allocation(system_sid, "SYSTEM SID")
+            _ = host_buffer
