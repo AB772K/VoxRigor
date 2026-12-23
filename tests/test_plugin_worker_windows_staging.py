@@ -339,14 +339,14 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
     plugin_package.mkdir(parents=True)
     (plugin_package / "__init__.py").write_text("", encoding="utf-8")
     (plugin_package / "plugin.py").write_text(
-        "PLUGIN_RUNTIME_MARKER = 'acl-probe'\\n",
+        "PLUGIN_RUNTIME_MARKER = 'acl-probe'\n",
         encoding="utf-8",
     )
     metadata_root = tmp_path / "site-packages"
     distribution_metadata = metadata_root / "demo_voice_plugin-1.0.dist-info"
     distribution_metadata.mkdir(parents=True)
     (distribution_metadata / "entry_points.txt").write_text(
-        "[voxrigor.plugins]\\ndemo.voice = demo_voice.plugin:create_plugin\\n",
+        "[voxrigor.plugins]\ndemo.voice = demo_voice.plugin:create_plugin\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_kwargs: [_EntryPoint()])
@@ -384,28 +384,28 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
         output_file = staging.output / "approved-output.txt"
 
         probe_code = (
-            "from pathlib import Path\\n"
-            f"runtime = Path({str(runtime_marker)!r})\\n"
-            f"input_file = Path({str(staged_input)!r})\\n"
-            f"output_file = Path({str(output_file)!r})\\n"
-            f"host_only = Path({str(host_only_sentinel)!r})\\n"
-            "print(runtime.read_text(encoding='utf-8'))\\n"
-            "print(input_file.read_text(encoding='utf-8'))\\n"
-            "output_file.write_text('output-approved', encoding='utf-8')\\n"
-            "print('output-write-ok')\\n"
-            "for path, label in ((runtime, 'runtime'), (input_file, 'input')):\\n"
-            "    try:\\n"
-            "        path.write_text('modified', encoding='utf-8')\\n"
-            "    except PermissionError:\\n"
-            "        print(label + '-write-denied')\\n"
-            "    else:\\n"
-            "        print(label + '-write-allowed')\\n"
-            "try:\\n"
-            "    secret = host_only.read_text(encoding='utf-8')\\n"
-            "except PermissionError:\\n"
-            "    print('host-read-denied')\\n"
-            "else:\\n"
-            "    print('host-read-allowed:' + secret)\\n"
+            "from pathlib import Path\n"
+            f"runtime = Path({str(runtime_marker)!r})\n"
+            f"input_file = Path({str(staged_input)!r})\n"
+            f"output_file = Path({str(output_file)!r})\n"
+            f"host_only = Path({str(host_only_sentinel)!r})\n"
+            "print(runtime.read_text(encoding='utf-8'))\n"
+            "print(input_file.read_text(encoding='utf-8'))\n"
+            "output_file.write_text('output-approved', encoding='utf-8')\n"
+            "print('output-write-ok')\n"
+            "for path, label in ((runtime, 'runtime'), (input_file, 'input')):\n"
+            "    try:\n"
+            "        path.write_text('modified', encoding='utf-8')\n"
+            "    except PermissionError:\n"
+            "        print(label + '-write-denied')\n"
+            "    else:\n"
+            "        print(label + '-write-allowed')\n"
+            "try:\n"
+            "    secret = host_only.read_text(encoding='utf-8')\n"
+            "except PermissionError:\n"
+            "    print('host-read-denied')\n"
+            "else:\n"
+            "    print('host-read-allowed:' + secret)\n"
         )
         with WindowsAppContainerProcess(
             profile,
@@ -439,7 +439,7 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
 
         import winreg
 
-        registry_path = f"Software\\\\VoxRigor-ACL-{uuid.uuid4().hex[:12]}"
+        registry_path = f"Software\\VoxRigor-ACL-{uuid.uuid4().hex[:12]}"
         registry_key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, registry_path)
         try:
             winreg.SetValueEx(registry_key, "Secret", 0, winreg.REG_SZ, "registry-secret")
@@ -449,7 +449,7 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
                 (
                     str(reg_executable),
                     "query",
-                    f"HKCU\\\\{registry_path}",
+                    f"HKCU\\{registry_path}",
                     "/v",
                     "Secret",
                 ),
@@ -589,9 +589,16 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
                 process_count=4,
             ),
         ) as child_process:
-            assert child_process.wait(timeout_seconds=20) == 0
+            child_exit_code = child_process.wait(timeout_seconds=20)
             assert child_process.stdout is not None
-            assert "parent-exited" in child_process.stdout.read().decode("utf-8", errors="replace")
+            assert child_process.stderr is not None
+            child_stdout = child_process.stdout.read().decode("utf-8", errors="replace")
+            child_stderr = child_process.stderr.read().decode("utf-8", errors="replace")
+        assert child_exit_code == 0, (
+            f"child AppContainer process exited {child_exit_code}; "
+            f"stdout={child_stdout!r}; stderr={child_stderr!r}"
+        )
+        assert "parent-exited" in child_stdout
         time.sleep(3.5)
         assert not child_marker.exists()
     finally:
