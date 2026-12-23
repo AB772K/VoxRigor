@@ -156,6 +156,7 @@ def test_provenance_rejects_naive_timestamps() -> None:
     with pytest.raises(ValidationError, match="timezone-aware"):
         WorkerExecutionProvenance.model_validate(payload)
 
+
 def test_provenance_update_requires_existing_reserved_file(tmp_path: Path) -> None:
     record = seal_worker_execution_provenance(_record())
 
