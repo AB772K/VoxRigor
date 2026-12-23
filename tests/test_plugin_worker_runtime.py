@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import io
 import sys
 from types import SimpleNamespace
@@ -338,7 +339,13 @@ def test_scalar_measurements_accept_only_bounded_finite_scalars() -> None:
         worker_main._scalar_measurements({"nested": {"value": 1}})
 
 
-def test_worker_rejects_staged_input_missing_from_container_mounts() -> None:
+def test_worker_rejects_staged_input_missing_from_container_mounts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    input_root = tmp_path / "inputs"
+    input_root.mkdir()
+    monkeypatch.setenv(worker_main._WORKER_INPUTS_ENV, str(input_root))
     request = _execute().model_copy(
         update={
             "staged_inputs": (
@@ -354,6 +361,62 @@ def test_worker_rejects_staged_input_missing_from_container_mounts() -> None:
     )
     with pytest.raises(worker_main.WorkerBootstrapError, match="not available"):
         worker_main._staged_test_inputs(request)
+
+
+def test_worker_stages_inputs_from_the_host_selected_directory(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    input_root = tmp_path / "approved-inputs"
+    input_root.mkdir()
+    payload = b"approved input"
+    (input_root / "input-audio-1").write_bytes(payload)
+    monkeypatch.setenv(worker_main._WORKER_INPUTS_ENV, str(input_root))
+    reference = StagedInputReference(
+        input_id="input-audio-1",
+        sha256=hashlib.sha256(payload).hexdigest(),
+        size_bytes=len(payload),
+        media_kind="audio",
+        display_name="sample.wav",
+    )
+    request = _execute().model_copy(update={"staged_inputs": (reference,)})
+
+    staged = worker_main._staged_test_inputs(request)
+
+    assert len(staged) == 1
+    assert staged[0].path == input_root / reference.input_id
+    assert staged[0].path.read_bytes() == payload
+
+
+def test_worker_directory_rejects_relative_and_reparse_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setenv(worker_main._WORKER_INPUTS_ENV, "relative-inputs")
+    with pytest.raises(worker_main.WorkerBootstrapError, match="absolute"):
+        worker_main._worker_inputs_directory()
+
+    target = tmp_path / "target"
+    target.mkdir()
+    link = tmp_path / "linked"
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        pytest.skip("Symlink creation is not permitted by this test runner")
+    monkeypatch.setenv(worker_main._WORKER_INPUTS_ENV, str(link))
+    with pytest.raises(worker_main.WorkerBootstrapError, match="reparse points"):
+        worker_main._worker_inputs_directory()
+
+
+def test_worker_output_directory_uses_host_selected_absolute_path(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    output_root = tmp_path / "approved-output"
+    output_root.mkdir()
+    monkeypatch.setenv(worker_main._WORKER_OUTPUT_ENV, str(output_root))
+
+    assert worker_main._worker_output_directory() == output_root
 
 
 def test_worker_requires_posix_resource_limits(monkeypatch: pytest.MonkeyPatch) -> None:
