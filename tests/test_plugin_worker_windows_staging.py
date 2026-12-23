@@ -363,7 +363,7 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
 
         def run_in_appcontainer(script_name: str, script: str) -> tuple[int, str, str]:
             script_path = staging.output / script_name
-            script_path.write_text("@echo off\\r\\n" + script, encoding="utf-8")
+            script_path.write_text("@echo off\r\n" + script, encoding="utf-8")
             with WindowsAppContainerProcess(
                 profile,
                 (str(command_processor), "/d", "/c", str(script_path)),
@@ -384,9 +384,9 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
                 return exit_code, stdout, stderr
 
         allowed_script = (
-            f'type "{runtime_marker}"\\r\\n'
-            f'type "{staged_input}"\\r\\n'
-            f'echo output-approved>"{output_file}"\\r\\n'
+            f'type "{runtime_marker}"\r\n'
+            f'type "{staged_input}"\r\n'
+            f'echo output-approved>"{output_file}"\r\n'
         )
         allowed_exit, allowed_stdout, allowed_stderr = run_in_appcontainer(
             "allowed-probe.cmd", allowed_script
@@ -397,8 +397,8 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
         assert output_file.read_text(encoding="utf-8").strip() == "output-approved"
 
         denied_write_script = (
-            f'echo modified>"{staged_input}"\\r\\n'
-            f'echo modified>"{runtime_marker}"\\r\\n'
+            f'echo modified>"{staged_input}"\r\n'
+            f'echo modified>"{runtime_marker}"\r\n'
         )
         _, _, denied_write_stderr = run_in_appcontainer(
             "denied-write-probe.cmd", denied_write_script
@@ -409,7 +409,7 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
 
         denied_read_exit, denied_read_stdout, _ = run_in_appcontainer(
             "denied-read-probe.cmd",
-            f'type "{host_only_sentinel}"\\r\\n',
+            f'type "{host_only_sentinel}"\r\n',
         )
         assert denied_read_exit != 0
         assert "host-secret-value" not in denied_read_stdout
@@ -503,13 +503,13 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         listener.listen(1)
         port = listener.getsockname()[1]
         network_probe = (
-            "import socket\\n"
-            "try:\\n"
-            f"    socket.create_connection(('127.0.0.1', {port}), timeout=1).close()\\n"
-            "except OSError:\\n"
-            "    print('network-denied')\\n"
-            "else:\\n"
-            "    print('network-allowed')\\n"
+            "import socket\n"
+            "try:\n"
+            f"    socket.create_connection(('127.0.0.1', {port}), timeout=1).close()\n"
+            "except OSError:\n"
+            "    print('network-denied')\n"
+            "else:\n"
+            "    print('network-allowed')\n"
         )
         command = (
             str(python_executable),
@@ -535,7 +535,9 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
             assert process.stderr is not None
             stdout = process.stdout.read().decode("utf-8", errors="replace")
             stderr = process.stderr.read().decode("utf-8", errors="replace")
-        assert exit_code == 0, f"staged Python exited {exit_code}; stdout={stdout!r}; stderr={stderr!r}"
+        assert exit_code == 0, (
+            f"staged Python exited {exit_code}; stdout={stdout!r}; stderr={stderr!r}"
+        )
         assert "plugin-runtime-ok" in stdout, stderr
         assert "network-denied" in stdout, stdout
 
