@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from uuid import uuid4
 
@@ -24,7 +24,7 @@ def _record() -> WorkerExecutionProvenance:
         run_id=uuid4(),
         describe_request_id=uuid4(),
         execute_request_id=uuid4(),
-        started_at=datetime.now(timezone.utc),
+        started_at=datetime.now(UTC),
         status="started",
         framework_version="0.2.0.dev0",
         host_python_version="3.12.0",
@@ -54,7 +54,7 @@ def test_provenance_seal_and_load_round_trip(tmp_path: Path) -> None:
         started.model_copy(
             update={
                 "record_sha256": None,
-                "finished_at": datetime.now(timezone.utc) + timedelta(seconds=1),
+                "finished_at": datetime.now(UTC) + timedelta(seconds=1),
                 "status": "succeeded",
                 "result_status": "no_issue_observed",
                 "result_sha256": "b" * 64,
@@ -126,7 +126,7 @@ def test_successful_provenance_requires_result_digest_and_zero_exit() -> None:
     started = _record()
     invalid_success = started.model_copy(
         update={
-            "finished_at": datetime.now(timezone.utc) + timedelta(seconds=1),
+            "finished_at": datetime.now(UTC) + timedelta(seconds=1),
             "status": "succeeded",
             "exit_code": 0,
         }
@@ -140,7 +140,7 @@ def test_failure_provenance_requires_failure_stage_and_type() -> None:
     started = _record()
     invalid_failure = started.model_copy(
         update={
-            "finished_at": datetime.now(timezone.utc) + timedelta(seconds=1),
+            "finished_at": datetime.now(UTC) + timedelta(seconds=1),
             "status": "failed",
         }
     )
