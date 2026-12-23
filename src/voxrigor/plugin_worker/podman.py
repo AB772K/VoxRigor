@@ -1632,7 +1632,9 @@ def execute_isolated_plugin_test(
             if description.metadata.api_version != hello.plugin_api_version:
                 raise WorkerExecutionError("Worker and plugin API versions did not match")
             if set(description.metadata.required_permissions) != set(spec.granted_permissions):
-                raise WorkerExecutionError("Worker plugin permissions did not match the host grants")
+                raise WorkerExecutionError(
+                    "Worker plugin permissions did not match the host grants"
+                )
             if spec.test_id not in {item.test_id for item in description.tests}:
                 raise WorkerExecutionError("Selected test is not registered by the isolated plugin")
             provenance = _persist_worker_provenance(
