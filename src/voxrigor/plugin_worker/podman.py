@@ -1390,9 +1390,16 @@ def _persist_worker_provenance(
 ) -> WorkerExecutionProvenance:
     """Seal and atomically replace the current host-authored audit record."""
 
+    expected_current_sha256 = provenance.record_sha256
+    if expected_current_sha256 is None:
+        raise WorkerExecutionError("The current worker provenance record is not sealed")
     updated = provenance.model_copy(update={"record_sha256": None, **updates})
     sealed = seal_worker_execution_provenance(updated)
-    write_worker_execution_provenance(path, sealed)
+    write_worker_execution_provenance(
+        path,
+        sealed,
+        expected_current_sha256=expected_current_sha256,
+    )
     return sealed
 
 
