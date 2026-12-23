@@ -325,7 +325,29 @@ class WindowsAppContainerStaging:
                     raise WindowsStagingError(
                         "Runtime staging rejects symlinks and Windows reparse-point files"
                     )
-                cls._copy_regular_file(source_file, target_root / name)
+                destination_file = target_root / name
+                if destination_file.exists():
+                    existing = destination_file.lstat()
+                    existing_attributes = getattr(existing, "st_file_attributes", 0)
+                    if (
+                        not stat.S_ISREG(existing.st_mode)
+                        or stat.S_ISLNK(existing.st_mode)
+                        or existing_attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+                    ):
+                        raise WindowsStagingError(
+                            "A runtime staging destination contains a non-regular path"
+                        )
+                    try:
+                        with source_file.open("rb") as input_stream, destination_file.open(
+                            "wb"
+                        ) as output_stream:
+                            shutil.copyfileobj(input_stream, output_stream, length=1024 * 1024)
+                    except OSError as exc:
+                        raise WindowsStagingError(
+                            "Could not merge a runtime package into staging"
+                        ) from exc
+                else:
+                    cls._copy_regular_file(source_file, destination_file)
 
     @staticmethod
     def _assert_source_directory(path: Path) -> None:
