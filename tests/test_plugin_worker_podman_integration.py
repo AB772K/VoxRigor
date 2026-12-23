@@ -376,9 +376,7 @@ def test_real_rootless_worker_surfaces_cleanup_failure_and_preserves_failure_rec
 ) -> None:
     """A failed Podman removal must fail the run, retain provenance and be recoverable."""
 
-    backend = RootlessPodmanBackend(
-        worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
-    )
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
     spec = WorkerExecutionSpec(
         plugin_id="demo.voice",
         test_id="demo.voice.sdk-diagnostic",
