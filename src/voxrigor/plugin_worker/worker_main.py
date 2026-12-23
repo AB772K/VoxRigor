@@ -187,10 +187,22 @@ def _staged_test_inputs(request: WorkerExecuteRequest) -> tuple[StagedTestInput,
     input_root = _worker_inputs_directory()
     for reference in request.staged_inputs:
         path = input_root / reference.input_id
-        if not path.is_file() or path.is_symlink():
-            raise WorkerBootstrapError("A declared staged input is not available as a regular file")
-        stat = path.stat()
-        if stat.st_size != reference.size_bytes:
+        try:
+            metadata = path.lstat()
+        except OSError as exc:
+            raise WorkerBootstrapError(
+                "A declared staged input is not available as a regular file"
+            ) from exc
+        attributes = getattr(metadata, "st_file_attributes", 0)
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or stat.S_ISLNK(metadata.st_mode)
+            or attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            raise WorkerBootstrapError(
+                "A declared staged input is not available as a regular file"
+            )
+        if metadata.st_size != reference.size_bytes:
             raise WorkerBootstrapError(
                 "A staged input size differs from its host-verified metadata"
             )
@@ -252,7 +264,12 @@ def _artifact_references(
         root_resolved = root.resolve(strict=True)
     except OSError as exc:
         raise WorkerBootstrapError("Worker output directory is unavailable") from exc
-    if not stat.S_ISDIR(root_stat.st_mode) or stat.S_ISLNK(root_stat.st_mode):
+    root_attributes = getattr(root_stat, "st_file_attributes", 0)
+    if (
+        not stat.S_ISDIR(root_stat.st_mode)
+        or stat.S_ISLNK(root_stat.st_mode)
+        or root_attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+    ):
         raise WorkerBootstrapError("Worker output directory is not a real directory")
     if len(artifacts) > 32:
         raise WorkerBootstrapError("Plugin declared too many output artifacts")
@@ -377,9 +394,13 @@ def _artifact_references(
                 for part in parts:
                     current = current / part
                     current_stat = current.lstat()
-                    if stat.S_ISLNK(current_stat.st_mode):
+                    current_attributes = getattr(current_stat, "st_file_attributes", 0)
+                    if (
+                        stat.S_ISLNK(current_stat.st_mode)
+                        or current_attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+                    ):
                         raise WorkerBootstrapError(
-                            "Symbolic links are not permitted in output artifacts"
+                            "Symbolic links and reparse points are not permitted in output artifacts"
                         )
                 resolved = candidate.resolve(strict=True)
                 file_stat = candidate.lstat()
@@ -387,7 +408,11 @@ def _artifact_references(
                 raise WorkerBootstrapError("Declared output artifact is unavailable") from exc
             if not resolved.is_relative_to(root_resolved):
                 raise WorkerBootstrapError("Declared output artifact escaped the output directory")
-            if not stat.S_ISREG(file_stat.st_mode):
+            file_attributes = getattr(file_stat, "st_file_attributes", 0)
+            if (
+                not stat.S_ISREG(file_stat.st_mode)
+                or file_attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+            ):
                 raise WorkerBootstrapError("Declared output artifact must be a regular file")
             if file_stat.st_size > remaining_bytes:
                 raise WorkerBootstrapError(
