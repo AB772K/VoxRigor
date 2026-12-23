@@ -55,6 +55,25 @@ class WindowsStagingLayout:
     output: Path
     python_executable: Path | None = None
 
+    def worker_environment(self) -> dict[str, str]:
+        """Return the minimal environment required to boot the staged Windows worker."""
+
+        if self.python_executable is None or not self.python_executable.is_file():
+            raise WindowsStagingError("The isolated Python runtime has not been staged")
+        system_root = os.environ.get("SystemRoot")
+        if not system_root or not Path(system_root).is_dir():
+            raise WindowsStagingError("The Windows system root is not available")
+        return {
+            "SystemRoot": system_root,
+            "WINDIR": system_root,
+            "PATH": os.pathsep.join((str(self.runtime), str(self.runtime / "DLLs"))),
+            "PYTHONHOME": str(self.runtime),
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "VOXRIGOR_WORKER_INPUTS_DIR": str(self.inputs),
+            "VOXRIGOR_WORKER_OUTPUT_DIR": str(self.output),
+        }
+
 
 class WindowsAppContainerAcl:
     """Apply protected NTFS DACLs for the current user and one AppContainer SID."""
