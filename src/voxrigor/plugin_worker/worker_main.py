@@ -63,6 +63,46 @@ class WorkerBootstrapError(RuntimeError):
     """Raised when the host request or installed plugin violates the worker contract."""
 
 
+_WORKER_INPUTS_ENV = "VOXRIGOR_WORKER_INPUTS_DIR"
+_WORKER_OUTPUT_ENV = "VOXRIGOR_WORKER_OUTPUT_DIR"
+_FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
+
+
+def _worker_directory(environment_name: str, default: Path) -> Path:
+    """Resolve a worker-only staged directory without accepting links or relative paths."""
+
+    configured = os.environ.get(environment_name)
+    selected = Path(configured) if configured is not None else default
+    if not selected.is_absolute():
+        raise WorkerBootstrapError("Worker staged directories must be absolute paths")
+    try:
+        metadata = selected.lstat()
+    except OSError as exc:
+        raise WorkerBootstrapError("A required worker staging directory is unavailable") from exc
+    attributes = getattr(metadata, "st_file_attributes", 0)
+    if (
+        not stat.S_ISDIR(metadata.st_mode)
+        or stat.S_ISLNK(metadata.st_mode)
+        or attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        raise WorkerBootstrapError(
+            "Worker staged directories must be ordinary directories, not reparse points"
+        )
+    return selected
+
+
+def _worker_inputs_directory() -> Path:
+    """Return the host-selected read-only staged-input directory (Linux default preserved)."""
+
+    return _worker_directory(_WORKER_INPUTS_ENV, Path("/inputs"))
+
+
+def _worker_output_directory() -> Path:
+    """Return the host-selected per-run output directory (Linux default preserved)."""
+
+    return _worker_directory(_WORKER_OUTPUT_ENV, Path("/output"))
+
+
 def _apply_process_limits(cpu_seconds: int, open_file_count: int) -> None:
     """Apply irreversible per-process limits before importing third-party code."""
 
@@ -143,13 +183,26 @@ def _load_plugin(
 
 
 def _staged_test_inputs(request: WorkerExecuteRequest) -> tuple[StagedTestInput, ...]:
+    if not request.staged_inputs:
+        return ()
     staged: list[StagedTestInput] = []
+    input_root = _worker_inputs_directory()
     for reference in request.staged_inputs:
-        path = Path("/inputs") / reference.input_id
-        if not path.is_file() or path.is_symlink():
+        path = input_root / reference.input_id
+        try:
+            metadata = path.lstat()
+        except OSError as exc:
+            raise WorkerBootstrapError(
+                "A declared staged input is not available as a regular file"
+            ) from exc
+        attributes = getattr(metadata, "st_file_attributes", 0)
+        if (
+            not stat.S_ISREG(metadata.st_mode)
+            or stat.S_ISLNK(metadata.st_mode)
+            or attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+        ):
             raise WorkerBootstrapError("A declared staged input is not available as a regular file")
-        stat = path.stat()
-        if stat.st_size != reference.size_bytes:
+        if metadata.st_size != reference.size_bytes:
             raise WorkerBootstrapError(
                 "A staged input size differs from its host-verified metadata"
             )
@@ -211,7 +264,12 @@ def _artifact_references(
         root_resolved = root.resolve(strict=True)
     except OSError as exc:
         raise WorkerBootstrapError("Worker output directory is unavailable") from exc
-    if not stat.S_ISDIR(root_stat.st_mode) or stat.S_ISLNK(root_stat.st_mode):
+    root_attributes = getattr(root_stat, "st_file_attributes", 0)
+    if (
+        not stat.S_ISDIR(root_stat.st_mode)
+        or stat.S_ISLNK(root_stat.st_mode)
+        or root_attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+    ):
         raise WorkerBootstrapError("Worker output directory is not a real directory")
     if len(artifacts) > 32:
         raise WorkerBootstrapError("Plugin declared too many output artifacts")
@@ -336,9 +394,13 @@ def _artifact_references(
                 for part in parts:
                     current = current / part
                     current_stat = current.lstat()
-                    if stat.S_ISLNK(current_stat.st_mode):
+                    current_attributes = getattr(current_stat, "st_file_attributes", 0)
+                    if (
+                        stat.S_ISLNK(current_stat.st_mode)
+                        or current_attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+                    ):
                         raise WorkerBootstrapError(
-                            "Symbolic links are not permitted in output artifacts"
+                            "Symbolic links and reparse points are not permitted in output artifacts"
                         )
                 resolved = candidate.resolve(strict=True)
                 file_stat = candidate.lstat()
@@ -346,7 +408,11 @@ def _artifact_references(
                 raise WorkerBootstrapError("Declared output artifact is unavailable") from exc
             if not resolved.is_relative_to(root_resolved):
                 raise WorkerBootstrapError("Declared output artifact escaped the output directory")
-            if not stat.S_ISREG(file_stat.st_mode):
+            file_attributes = getattr(file_stat, "st_file_attributes", 0)
+            if (
+                not stat.S_ISREG(file_stat.st_mode)
+                or file_attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+            ):
                 raise WorkerBootstrapError("Declared output artifact must be a regular file")
             if file_stat.st_size > remaining_bytes:
                 raise WorkerBootstrapError(
@@ -578,7 +644,7 @@ def serve() -> int:
                 plugin_test = registry.get(message.test_id)
                 staged_inputs = _staged_test_inputs(message)
                 output_dir = (
-                    Path("/output")
+                    _worker_output_directory()
                     if PluginPermission.FILESYSTEM_WRITE in metadata.required_permissions
                     else None
                 )
