@@ -29,6 +29,7 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from uuid import uuid4
 
+from voxrigor import __version__
 from voxrigor.plugin_worker.isolation import (
     REQUIRED_ISOLATION_CONTROLS,
     IsolationBackendUnavailable,
@@ -1440,7 +1441,7 @@ def execute_isolated_plugin_test(
             execute_request_id=execute_id,
             started_at=started_at,
             status="started",
-            framework_version="0.2.0.dev0",
+            framework_version=__version__,
             host_python_version=platform.python_version(),
             host_platform=platform.platform(),
             backend_id=backend.backend_id,
@@ -1459,7 +1460,6 @@ def execute_isolated_plugin_test(
 
     stage = "permission_validation"
     exit_code: int | None = None
-    session: _WorkerSession | None = None
     artifacts: tuple[ValidatedWorkerArtifact, ...] = ()
 
     try:
@@ -1575,12 +1575,13 @@ def execute_isolated_plugin_test(
 
         stage = "worker_launch"
         with backend.launch(spec) as session:
-            if session.container_id is not None:
+            container_id = getattr(session, "container_id", None)
+            if container_id is not None:
                 provenance = _persist_worker_provenance(
                     provenance_path,
                     provenance,
                     worker_container_id_sha256=hashlib.sha256(
-                        session.container_id.encode("utf-8")
+                        container_id.encode("utf-8")
                     ).hexdigest(),
                 )
 
@@ -1679,12 +1680,12 @@ def execute_isolated_plugin_test(
                 # a staging directory until the worker exits successfully.
                 stage = "artifact_export"
                 if result.artifacts:
-                    if session.container_id is None:
+                    if container_id is None:
                         raise WorkerExecutionError(
                             "Worker session has no container ID for artifact export"
                         )
                     staged_export = backend._stage_artifacts(
-                        session.container_id,
+                        container_id,
                         spec,
                         result.artifacts,
                     )
