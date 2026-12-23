@@ -880,6 +880,8 @@ def test_stage_inputs_rejects_duplicate_ids_relative_paths_and_oversized_input(
     with pytest.raises(WindowsStagingError, match="absolute"):
         staging.stage_inputs(((reference, Path("relative.bin")),))
 
-    oversized = reference.model_copy(update={"size_bytes": len(payload) - 1})
+    oversized = reference.model_copy(
+        update={"input_id": "input_oversized", "size_bytes": len(payload) - 1}
+    )
     with pytest.raises(WindowsStagingError, match="exceeded its declared size"):
         staging.stage_inputs(((oversized, source),))
