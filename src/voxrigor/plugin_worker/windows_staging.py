@@ -321,6 +321,14 @@ class WindowsAppContainerStaging:
         except OSError as exc:
             raise WindowsStagingError("Could not copy a runtime/input file into staging") from exc
 
+    @staticmethod
+    def _sha256_file(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(block)
+        return digest.hexdigest()
+
     @classmethod
     def _copy_tree_without_links(cls, source: Path, destination: Path) -> None:
         """Copy a tree without following symlinks, junctions or other reparse points."""
@@ -346,7 +354,11 @@ class WindowsAppContainerStaging:
             directory_names[:] = selected_directories
 
             for name in file_names:
-                if name.endswith((".pyc", ".pyo", ".pth")):
+                if (
+                    name.endswith((".pyc", ".pyo", ".pth", ".egg-link"))
+                    or name == "direct_url.json"
+                    or name.startswith("__editable__")
+                ):
                     continue
                 source_file = current / name
                 try:
@@ -374,16 +386,10 @@ class WindowsAppContainerStaging:
                         raise WindowsStagingError(
                             "A runtime staging destination contains a non-regular path"
                         )
-                    try:
-                        with (
-                            source_file.open("rb") as input_stream,
-                            destination_file.open("wb") as output_stream,
-                        ):
-                            shutil.copyfileobj(input_stream, output_stream, length=1024 * 1024)
-                    except OSError as exc:
+                    if cls._sha256_file(source_file) != cls._sha256_file(destination_file):
                         raise WindowsStagingError(
-                            "Could not merge a runtime package into staging"
-                        ) from exc
+                            "Runtime staging found conflicting files from installed distributions"
+                        )
                 else:
                     cls._copy_regular_file(source_file, destination_file)
 
