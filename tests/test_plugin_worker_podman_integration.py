@@ -244,6 +244,7 @@ def test_real_rootless_worker_classifies_unexpected_process_crash(tmp_path: Path
     assert provenance.status == "failed"
     assert provenance.failure_type == "WorkerExecutionCrashedError"
     assert provenance.failure_stage == "plugin_execution"
+    assert provenance.exit_code == 23
     assert captured.value.exit_code == 23
     _assert_no_worker_containers_remain()
 
@@ -271,6 +272,7 @@ def test_real_rootless_worker_classifies_cgroup_oom_and_cleans_container(
     assert provenance.status == "failed"
     assert provenance.failure_type == "WorkerExecutionOOMError"
     assert provenance.failure_stage == "plugin_execution"
+    assert provenance.exit_code == 137
     _assert_no_worker_containers_remain()
 
 
