@@ -554,6 +554,7 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
             profile.close()
             profile.delete_profile()
 
+
 class _FakeWin32Function:
     def __init__(self, callback: Callable[..., int]) -> None:
         self.argtypes: object = None
@@ -598,9 +599,7 @@ def test_acl_appcontainer_sid_string_success_and_win32_failures(
         output._obj.value = 12345
         return 1
 
-    acl._advapi32 = SimpleNamespace(
-        ConvertSidToStringSidW=_FakeWin32Function(set_sid)
-    )
+    acl._advapi32 = SimpleNamespace(ConvertSidToStringSidW=_FakeWin32Function(set_sid))
     monkeypatch.setattr(ctypes, "wstring_at", lambda _pointer: "S-1-15-2-123")
 
     assert acl.appcontainer_sid_string() == "S-1-15-2-123"
@@ -671,9 +670,7 @@ def test_acl_sddl_writer_reports_conversion_set_and_free_failures(
         size._obj.value = 64
         return 1
 
-    acl._advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW = _FakeWin32Function(
-        convert
-    )
+    acl._advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW = _FakeWin32Function(convert)
     with pytest.raises(WindowsStagingError, match="SetFileSecurityW"):
         acl._set_path_sddl(tmp_path, "D:P")
 
