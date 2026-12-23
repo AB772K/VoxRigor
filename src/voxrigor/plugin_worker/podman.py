@@ -1731,6 +1731,14 @@ def execute_isolated_plugin_test(
             final_status = "timed_out"
         else:
             final_status = "failed"
+        recorded_exit_code = exit_code
+        exception_exit_code = getattr(exc, "exit_code", None)
+        if (
+            recorded_exit_code is None
+            and isinstance(exception_exit_code, int)
+            and 0 <= exception_exit_code <= 255
+        ):
+            recorded_exit_code = exception_exit_code
         try:
             provenance = _persist_worker_provenance(
                 provenance_path,
@@ -1739,7 +1747,7 @@ def execute_isolated_plugin_test(
                 status=final_status,
                 failure_stage=stage,
                 failure_type=type(exc).__name__,
-                exit_code=exit_code,
+                exit_code=recorded_exit_code,
             )
         except BaseException as provenance_exc:
             exc.add_note(
