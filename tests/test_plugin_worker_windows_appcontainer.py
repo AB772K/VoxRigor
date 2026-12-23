@@ -121,7 +121,6 @@ class _FakeAdvapi32:
         return int(self.convert_sid_success)
 
 
-
 class _FakeKernel32:
     def __init__(
         self,
@@ -204,9 +203,7 @@ class _FakeKernel32:
         self.deleted_lists.append(int(ctypes.cast(attribute_list, ctypes.c_void_p).value or 0))
 
     def LocalFree(self, pointer: object) -> int:
-        self.sid_string_frees.append(
-            int(ctypes.cast(pointer, ctypes.c_void_p).value or 0)
-        )
+        self.sid_string_frees.append(int(ctypes.cast(pointer, ctypes.c_void_p).value or 0))
         return 0
 
 
@@ -317,8 +314,6 @@ def test_appcontainer_profile_creates_and_reuses_profiles_and_frees_sids(
         _ = profile.sid
     profile.delete_profile()
     assert userenv.delete_calls == ["VoxRigor-Test"]
-
-
 
 
 
