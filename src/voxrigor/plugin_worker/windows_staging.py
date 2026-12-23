@@ -451,8 +451,6 @@ class WindowsAppContainerStaging:
 
         if self._closed:
             raise WindowsStagingError("The AppContainer staging layout is closed")
-        if os.name != "nt":
-            raise WindowsStagingError("Python runtime staging is available only on Windows")
         matches = [
             item
             for item in importlib.metadata.entry_points(group=_PLUGIN_ENTRY_POINT_GROUP)
