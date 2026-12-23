@@ -165,7 +165,7 @@ The initial Linux recovery slice now classifies container-reported OOM kills, no
 
 The current `0.1` SDK loader and normal `--plugin-config` CLI path still import and execute third-party Python code inside the host process. They do **not** imply isolation, least privilege or capability enforcement.
 
-The separate `execute_isolated_plugin_test` API uses the Linux rootless-Podman backend directly and fails closed when preflight or requested capabilities are unsupported. The experimental artifact-export implementation is on PR #26 and passed its live rootless-Podman integration gate. The API is not integrated into the CLI and does not support every SDK permission. Keep the in-process path explicitly labeled as trusted-code-only. Do not silently fall back from the isolated API to ordinary subprocess or in-process execution. Do not describe the Linux backend as production-ready until real runtime and adversarial acceptance gates pass.
+The separate `execute_isolated_plugin_test` API uses the Linux rootless-Podman backend directly and fails closed when preflight or requested capabilities are unsupported. It requires the caller to provide a new absolute `provenance_path`; there is no implicit fallback or silent provenance disablement. The API is not integrated into the CLI and does not support every SDK permission. Keep the in-process path explicitly labeled as trusted-code-only. Do not silently fall back from the isolated API to ordinary subprocess or in-process execution. Do not describe the Linux backend as production-ready until real runtime and adversarial acceptance gates pass.
 
 ## 9. Security acceptance tests
 
@@ -187,7 +187,17 @@ Before isolated execution is considered implemented, CI and backend-specific int
 
 Tests must verify enforcement from outside the worker (host-side probes and OS identity/ACL checks), not merely assert that launch arguments were constructed.
 
-## 10. References and design rationale
+## 10. Host-generated execution provenance
+
+Every call to `execute_isolated_plugin_test` requires a caller-selected absolute path for its worker execution record. The host reserves the path exclusively and writes an initial `started` record before permission validation or worker launch. As the run proceeds, the host atomically replaces that record with updated, versioned metadata. A terminal record distinguishes `succeeded`, `failed`, `cancelled` and `timed_out`; it records the failure stage and exception class without copying worker stderr or arbitrary exception text. If the host process terminates abruptly, the last durable state remains `started`, signalling an incomplete run rather than a successful one.
+
+The record captures UTC lifecycle timestamps, framework and host runtime details, backend identity/version and verified controls, the immutable worker image reference, a digest of the ephemeral container ID, plugin/test metadata, the exact granted permission labels and resource policy, staged-input identifiers and hashes, worker/protocol/API versions, a digest of the host-validated result, declared and host-published artifact references, and an exit code where available. It deliberately excludes host source paths, credentials, raw audio, biometric data and worker stderr.
+
+A SHA-256 digest covers the canonical JSON record (excluding the digest field itself). The loader verifies this digest and the schema/lifecycle constraints. The writer creates the initial file exclusively and uses same-directory temporary files plus atomic replacement for updates. The digest provides corruption/tamper detection only: an actor able to rewrite the file can recompute it. It is **not** a cryptographic signature, trusted timestamp, signed package provenance or proof that the backend's claims are truthful. Signed publisher provenance is a separate threat-model decision and remains outside this implementation.
+
+Unit tests verify schema/lifecycle rules, exclusive creation, atomic updates, digest verification, tamper detection and unsafe-path rejection. Worker supervisor tests verify success, preflight/description failures, cancellation and cancellation races; the live rootless-Podman workflow verifies provenance for successful execution, artifact publication, cancellation, process crash, cgroup OOM and external runtime loss.
+
+## 11. References and design rationale
 
 - [Python PEP 551 — Security transparency in the Python runtime](https://peps.python.org/pep-0551/) is an informational, withdrawn PEP. Its guidance explicitly cautions against trying to sandbox arbitrary code inside the Python runtime and points toward running Python inside an externally sandboxed environment. This is design guidance, not a current normative standard.
 - [Microsoft — Windows 11 application isolation](https://learn.microsoft.com/en-us/windows/security/book/application-security-application-isolation) describes Win32 isolation based on AppContainer, low integrity and explicit resource capabilities.
