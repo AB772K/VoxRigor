@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import hashlib
 import importlib.metadata
+import os
 import sys
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from voxrigor.plugin_worker.protocol import StagedInputReference
+from voxrigor.plugin_worker.isolation import IsolationPolicy
+from voxrigor.plugin_worker.windows_appcontainer import WindowsAppContainerProfile
+from voxrigor.plugin_worker.windows_process import WindowsAppContainerProcess
 from voxrigor.plugin_worker.windows_staging import (
     WindowsAppContainerAcl,
     WindowsAppContainerStaging,
@@ -242,3 +247,92 @@ def test_staging_close_is_idempotent(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     assert not staging.root.exists()
     assert staging._closed is True
+
+@pytest.mark.skipif(os.name != "nt", reason="Native AppContainer ACL probe requires Windows")
+def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
+    tmp_path: Path,
+) -> None:
+    system_root = os.environ["SYSTEMROOT"]
+    system32 = Path(system_root) / "System32"
+    command_processor = system32 / "cmd.exe"
+    profile = WindowsAppContainerProfile(f"VoxRigor-ACL-{uuid.uuid4().hex[:12]}")
+    staging: WindowsAppContainerStaging | None = None
+    try:
+        staging = WindowsAppContainerStaging(profile)
+        runtime_marker = staging.runtime / "runtime-marker.txt"
+        runtime_marker.write_text("runtime-readable", encoding="utf-8")
+
+        host_input = tmp_path / "host-input.txt"
+        host_input.write_text("input-readable", encoding="utf-8")
+        input_bytes = host_input.read_bytes()
+        input_reference = StagedInputReference(
+            input_id="input_native",
+            sha256=hashlib.sha256(input_bytes).hexdigest(),
+            size_bytes=len(input_bytes),
+            media_kind="text",
+            display_name="input.txt",
+        )
+        staged_input = staging.stage_inputs(((input_reference, host_input),))[0]
+
+        host_only_sentinel = staging.root / "host-only-secret.txt"
+        host_only_sentinel.write_text("host-secret-value", encoding="utf-8")
+        output_file = staging.output / "approved-output.txt"
+
+        environment = {
+            "SystemRoot": system_root,
+            "WINDIR": system_root,
+            "PATH": str(system32),
+        }
+
+        def run_in_appcontainer(command_text: str) -> tuple[int, str, str]:
+            with WindowsAppContainerProcess(
+                profile,
+                (
+                    str(command_processor),
+                    "/d",
+                    "/c",
+                    command_text,
+                ),
+                cwd=str(system32),
+                environment=environment,
+                policy=IsolationPolicy(
+                    wall_time_seconds=20,
+                    cpu_time_seconds=15,
+                    memory_bytes=268_435_456,
+                    process_count=2,
+                ),
+            ) as process:
+                exit_code = process.wait(timeout_seconds=15)
+                stdout = process.stdout.read().decode("utf-8", errors="replace")
+                stderr = process.stderr.read().decode("utf-8", errors="replace")
+                return exit_code, stdout, stderr
+
+        allowed_command = (
+            f'type "{runtime_marker}" & type "{staged_input}" '
+            f'& echo output-approved>"{output_file}"'
+        )
+        allowed_exit, allowed_stdout, allowed_stderr = run_in_appcontainer(allowed_command)
+        assert allowed_exit == 0, allowed_stderr
+        assert "runtime-readable" in allowed_stdout
+        assert "input-readable" in allowed_stdout
+        assert output_file.read_text(encoding="utf-8").strip() == "output-approved"
+
+        denied_write_command = (
+            f'echo modified>"{staged_input}" & echo modified>"{runtime_marker}"'
+        )
+        _, _, denied_write_stderr = run_in_appcontainer(denied_write_command)
+        assert staged_input.read_text(encoding="utf-8") == "input-readable"
+        assert runtime_marker.read_text(encoding="utf-8") == "runtime-readable"
+        assert "Access is denied" in denied_write_stderr or not denied_write_stderr
+
+        denied_read_exit, denied_read_stdout, _ = run_in_appcontainer(
+            f'type "{host_only_sentinel}"'
+        )
+        assert denied_read_exit != 0
+        assert "host-secret-value" not in denied_read_stdout
+        assert host_only_sentinel.read_text(encoding="utf-8") == "host-secret-value"
+    finally:
+        if staging is not None:
+            staging.close()
+        profile.close()
+        profile.delete_profile()
