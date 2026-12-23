@@ -183,6 +183,8 @@ def _load_plugin(
 
 
 def _staged_test_inputs(request: WorkerExecuteRequest) -> tuple[StagedTestInput, ...]:
+    if not request.staged_inputs:
+        return ()
     staged: list[StagedTestInput] = []
     input_root = _worker_inputs_directory()
     for reference in request.staged_inputs:
