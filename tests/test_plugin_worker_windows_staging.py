@@ -361,15 +361,12 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
             "PATH": str(system32),
         }
 
-        def run_in_appcontainer(command_text: str) -> tuple[int, str, str]:
+        def run_in_appcontainer(script_name: str, script: str) -> tuple[int, str, str]:
+            script_path = staging.output / script_name
+            script_path.write_text("@echo off\\r\\n" + script, encoding="utf-8")
             with WindowsAppContainerProcess(
                 profile,
-                (
-                    str(command_processor),
-                    "/d",
-                    "/c",
-                    command_text,
-                ),
+                (str(command_processor), "/d", "/c", str(script_path)),
                 cwd=str(system32),
                 environment=environment,
                 policy=IsolationPolicy(
@@ -386,24 +383,33 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
                 stderr = process.stderr.read().decode("utf-8", errors="replace")
                 return exit_code, stdout, stderr
 
-        allowed_command = (
-            f'type "{runtime_marker}" & type "{staged_input}" '
-            f'& echo output-approved>"{output_file}"'
+        allowed_script = (
+            f'type "{runtime_marker}"\\r\\n'
+            f'type "{staged_input}"\\r\\n'
+            f'echo output-approved>"{output_file}"\\r\\n'
         )
-        allowed_exit, allowed_stdout, allowed_stderr = run_in_appcontainer(allowed_command)
+        allowed_exit, allowed_stdout, allowed_stderr = run_in_appcontainer(
+            "allowed-probe.cmd", allowed_script
+        )
         assert allowed_exit == 0, allowed_stderr
         assert "runtime-readable" in allowed_stdout
         assert "input-readable" in allowed_stdout
         assert output_file.read_text(encoding="utf-8").strip() == "output-approved"
 
-        denied_write_command = f'echo modified>"{staged_input}" & echo modified>"{runtime_marker}"'
-        _, _, denied_write_stderr = run_in_appcontainer(denied_write_command)
+        denied_write_script = (
+            f'echo modified>"{staged_input}"\\r\\n'
+            f'echo modified>"{runtime_marker}"\\r\\n'
+        )
+        _, _, denied_write_stderr = run_in_appcontainer(
+            "denied-write-probe.cmd", denied_write_script
+        )
         assert staged_input.read_text(encoding="utf-8") == "input-readable"
         assert runtime_marker.read_text(encoding="utf-8") == "runtime-readable"
         assert "modified" not in denied_write_stderr
 
         denied_read_exit, denied_read_stdout, _ = run_in_appcontainer(
-            f'type "{host_only_sentinel}"'
+            "denied-read-probe.cmd",
+            f'type "{host_only_sentinel}"\\r\\n',
         )
         assert denied_read_exit != 0
         assert "host-secret-value" not in denied_read_stdout
@@ -416,9 +422,29 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
         try:
             winreg.SetValueEx(registry_key, "Secret", 0, winreg.REG_SZ, "registry-secret")
             reg_executable = system32 / "reg.exe"
-            registry_exit, registry_stdout, _ = run_in_appcontainer(
-                f'"{reg_executable}" query "HKCU\\{registry_path}" /v Secret'
-            )
+            with WindowsAppContainerProcess(
+                profile,
+                (
+                    str(reg_executable),
+                    "query",
+                    f"HKCU\\{registry_path}",
+                    "/v",
+                    "Secret",
+                ),
+                cwd=str(system32),
+                environment=environment,
+                policy=IsolationPolicy(
+                    wall_time_seconds=20,
+                    cpu_time_seconds=15,
+                    memory_bytes=268_435_456,
+                    process_count=2,
+                ),
+            ) as registry_process:
+                registry_exit = registry_process.wait(timeout_seconds=15)
+                assert registry_process.stdout is not None
+                registry_stdout = registry_process.stdout.read().decode(
+                    "utf-8", errors="replace"
+                )
             assert registry_exit != 0
             assert "registry-secret" not in registry_stdout
         finally:
@@ -504,11 +530,12 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
                 process_count=4,
             ),
         ) as process:
-            assert process.wait(timeout_seconds=20) == 0
+            exit_code = process.wait(timeout_seconds=20)
             assert process.stdout is not None
             assert process.stderr is not None
             stdout = process.stdout.read().decode("utf-8", errors="replace")
             stderr = process.stderr.read().decode("utf-8", errors="replace")
+        assert exit_code == 0, f"staged Python exited {exit_code}; stdout={stdout!r}; stderr={stderr!r}"
         assert "plugin-runtime-ok" in stdout, stderr
         assert "network-denied" in stdout, stdout
 
