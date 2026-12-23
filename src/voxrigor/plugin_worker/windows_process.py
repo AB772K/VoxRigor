@@ -274,15 +274,42 @@ def _verify_appcontainer_token(
                 "The worker token is not an AppContainer; refusing to resume it"
             )
 
-        appcontainer_info = _TokenAppContainerInformation()
+        appcontainer_required = ctypes.c_uint32()
+        sid_size_query_succeeded = advapi32.GetTokenInformation(
+            token,
+            _TOKEN_APPCONTAINER_SID,
+            None,
+            0,
+            ctypes.byref(appcontainer_required),
+        )
+        if sid_size_query_succeeded:
+            raise WindowsAppContainerProcessError(
+                "The AppContainer SID size query unexpectedly succeeded"
+            )
+        if get_last_error() != _ERROR_INSUFFICIENT_BUFFER:
+            raise _win32_error("GetTokenInformation(TokenAppContainerSid size query)")
+        if appcontainer_required.value < ctypes.sizeof(_TokenAppContainerInformation):
+            raise WindowsAppContainerProcessError(
+                "The worker AppContainer SID response was smaller than its native structure"
+            )
+
+        appcontainer_buffer = ctypes.create_string_buffer(appcontainer_required.value)
         if not advapi32.GetTokenInformation(
             token,
             _TOKEN_APPCONTAINER_SID,
-            ctypes.byref(appcontainer_info),
-            ctypes.sizeof(appcontainer_info),
+            appcontainer_buffer,
+            appcontainer_required.value,
             ctypes.byref(returned),
         ):
             raise _win32_error("GetTokenInformation(TokenAppContainerSid)")
+        if returned.value < ctypes.sizeof(_TokenAppContainerInformation):
+            raise WindowsAppContainerProcessError(
+                "The worker AppContainer SID response was truncated"
+            )
+        appcontainer_info = ctypes.cast(
+            appcontainer_buffer,
+            ctypes.POINTER(_TokenAppContainerInformation),
+        ).contents
         if not appcontainer_info.AppContainerSid or not advapi32.EqualSid(
             appcontainer_info.AppContainerSid,
             ctypes.c_void_p(profile.sid),
