@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
