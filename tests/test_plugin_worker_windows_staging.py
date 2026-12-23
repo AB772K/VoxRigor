@@ -347,3 +347,81 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
             staging.close()
         profile.close()
         profile.delete_profile()
+
+@pytest.mark.skipif(os.name != "nt", reason="Native staged Python launch requires Windows")
+def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    class _EntryPoint:
+        name = "demo.voice"
+        module = "demo_voice.plugin"
+
+    plugin_source = tmp_path / "plugin-source"
+    plugin_package = plugin_source / "demo_voice"
+    plugin_package.mkdir(parents=True)
+    (plugin_package / "__init__.py").write_text("", encoding="utf-8")
+    (plugin_package / "plugin.py").write_text(
+        "PLUGIN_RUNTIME_MARKER = 'plugin-runtime-ok'\n",
+        encoding="utf-8",
+    )
+
+    metadata_root = tmp_path / "site-packages"
+    distribution_metadata = metadata_root / "demo_voice_plugin-1.0.dist-info"
+    distribution_metadata.mkdir(parents=True)
+    (distribution_metadata / "entry_points.txt").write_text(
+        "[voxrigor.plugins]\n"
+        "demo.voice = demo_voice.plugin:create_plugin\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_kwargs: [_EntryPoint()])
+    monkeypatch.setattr(sys, "path", [str(plugin_source)])
+    monkeypatch.setattr(
+        "voxrigor.plugin_worker.windows_staging.site.getsitepackages",
+        lambda: [str(metadata_root)],
+    )
+
+    profile = WindowsAppContainerProfile(f"VoxRigor-Runtime-{uuid.uuid4().hex[:12]}")
+    staging: WindowsAppContainerStaging | None = None
+    process: WindowsAppContainerProcess | None = None
+    try:
+        staging = WindowsAppContainerStaging(profile)
+        python_executable = staging.stage_python_runtime("demo.voice")
+        environment = staging.layout.worker_environment()
+        command = (
+            str(python_executable),
+            "-c",
+            (
+                "import voxrigor; "
+                "from demo_voice.plugin import PLUGIN_RUNTIME_MARKER; "
+                "print(PLUGIN_RUNTIME_MARKER)"
+            ),
+        )
+        process = WindowsAppContainerProcess(
+            profile,
+            command,
+            cwd=str(staging.runtime),
+            environment=environment,
+            policy=IsolationPolicy(
+                wall_time_seconds=30,
+                cpu_time_seconds=20,
+                memory_bytes=536_870_912,
+                process_count=4,
+            ),
+        )
+        assert process.wait(timeout_seconds=20) == 0
+        assert process.stdout is not None
+        assert process.stderr is not None
+        stdout = process.stdout.read().decode("utf-8", errors="replace")
+        stderr = process.stderr.read().decode("utf-8", errors="replace")
+        assert "plugin-runtime-ok" in stdout, stderr
+    finally:
+        if process is not None:
+            process.close()
+        try:
+            if staging is not None:
+                staging.close()
+        finally:
+            profile.close()
+            profile.delete_profile()
