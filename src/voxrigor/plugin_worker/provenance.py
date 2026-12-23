@@ -68,13 +68,16 @@ class WorkerExecutionProvenance(BaseModel):
     worker_version: str | None = Field(default=None, max_length=64)
     plugin_api_version: str | None = Field(default=None, max_length=32)
 
-    result_status: Literal[
-        "vulnerable",
-        "no_issue_observed",
-        "inconclusive",
-        "unsupported",
-        "execution_error",
-    ] | None = None
+    result_status: (
+        Literal[
+            "vulnerable",
+            "no_issue_observed",
+            "inconclusive",
+            "unsupported",
+            "execution_error",
+        ]
+        | None
+    ) = None
     result_sha256: str | None = Field(default=None, pattern=_SHA256_PATTERN)
     declared_artifacts: tuple[WorkerArtifactReference, ...] = Field(default=(), max_length=32)
     published_artifacts: tuple[WorkerArtifactReference, ...] = Field(default=(), max_length=32)
@@ -157,9 +160,7 @@ def write_worker_execution_provenance(
 
     if not path.is_absolute():
         raise ValueError("provenance_path must be an absolute path")
-    provenance = WorkerExecutionProvenance.model_validate(
-        provenance.model_dump(mode="json")
-    )
+    provenance = WorkerExecutionProvenance.model_validate(provenance.model_dump(mode="json"))
     if provenance.record_sha256 is None:
         raise ValueError("worker provenance must be sealed before writing")
     if create and expected_current_sha256 is not None:
@@ -232,9 +233,7 @@ def load_worker_execution_provenance(path: Path) -> WorkerExecutionProvenance:
     try:
         if path.is_symlink() or not path.is_file():
             raise WorkerProvenanceError("The worker provenance path is missing or unsafe")
-        provenance = WorkerExecutionProvenance.model_validate_json(
-            path.read_text(encoding="utf-8")
-        )
+        provenance = WorkerExecutionProvenance.model_validate_json(path.read_text(encoding="utf-8"))
         if provenance.record_sha256 is None:
             raise WorkerProvenanceError("The worker provenance record has no integrity digest")
         return provenance
