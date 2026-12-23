@@ -199,9 +199,7 @@ def _staged_test_inputs(request: WorkerExecuteRequest) -> tuple[StagedTestInput,
             or stat.S_ISLNK(metadata.st_mode)
             or attributes & _FILE_ATTRIBUTE_REPARSE_POINT
         ):
-            raise WorkerBootstrapError(
-                "A declared staged input is not available as a regular file"
-            )
+            raise WorkerBootstrapError("A declared staged input is not available as a regular file")
         if metadata.st_size != reference.size_bytes:
             raise WorkerBootstrapError(
                 "A staged input size differs from its host-verified metadata"
