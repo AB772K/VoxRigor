@@ -260,6 +260,7 @@ def _verify_appcontainer_token(
         raise WindowsAppContainerProcessError("OpenProcessToken returned a null token handle")
     try:
         returned = ctypes.c_uint32()
+        get_last_error = cast(Any, getattr(ctypes, "get_last_error", lambda: 0))
         is_appcontainer = ctypes.c_uint32()
         if not advapi32.GetTokenInformation(
             token,
@@ -330,7 +331,6 @@ def _verify_appcontainer_token(
             raise WindowsAppContainerProcessError(
                 "The worker token integrity-size query unexpectedly succeeded"
             )
-        get_last_error = cast(Any, getattr(ctypes, "get_last_error", lambda: 0))
         if get_last_error() != _ERROR_INSUFFICIENT_BUFFER:
             raise _win32_error("GetTokenInformation(TokenIntegrityLevel size query)")
         if required.value < ctypes.sizeof(_TokenMandatoryLabel):
