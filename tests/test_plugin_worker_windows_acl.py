@@ -9,10 +9,10 @@ import pytest
 
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.windows_acl import (
-    WindowsAppContainerAcl,
-    WindowsAppContainerAclError,
     _APPCONTAINER_READ_EXECUTE,
     _FILE_ALL_ACCESS,
+    WindowsAppContainerAcl,
+    WindowsAppContainerAclError,
     _iter_regular_tree,
 )
 from voxrigor.plugin_worker.windows_appcontainer import WindowsAppContainerProfile
