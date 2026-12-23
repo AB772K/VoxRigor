@@ -62,9 +62,7 @@ def test_provenance_seal_and_load_round_trip(tmp_path: Path) -> None:
             }
         )
     )
-    write_worker_execution_provenance(
-        path, finished, expected_current_sha256=started.record_sha256
-    )
+    write_worker_execution_provenance(path, finished, expected_current_sha256=started.record_sha256)
 
     loaded_finished = load_worker_execution_provenance(path)
     assert loaded_finished == finished
