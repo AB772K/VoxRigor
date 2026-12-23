@@ -122,10 +122,10 @@ def _iter_regular_tree(root: Path) -> Iterator[tuple[Path, bool]]:
         raise ValueError("staging root must be an absolute pathlib.Path")
     if root == Path(root.anchor):
         raise ValueError("staging root must not be a filesystem volume root")
+    if not root.exists() or not root.is_dir():
+        raise ValueError("staging root must be an existing directory")
     if _is_reparse_point(root):
         raise WindowsAppContainerAclError("Staging roots must not be reparse points")
-    if not root.is_dir():
-        raise ValueError("staging root must be an existing directory")
 
     stack: list[Path] = [root]
     while stack:
