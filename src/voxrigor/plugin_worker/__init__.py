@@ -26,6 +26,12 @@ from voxrigor.plugin_worker.protocol import (
     read_worker_message,
     write_worker_message,
 )
+from voxrigor.plugin_worker.provenance import (
+    WorkerExecutionProvenance,
+    WorkerProvenanceError,
+    load_worker_execution_provenance,
+    write_worker_execution_provenance,
+)
 
 __all__ = [
     "HostStagedInput",
@@ -38,10 +44,14 @@ __all__ = [
     "IsolationPolicy",
     "IsolationReadiness",
     "WorkerExecutionError",
+    "WorkerExecutionProvenance",
+    "WorkerProvenanceError",
     "WorkerExecutionSpec",
+    "load_worker_execution_provenance",
     "WorkerProtocolError",
     "read_worker_message",
     "execute_isolated_plugin_test",
     "verify_isolation_backend",
+    "write_worker_execution_provenance",
     "write_worker_message",
 ]

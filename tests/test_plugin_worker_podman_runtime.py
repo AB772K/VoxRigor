@@ -54,6 +54,7 @@ from voxrigor.plugin_worker.protocol import (
     WorkerShutdownResponse,
     encode_worker_frame,
 )
+from voxrigor.plugin_worker.provenance import load_worker_execution_provenance
 from voxrigor.plugins import PLUGIN_API_VERSION, PluginMetadata, PluginPermission
 
 IMAGE = "registry.example.invalid/voxrigor-worker@sha256:" + "a" * 64
@@ -741,6 +742,7 @@ def test_worker_session_wait_reports_timeout() -> None:
 
 def test_execute_isolated_plugin_test_completes_host_worker_exchange(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     backend = _backend()
     fake = _FakeSession()
@@ -756,8 +758,20 @@ def test_execute_isolated_plugin_test_completes_host_worker_exchange(
     )
     monkeypatch.setattr(backend, "launch", lambda _spec: fake)
 
-    description, result, artifacts = execute_isolated_plugin_test(backend, _spec())
+    provenance_path = tmp_path / "success.json"
+    description, result, artifacts = execute_isolated_plugin_test(
+        backend, _spec(), provenance_path=provenance_path
+    )
 
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "succeeded"
+    assert provenance.backend_verified is True
+    assert provenance.backend_runtime_version == "test"
+    assert provenance.worker_version == "0.2.0"
+    assert provenance.plugin_name == "Demo voice plugin"
+    assert provenance.result_status == result.status.value
+    assert provenance.result_sha256 is not None
+    assert provenance.exit_code == 0
     assert description.metadata.plugin_id == "demo.voice"
     assert result.status is ResultStatus.NO_ISSUE_OBSERVED
     assert result.measurements == {"passed": True}
@@ -772,6 +786,7 @@ def test_execute_isolated_plugin_test_completes_host_worker_exchange(
 
 def test_execute_isolated_plugin_test_rejects_worker_description_failure(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     backend = _backend()
     failure = WorkerFailure(request_id=REQUEST_ID, code="plugin_load_error", message="failed")
@@ -788,13 +803,19 @@ def test_execute_isolated_plugin_test_rejects_worker_description_failure(
     )
     monkeypatch.setattr(backend, "launch", lambda _spec: fake)
 
+    provenance_path = tmp_path / "description-failure.json"
     with pytest.raises(WorkerExecutionError, match="plugin_load_error"):
-        execute_isolated_plugin_test(backend, _spec())
+        execute_isolated_plugin_test(backend, _spec(), provenance_path=provenance_path)
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_stage == "plugin_description"
+    assert provenance.failure_type == "WorkerExecutionError"
     assert fake.closed is True
 
 
 def test_execute_isolated_plugin_test_rejects_unverified_backend(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     backend = _backend()
     monkeypatch.setattr(
@@ -807,12 +828,17 @@ def test_execute_isolated_plugin_test_rejects_unverified_backend(
             enforced_controls=(),
         ),
     )
+    provenance_path = tmp_path / "unverified-backend.json"
     with pytest.raises(PodmanBackendError, match="did not verify"):
-        execute_isolated_plugin_test(backend, _spec())
+        execute_isolated_plugin_test(backend, _spec(), provenance_path=provenance_path)
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_stage == "isolation_preflight"
 
 
 def test_execute_isolated_plugin_test_rejects_bad_worker_response_ids(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     backend = _backend()
 
@@ -838,12 +864,17 @@ def test_execute_isolated_plugin_test_rejects_bad_worker_response_ids(
         ),
     )
     monkeypatch.setattr(backend, "launch", lambda _spec: fake)
+    provenance_path = tmp_path / "bad-response-id.json"
     with pytest.raises(WorkerExecutionError, match="description response"):
-        execute_isolated_plugin_test(backend, _spec())
+        execute_isolated_plugin_test(backend, _spec(), provenance_path=provenance_path)
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_stage == "plugin_description"
 
 
 def test_execute_isolated_plugin_test_sends_cooperative_cancel_and_discards_result(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     backend = _backend()
 
@@ -876,9 +907,13 @@ def test_execute_isolated_plugin_test_sends_cooperative_cancel_and_discards_resu
         execute_isolated_plugin_test(
             backend,
             _spec(),
+            provenance_path=tmp_path / "cooperative-cancel.json",
             cancellation_event=cancellation_event,
         )
 
+    provenance = load_worker_execution_provenance(tmp_path / "cooperative-cancel.json")
+    assert provenance.status == "cancelled"
+    assert provenance.failure_stage == "plugin_execution"
     assert any(isinstance(item, WorkerCancelRequest) for item in fake.sent)
     assert not any(isinstance(item, WorkerShutdownRequest) for item in fake.sent)
     assert fake.closed is True
@@ -886,6 +921,7 @@ def test_execute_isolated_plugin_test_sends_cooperative_cancel_and_discards_resu
 
 def test_execute_isolated_plugin_test_terminates_non_cooperative_worker_after_grace(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     backend = _backend()
 
@@ -927,15 +963,20 @@ def test_execute_isolated_plugin_test_terminates_non_cooperative_worker_after_gr
         execute_isolated_plugin_test(
             backend,
             _spec(),
+            provenance_path=tmp_path / "non-cooperative-cancel.json",
             cancellation_event=cancellation_event,
         )
 
+    provenance = load_worker_execution_provenance(tmp_path / "non-cooperative-cancel.json")
+    assert provenance.status == "cancelled"
+    assert provenance.failure_stage == "plugin_execution"
     assert any(isinstance(item, WorkerCancelRequest) for item in fake.sent)
     assert fake.closed is True
 
 
 def test_execute_isolated_plugin_test_discards_result_when_cancel_is_requested_during_receive(
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     backend = _backend()
     cancellation_event = threading.Event()
@@ -964,9 +1005,12 @@ def test_execute_isolated_plugin_test_discards_result_when_cancel_is_requested_d
         execute_isolated_plugin_test(
             backend,
             _spec(),
+            provenance_path=tmp_path / "cancel-race.json",
             cancellation_event=cancellation_event,
         )
 
+    provenance = load_worker_execution_provenance(tmp_path / "cancel-race.json")
+    assert provenance.status == "cancelled"
     assert fake.closed is True
 
 
