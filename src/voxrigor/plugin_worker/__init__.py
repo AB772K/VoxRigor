@@ -11,12 +11,6 @@ from voxrigor.plugin_worker.isolation import (
     IsolationReadiness,
     verify_isolation_backend,
 )
-from voxrigor.plugin_worker.provenance import (
-    WorkerExecutionProvenance,
-    WorkerProvenanceError,
-    load_worker_execution_provenance,
-    write_worker_execution_provenance,
-)
 from voxrigor.plugin_worker.podman import (
     HostStagedInput,
     PodmanBackendError,
@@ -31,6 +25,12 @@ from voxrigor.plugin_worker.protocol import (
     WorkerProtocolError,
     read_worker_message,
     write_worker_message,
+)
+from voxrigor.plugin_worker.provenance import (
+    WorkerExecutionProvenance,
+    WorkerProvenanceError,
+    load_worker_execution_provenance,
+    write_worker_execution_provenance,
 )
 
 __all__ = [
