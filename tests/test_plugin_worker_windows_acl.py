@@ -112,9 +112,11 @@ def test_native_appcontainer_acl_grants_read_execute_but_denies_file_write() -> 
     process: WindowsAppContainerProcess | None = None
 
     try:
+        profile_local_data = Path(profile.local_data_folder())
+        profile_local_data.mkdir(parents=True, exist_ok=True)
         temporary = tempfile.TemporaryDirectory(
             prefix="VoxRigor-Staging-",
-            dir=profile.local_data_folder(),
+            dir=profile_local_data,
         )
         root = Path(temporary.name) / "readonly"
         root.mkdir()
