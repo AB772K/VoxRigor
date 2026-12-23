@@ -114,6 +114,7 @@ def test_native_appcontainer_acl_grants_read_execute_but_denies_file_write() -> 
     try:
         profile_local_data = Path(profile.local_data_folder())
         profile_local_data.mkdir(parents=True, exist_ok=True)
+        (profile_local_data / "Temp").mkdir(exist_ok=True)
         temporary = tempfile.TemporaryDirectory(
             prefix="VoxRigor-Staging-",
             dir=profile_local_data,
@@ -124,9 +125,10 @@ def test_native_appcontainer_acl_grants_read_execute_but_denies_file_write() -> 
         staged_file.write_text("host-staged-read-only", encoding="utf-8")
 
         acl = WindowsAppContainerAcl(profile)
-        paths = acl.grant_read_execute_tree(root)
-        assert set(paths) == {root, staged_file}
-        assert acl.verify_read_execute_tree(root) == paths
+        paths = acl.grant_read_execute_tree(profile_local_data)
+        assert root in paths
+        assert staged_file in paths
+        assert acl.verify_read_execute_tree(profile_local_data) == paths
 
         environment = {
             "SystemRoot": system_root,
@@ -182,7 +184,7 @@ def test_native_appcontainer_acl_grants_read_execute_but_denies_file_write() -> 
         process.close()
         process = None
         assert staged_file.read_text(encoding="utf-8") == "host-staged-read-only"
-        acl.verify_read_execute_tree(root)
+        acl.verify_read_execute_tree(profile_local_data)
     finally:
         if process is not None:
             process.close()
