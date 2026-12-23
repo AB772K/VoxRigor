@@ -1545,6 +1545,7 @@ def test_worker_session_reports_cleanup_failure_with_specific_error(
         session.close()
     assert not Path(directory.name).exists()
 
+
 def test_worker_session_can_retry_after_transient_cleanup_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
