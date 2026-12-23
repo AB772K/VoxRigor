@@ -155,3 +155,52 @@ def test_provenance_rejects_naive_timestamps() -> None:
 
     with pytest.raises(ValidationError, match="timezone-aware"):
         WorkerExecutionProvenance.model_validate(payload)
+
+def test_provenance_update_requires_existing_reserved_file(tmp_path: Path) -> None:
+    record = seal_worker_execution_provenance(_record())
+
+    with pytest.raises(WorkerProvenanceError, match="missing or unsafe"):
+        write_worker_execution_provenance(tmp_path / "missing.json", record)
+
+
+def test_provenance_update_rejects_symlink_destination(tmp_path: Path) -> None:
+    target = tmp_path / "target.json"
+    target.write_text("{}", encoding="utf-8")
+    link = tmp_path / "provenance.json"
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("Symlink creation is unavailable on this platform")
+
+    record = seal_worker_execution_provenance(_record())
+    with pytest.raises(WorkerProvenanceError, match="missing or unsafe"):
+        write_worker_execution_provenance(link, record)
+
+
+def test_provenance_atomic_update_cleans_temporary_file_on_replace_error(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "worker-provenance.json"
+    record = seal_worker_execution_provenance(_record())
+    write_worker_execution_provenance(path, record, create=True)
+    before = path.read_bytes()
+
+    def fail_replace(*_args: object) -> None:
+        raise OSError("simulated atomic replace failure")
+
+    monkeypatch.setattr("voxrigor.plugin_worker.provenance.os.replace", fail_replace)
+    updated = seal_worker_execution_provenance(
+        record.model_copy(
+            update={
+                "record_sha256": None,
+                "backend_runtime_version": "test-runtime",
+            }
+        )
+    )
+
+    with pytest.raises(WorkerProvenanceError, match="Could not persist worker provenance"):
+        write_worker_execution_provenance(path, updated)
+
+    assert path.read_bytes() == before
+    assert list(tmp_path.glob(".worker-provenance.json.*.tmp")) == []
