@@ -192,9 +192,7 @@ def _staged_test_inputs(request: WorkerExecuteRequest) -> tuple[StagedTestInput,
         try:
             metadata = path.lstat()
         except OSError as exc:
-            raise WorkerBootstrapError(
-                "A declared staged input is not available as a regular file"
-            ) from exc
+            raise WorkerBootstrapError("A declared staged input is not available as a regular file") from exc
         attributes = getattr(metadata, "st_file_attributes", 0)
         if (
             not stat.S_ISREG(metadata.st_mode)
