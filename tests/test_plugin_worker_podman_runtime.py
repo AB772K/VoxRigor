@@ -22,7 +22,6 @@ from voxrigor.plugin_worker.isolation import (
     IsolationPolicy,
     IsolationReadiness,
 )
-from voxrigor.plugin_worker.provenance import load_worker_execution_provenance
 from voxrigor.plugin_worker.podman import (
     HostStagedInput,
     PodmanBackendError,
@@ -55,6 +54,7 @@ from voxrigor.plugin_worker.protocol import (
     WorkerShutdownResponse,
     encode_worker_frame,
 )
+from voxrigor.plugin_worker.provenance import load_worker_execution_provenance
 from voxrigor.plugins import PLUGIN_API_VERSION, PluginMetadata, PluginPermission
 
 IMAGE = "registry.example.invalid/voxrigor-worker@sha256:" + "a" * 64
