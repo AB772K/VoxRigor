@@ -316,7 +316,6 @@ def test_appcontainer_profile_creates_and_reuses_profiles_and_frees_sids(
     assert userenv.delete_calls == ["VoxRigor-Test"]
 
 
-
 def test_appcontainer_profile_resolves_and_frees_its_local_data_folder(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
