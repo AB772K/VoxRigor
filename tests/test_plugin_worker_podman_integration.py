@@ -385,6 +385,9 @@ def test_real_rootless_worker_surfaces_cleanup_failure_and_preserves_failure_rec
         project_name="Real rootless worker cleanup-failure recovery probe",
     )
     provenance_path = tmp_path / "cleanup-failure-probe.json"
+    # Run the real runtime preflight before injecting the worker-removal failure.
+    readiness = backend.preflight(spec.policy)
+    monkeypatch.setattr(backend, "preflight", lambda _policy: readiness)
     removal_attempts: list[str] = []
 
     def fail_removal(container_id: str) -> None:
