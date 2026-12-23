@@ -156,7 +156,7 @@ def _iter_regular_tree(root: Path) -> Iterator[tuple[Path, bool]]:
 def _configure_acl_apis(kernel32: Any, advapi32: Any) -> None:
     """Set pointer-safe signatures for the ACL and token APIs used here."""
 
-    signatures = (
+    signatures: tuple[tuple[Any, str, list[Any], Any], ...] = (
         (kernel32, "GetCurrentProcess", [], ctypes.c_void_p),
         (
             advapi32,
