@@ -260,6 +260,8 @@ class WindowsAppContainerStaging:
             raise WindowsStagingError("The OS-resolved AppContainer profile path is not absolute")
         try:
             profile_data.mkdir(parents=True, exist_ok=True)
+            self.acl._assert_plain_path(profile_data, directory=True)
+            self.acl.apply_directory(profile_data, "traverse")
             self.temp_directory = profile_data / "Temp"
             self.temp_directory.mkdir(exist_ok=True)
         except OSError as exc:
