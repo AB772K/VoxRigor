@@ -14,7 +14,9 @@ import pytest
 
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.podman import (
+    PodmanBackendError,
     RootlessPodmanBackend,
+    WorkerCleanupError,
     WorkerExecutionCancelled,
     WorkerExecutionCrashedError,
     WorkerExecutionOOMError,
@@ -276,8 +278,11 @@ def test_real_rootless_worker_classifies_cgroup_oom_and_cleans_container(
     _assert_no_worker_containers_remain()
 
 
-def _remove_worker_container_during_execution(worker_future: Future[object]) -> None:
-    """Remove the active worker container to simulate external runtime loss."""
+def _remove_worker_container_during_execution(
+    worker_future: Future[object],
+    provenance_path: Path,
+) -> None:
+    """Remove the worker only after its handshake and plugin description complete."""
 
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
@@ -285,6 +290,7 @@ def _remove_worker_container_during_execution(worker_future: Future[object]) -> 
             worker_future.result()
             raise AssertionError("Worker completed before the runtime-loss probe")
 
+        provenance = load_worker_execution_provenance(provenance_path)
         completed = subprocess.run(
             [
                 "podman",
@@ -301,7 +307,14 @@ def _remove_worker_container_during_execution(worker_future: Future[object]) -> 
         )
         assert completed.returncode == 0, completed.stderr
         container_ids = completed.stdout.split()
-        if container_ids:
+        # plugin_name is written by the host only after a valid hello and
+        # description response. The following execution request is then sent;
+        # briefly allow the non-cooperative probe to enter its test body.
+        if container_ids and provenance.plugin_name is not None:
+            time.sleep(0.5)
+            if worker_future.done():
+                worker_future.result()
+                raise AssertionError("Worker completed before the runtime-loss probe")
             removed = subprocess.run(
                 ["podman", "rm", "--force", "--volumes", container_ids[0]],
                 capture_output=True,
@@ -313,7 +326,9 @@ def _remove_worker_container_during_execution(worker_future: Future[object]) -> 
             return
         time.sleep(0.2)
 
-    raise AssertionError("No active worker container appeared for the runtime-loss probe")
+    raise AssertionError(
+        "The worker did not complete its handshake and plugin description before the runtime-loss probe"
+    )
 
 
 def test_real_rootless_worker_classifies_external_container_removal(tmp_path: Path) -> None:
@@ -333,7 +348,7 @@ def test_real_rootless_worker_classifies_external_container_removal(tmp_path: Pa
             spec,
             provenance_path=provenance_path,
         )
-        _remove_worker_container_during_execution(worker_future)
+        _remove_worker_container_during_execution(worker_future, provenance_path)
         with pytest.raises(WorkerRuntimeLostError):
             worker_future.result(timeout=20)
 
@@ -341,4 +356,87 @@ def test_real_rootless_worker_classifies_external_container_removal(tmp_path: Pa
     assert provenance.status == "failed"
     assert provenance.failure_type == "WorkerRuntimeLostError"
     assert provenance.failure_stage == "plugin_execution"
+    _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_timeout_terminates_noncooperative_plugin(
+    tmp_path: Path,
+) -> None:
+    """A host wall-clock deadline must kill the container and persist a timeout record."""
+
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.noncooperative-cancellation-probe",
+        project_name="Real rootless worker wall-clock timeout recovery probe",
+        policy=IsolationPolicy(wall_time_seconds=15, cpu_time_seconds=30),
+    )
+    provenance_path = tmp_path / "timeout-probe.json"
+
+    with pytest.raises(TimeoutError, match="wall-clock budget"):
+        execute_isolated_plugin_test(backend, spec, provenance_path=provenance_path)
+
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "timed_out"
+    assert provenance.failure_type == "TimeoutError"
+    assert provenance.failure_stage == "plugin_execution"
+    _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_surfaces_cleanup_failure_and_preserves_failure_record(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A failed Podman removal must fail the run, retain provenance and be recoverable."""
+
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.sdk-diagnostic",
+        project_name="Real rootless worker cleanup-failure recovery probe",
+    )
+    provenance_path = tmp_path / "cleanup-failure-probe.json"
+    # Run the real runtime preflight before injecting the worker-removal failure.
+    readiness = backend.preflight(spec.policy)
+    monkeypatch.setattr(backend, "preflight", lambda _policy: readiness)
+    removal_attempts: list[str] = []
+
+    def fail_removal(container_id: str) -> None:
+        removal_attempts.append(container_id)
+        raise PodmanBackendError("simulated Podman removal failure")
+
+    monkeypatch.setattr(backend, "_remove_container", fail_removal)
+    try:
+        with pytest.raises(WorkerCleanupError, match="Could not confirm removal"):
+            execute_isolated_plugin_test(
+                backend,
+                spec,
+                provenance_path=provenance_path,
+            )
+
+        assert len(removal_attempts) == 1
+        provenance = load_worker_execution_provenance(provenance_path)
+        assert provenance.status == "failed"
+        assert provenance.failure_type == "WorkerCleanupError"
+        assert provenance.failure_stage == "worker_shutdown"
+        assert provenance.exit_code == 0
+    finally:
+        # The injected failure intentionally blocks the backend cleanup call.
+        # Remove the probe container directly so the CI runner is not polluted.
+        if removal_attempts:
+            cleaned = subprocess.run(
+                [
+                    "podman",
+                    "rm",
+                    "--force",
+                    "--volumes",
+                    removal_attempts[0],
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+            assert cleaned.returncode == 0, cleaned.stderr
+
     _assert_no_worker_containers_remain()

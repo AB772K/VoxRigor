@@ -405,34 +405,63 @@ class _WorkerSession:
     def close(self) -> None:
         if self._closed:
             return
-        self._closed = True
         process = self.process
-        cleanup_error: BaseException | None = None
+        cleanup_errors: list[BaseException] = []
         try:
             self._kill_container()
         except BaseException as exc:
-            cleanup_error = exc
-        try:
-            if process is not None and process.poll() is None:
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    with contextlib.suppress(subprocess.TimeoutExpired):
+            cleanup_errors.append(exc)
+
+        if process is not None:
+            try:
+                if process.poll() is None:
+                    try:
                         process.wait(timeout=5)
-            if process is not None:
-                for stream in (process.stdin, process.stdout, process.stderr):
-                    if stream is not None:
-                        with contextlib.suppress(OSError):
-                            stream.close()
-            for thread in self._reader_threads:
+                    except subprocess.TimeoutExpired:
+                        try:
+                            process.kill()
+                            process.wait(timeout=5)
+                        except BaseException as exc:
+                            cleanup_errors.append(exc)
+            except BaseException as exc:
+                cleanup_errors.append(exc)
+
+            for stream in (process.stdin, process.stdout, process.stderr):
+                if stream is not None:
+                    try:
+                        stream.close()
+                    except OSError:
+                        pass
+                    except BaseException as exc:
+                        cleanup_errors.append(exc)
+
+        for thread in self._reader_threads:
+            try:
                 thread.join(timeout=1)
-        finally:
+                if thread.is_alive():
+                    cleanup_errors.append(
+                        TimeoutError("A worker output-reader thread did not stop during cleanup")
+                    )
+            except BaseException as exc:
+                cleanup_errors.append(exc)
+
+        try:
             self.staged_directory.cleanup()
-        if cleanup_error is not None:
-            raise WorkerCleanupError(
-                "Could not confirm removal of the isolated worker container"
-            ) from cleanup_error
+        except BaseException as exc:
+            cleanup_errors.append(exc)
+
+        if cleanup_errors:
+            cleanup_failure = WorkerCleanupError(
+                "Could not confirm removal or full cleanup of the isolated worker session"
+            )
+            for error in cleanup_errors[1:]:
+                cleanup_failure.add_note(f"Additional cleanup failure: {type(error).__name__}")
+            # Keep the session retryable. A later close() can retry transient
+            # runtime removal, process termination, reader shutdown or staging cleanup.
+            self._closed = False
+            raise cleanup_failure from cleanup_errors[0]
+
+        self._closed = True
 
     def __enter__(self) -> _WorkerSession:
         self.start()
