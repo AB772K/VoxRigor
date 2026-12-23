@@ -110,9 +110,7 @@ def _is_reparse_point(path: Path) -> bool:
             f"Could not inspect staging path ({type(exc).__name__})"
         ) from exc
     attributes = int(getattr(metadata, "st_file_attributes", 0))
-    return stat.S_ISLNK(metadata.st_mode) or bool(
-        attributes & _FILE_ATTRIBUTE_REPARSE_POINT
-    )
+    return stat.S_ISLNK(metadata.st_mode) or bool(attributes & _FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 def _iter_regular_tree(root: Path) -> Iterator[tuple[Path, bool]]:
@@ -304,9 +302,7 @@ class WindowsAppContainerAcl:
 
         nodes = tuple(_iter_regular_tree(root))
         for path, is_directory in nodes:
-            inheritance = (
-                _OBJECT_INHERIT_ACE | _CONTAINER_INHERIT_ACE if is_directory else 0
-            )
+            inheritance = _OBJECT_INHERIT_ACE | _CONTAINER_INHERIT_ACE if is_directory else 0
             self._set_read_execute_acl(path, inheritance=inheritance)
             self.verify_read_execute_path(path)
         return tuple(path for path, _ in nodes)
@@ -362,9 +358,7 @@ class WindowsAppContainerAcl:
                 raise _win32_error("GetTokenInformation(TokenUser)")
             user_sid = ctypes.cast(buffer, ctypes.POINTER(_TokenUser)).contents.User.Sid
             if not user_sid:
-                raise WindowsAppContainerAclError(
-                    "The current host token contains a null user SID"
-                )
+                raise WindowsAppContainerAclError("The current host token contains a null user SID")
             return buffer, int(user_sid)
         finally:
             if token.value and not self._kernel32.CloseHandle(token):
@@ -375,9 +369,7 @@ class WindowsAppContainerAcl:
         if not self._advapi32.ConvertStringSidToSidW(_SYSTEM_SID, ctypes.byref(sid)):
             raise _win32_error("ConvertStringSidToSidW(LocalSystem)")
         if not sid.value:
-            raise WindowsAppContainerAclError(
-                "ConvertStringSidToSidW returned a null SYSTEM SID"
-            )
+            raise WindowsAppContainerAclError("ConvertStringSidToSidW returned a null SYSTEM SID")
         return int(sid.value)
 
     def _free_local_allocation(self, pointer: int, operation: str) -> None:
@@ -531,11 +523,7 @@ class WindowsAppContainerAcl:
                 self._profile.sid: _APPCONTAINER_READ_EXECUTE,
             }
             seen: set[int] = set()
-            expected_flags = (
-                _OBJECT_INHERIT_ACE | _CONTAINER_INHERIT_ACE
-                if path.is_dir()
-                else 0
-            )
+            expected_flags = _OBJECT_INHERIT_ACE | _CONTAINER_INHERIT_ACE if path.is_dir() else 0
             for index in range(information.AceCount):
                 ace_pointer = ctypes.c_void_p()
                 if not self._advapi32.GetAce(
