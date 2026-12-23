@@ -1544,3 +1544,41 @@ def test_worker_session_reports_cleanup_failure_with_specific_error(
     with pytest.raises(WorkerCleanupError, match="Could not confirm removal"):
         session.close()
     assert not Path(directory.name).exists()
+
+def test_worker_session_can_retry_after_transient_cleanup_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    directory = tempfile.TemporaryDirectory()
+    backend = _backend()
+    session = _WorkerSession(backend, "worker-name", _spec(), directory, ())
+    session.container_id = "worker-container"
+    removal_attempts: list[str] = []
+
+    monkeypatch.setattr(
+        podman_module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout="", stderr=""),
+    )
+
+    def fail_once(container_id: str) -> None:
+        removal_attempts.append(container_id)
+        if len(removal_attempts) == 1:
+            raise PodmanBackendError("transient runtime error")
+
+    monkeypatch.setattr(backend, "_remove_container", fail_once)
+
+    with pytest.raises(WorkerCleanupError, match="Could not confirm removal"):
+        session.close()
+
+    assert session._closed is False
+    assert session.container_id == "worker-container"
+    assert not Path(directory.name).exists()
+
+    session.close()
+    assert session._closed is True
+    assert session.container_id is None
+    assert removal_attempts == ["worker-container", "worker-container"]
+
+    # A fully cleaned session remains idempotently closed.
+    session.close()
+    assert removal_attempts == ["worker-container", "worker-container"]
