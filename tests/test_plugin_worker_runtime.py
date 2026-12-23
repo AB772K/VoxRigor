@@ -340,6 +340,14 @@ def test_scalar_measurements_accept_only_bounded_finite_scalars() -> None:
         worker_main._scalar_measurements({"nested": {"value": 1}})
 
 
+def test_worker_does_not_require_an_input_mount_for_empty_input_sets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(worker_main._WORKER_INPUTS_ENV, raising=False)
+
+    assert worker_main._staged_test_inputs(_execute()) == ()
+
+
 def test_worker_rejects_staged_input_missing_from_container_mounts(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
