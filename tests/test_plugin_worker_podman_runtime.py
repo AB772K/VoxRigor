@@ -731,7 +731,10 @@ def test_worker_session_wait_reports_timeout() -> None:
 
     class TimeoutProcess(_FakeProcess):
         def wait(self, timeout: float | None = None) -> int:
-            raise subprocess.TimeoutExpired("podman", timeout)
+            if self.wait_calls < 2:
+                self.wait_calls += 1
+                raise subprocess.TimeoutExpired("podman", timeout)
+            return super().wait(timeout)
 
     session.process = cast(subprocess.Popen[bytes], TimeoutProcess())
     with pytest.raises(TimeoutError, match="shutdown acknowledgement"):
