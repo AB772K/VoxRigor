@@ -13,6 +13,7 @@ import contextlib
 import hashlib
 import json
 import os
+import platform
 import queue
 import re
 import shutil
@@ -23,6 +24,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from uuid import uuid4
@@ -33,6 +35,11 @@ from voxrigor.plugin_worker.isolation import (
     IsolationPolicy,
     IsolationReadiness,
     verify_isolation_backend,
+)
+from voxrigor.plugin_worker.provenance import (
+    WorkerExecutionProvenance,
+    seal_worker_execution_provenance,
+    write_worker_execution_provenance,
 )
 from voxrigor.plugin_worker.protocol import (
     MAX_WORKER_FRAME_BYTES,
@@ -1375,210 +1382,369 @@ class RootlessPodmanBackend:
         return _WorkerSession(self, name, spec, staged_directory, staged_mounts)
 
 
+def _persist_worker_provenance(
+    path: Path,
+    provenance: WorkerExecutionProvenance,
+    **updates: object,
+) -> WorkerExecutionProvenance:
+    """Seal and atomically replace the current host-authored audit record."""
+
+    updated = provenance.model_copy(update={"record_sha256": None, **updates})
+    sealed = seal_worker_execution_provenance(updated)
+    write_worker_execution_provenance(path, sealed)
+    return sealed
+
+
+def _worker_result_sha256(result: WorkerExecuteResponse) -> str:
+    """Hash the canonical, validated worker result without relying on worker-supplied hashes."""
+
+    payload = json.dumps(
+        result.model_dump(mode="json"),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
 def execute_isolated_plugin_test(
     backend: RootlessPodmanBackend,
     spec: WorkerExecutionSpec,
     *,
+    provenance_path: Path,
     cancellation_event: threading.Event | None = None,
 ) -> tuple[WorkerDescribeResponse, WorkerExecuteResponse, tuple[ValidatedWorkerArtifact, ...]]:
-    """Perform a verified worker exchange with cooperative and forced cancellation.
+    """Execute one isolated plugin test and persist a host-authored provenance record.
+
+    The caller must provide a new absolute provenance path. An initial started
+    record is reserved before validation or worker launch; terminal records are
+    atomically written after success or failure. If the host process crashes,
+    the last persisted record remains marked started.
 
     Plugins may poll TestContext.cancellation and stop at safe checkpoints.
     If a plugin ignores cancellation, the host waits only for a short grace
     period; exiting the session then kills and removes the container.
     """
 
-    backend._validate_spec_permissions(spec)
-    readiness = verify_isolation_backend(backend, spec.policy)
-    if not readiness.verified:
-        raise PodmanBackendError("Worker isolation preflight did not verify")
-    limits = WorkerResourceLimits(
-        wall_time_seconds=spec.policy.wall_time_seconds,
-        cpu_time_seconds=spec.policy.cpu_time_seconds,
-        memory_bytes=spec.policy.memory_bytes,
-        process_count=spec.policy.process_count,
-        open_file_count=spec.policy.open_file_count,
-        output_bytes=spec.policy.output_bytes,
-    )
-    describe_id = str(uuid4())
-    execute_id = str(uuid4())
+    started_at = datetime.now(timezone.utc)
+    run_id = uuid4()
+    describe_id = uuid4()
+    execute_id = uuid4()
     input_references = tuple(item.reference for item in spec.staged_inputs)
-    deadline = time.monotonic() + spec.policy.wall_time_seconds
 
-    def remaining() -> float:
-        value = deadline - time.monotonic()
-        if value <= 0:
-            raise TimeoutError("Plugin worker exceeded its wall-clock budget")
-        return value
+    provenance = seal_worker_execution_provenance(
+        WorkerExecutionProvenance(
+            run_id=run_id,
+            describe_request_id=describe_id,
+            execute_request_id=execute_id,
+            started_at=started_at,
+            status="started",
+            framework_version="0.2.0.dev0",
+            host_python_version=platform.python_version(),
+            host_platform=platform.platform(),
+            backend_id=backend.backend_id,
+            worker_image=backend.worker_image,
+            project_name=spec.project_name,
+            plugin_id=spec.plugin_id,
+            test_id=spec.test_id,
+            granted_permissions=tuple(
+                sorted(permission.value for permission in spec.granted_permissions)
+            ),
+            policy=spec.policy,
+            staged_inputs=input_references,
+        )
+    )
+    write_worker_execution_provenance(provenance_path, provenance, create=True)
 
-    def receive_execution_result(session: _WorkerSession) -> WorkerMessage:
-        cancellation_reason: str | None = None
-        cancellation_deadline: float | None = None
-        while True:
-            now = time.monotonic()
-            if cancellation_reason is None:
-                if cancellation_event is not None and cancellation_event.is_set():
-                    cancellation_reason = "requested"
-                elif now >= deadline:
-                    cancellation_reason = "wall_clock"
-                if cancellation_reason is not None:
-                    session.send(WorkerCancelRequest(request_id=execute_id))
-                    cancellation_deadline = now + _CANCEL_GRACE_SECONDS
+    stage = "permission_validation"
+    exit_code: int | None = None
+    session: _WorkerSession | None = None
+    artifacts: tuple[ValidatedWorkerArtifact, ...] = ()
 
-            if cancellation_reason is None:
-                wait_for = min(0.1, max(0.001, deadline - now))
-            else:
-                assert cancellation_deadline is not None
-                wait_for = cancellation_deadline - time.monotonic()
-                if wait_for <= 0:
+    try:
+        backend._validate_spec_permissions(spec)
+
+        stage = "isolation_preflight"
+        readiness = verify_isolation_backend(backend, spec.policy)
+        if not readiness.verified:
+            raise PodmanBackendError("Worker isolation preflight did not verify")
+        provenance = _persist_worker_provenance(
+            provenance_path,
+            provenance,
+            backend_runtime_version=readiness.runtime_version,
+            backend_verified=readiness.verified,
+            enforced_controls=tuple(sorted(readiness.enforced_controls)),
+        )
+
+        limits = WorkerResourceLimits(
+            wall_time_seconds=spec.policy.wall_time_seconds,
+            cpu_time_seconds=spec.policy.cpu_time_seconds,
+            memory_bytes=spec.policy.memory_bytes,
+            process_count=spec.policy.process_count,
+            open_file_count=spec.policy.open_file_count,
+            output_bytes=spec.policy.output_bytes,
+        )
+        deadline = time.monotonic() + spec.policy.wall_time_seconds
+
+        def remaining() -> float:
+            value = deadline - time.monotonic()
+            if value <= 0:
+                raise TimeoutError("Plugin worker exceeded its wall-clock budget")
+            return value
+
+        def receive_execution_result(worker_session: _WorkerSession) -> WorkerMessage:
+            cancellation_reason: str | None = None
+            cancellation_deadline: float | None = None
+            while True:
+                now = time.monotonic()
+                if cancellation_reason is None:
+                    if cancellation_event is not None and cancellation_event.is_set():
+                        cancellation_reason = "requested"
+                    elif now >= deadline:
+                        cancellation_reason = "wall_clock"
+                    if cancellation_reason is not None:
+                        worker_session.send(WorkerCancelRequest(request_id=str(execute_id)))
+                        cancellation_deadline = now + _CANCEL_GRACE_SECONDS
+
+                if cancellation_reason is None:
+                    wait_for = min(0.1, max(0.001, deadline - now))
+                else:
+                    assert cancellation_deadline is not None
+                    wait_for = cancellation_deadline - time.monotonic()
+                    if wait_for <= 0:
+                        if cancellation_reason == "requested":
+                            raise WorkerExecutionCancelled(
+                                "Worker did not acknowledge cancellation within the grace period; "
+                                "the isolated container will be terminated."
+                            )
+                        raise TimeoutError(
+                            "Worker exceeded its wall-clock budget and did not acknowledge "
+                            "cancellation; the isolated container will be terminated."
+                        )
+
+                try:
+                    response = worker_session.receive(wait_for)
+                except TimeoutError:
+                    continue
+
+                # Re-check immediately after receiving a frame. A cancellation
+                # or deadline can race with a result becoming readable between
+                # the pre-receive check and this point; such a result is untrusted
+                # for the run and must be discarded.
+                if cancellation_reason is None:
+                    if cancellation_event is not None and cancellation_event.is_set():
+                        raise WorkerExecutionCancelled(
+                            "Worker returned a result as cancellation was requested; "
+                            "the result was discarded."
+                        )
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(
+                            "Worker returned a result after its wall-clock budget; "
+                            "the result was discarded."
+                        )
+
+                if isinstance(response, WorkerCancelled):
+                    if response.request_id != str(execute_id):
+                        raise WorkerExecutionError(
+                            "Worker cancellation acknowledgement did not match the execution request"
+                        )
                     if cancellation_reason == "requested":
                         raise WorkerExecutionCancelled(
-                            "Worker did not acknowledge cancellation within the grace period; "
-                            "the isolated container will be terminated."
+                            "Worker acknowledged the operator's cooperative cancellation request."
+                        )
+                    if cancellation_reason == "wall_clock":
+                        raise TimeoutError(
+                            "Worker exceeded its wall-clock budget; cooperative cancellation "
+                            "was acknowledged."
+                        )
+                    raise WorkerExecutionError(
+                        "Worker cancelled execution without a matching host cancellation request"
+                    )
+
+                if cancellation_reason is not None:
+                    if cancellation_reason == "requested":
+                        raise WorkerExecutionCancelled(
+                            "Worker returned a result after cancellation was requested; "
+                            "the result was discarded."
                         )
                     raise TimeoutError(
-                        "Worker exceeded its wall-clock budget and did not acknowledge "
-                        "cancellation; the isolated container will be terminated."
+                        "Worker returned a result after its wall-clock budget; the result was discarded."
                     )
+                return response
 
-            try:
-                response = session.receive(wait_for)
-            except TimeoutError:
-                continue
+        stage = "worker_launch"
+        with backend.launch(spec) as session:
+            if session.container_id is not None:
+                provenance = _persist_worker_provenance(
+                    provenance_path,
+                    provenance,
+                    worker_container_id_sha256=hashlib.sha256(
+                        session.container_id.encode("utf-8")
+                    ).hexdigest(),
+                )
 
-            # Re-check immediately after receiving a frame. A cancellation
-            # or deadline can race with a result becoming readable between
-            # the pre-receive check and this point; such a result is untrusted
-            # for the run and must be discarded.
-            if cancellation_reason is None:
-                if cancellation_event is not None and cancellation_event.is_set():
-                    raise WorkerExecutionCancelled(
-                        "Worker returned a result as cancellation was requested; "
-                        "the result was discarded."
-                    )
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(
-                        "Worker returned a result after its wall-clock budget; "
-                        "the result was discarded."
-                    )
+            stage = "protocol_handshake"
+            hello = session.receive(remaining())
+            if not isinstance(hello, WorkerHello):
+                raise WorkerExecutionError("Worker did not send the protocol hello frame")
+            provenance = _persist_worker_provenance(
+                provenance_path,
+                provenance,
+                worker_protocol_version=hello.protocol_version,
+                worker_version=hello.worker_version,
+                plugin_api_version=hello.plugin_api_version,
+            )
+            if hello.plugin_api_version != "0.1":
+                raise WorkerExecutionError("Worker plugin API version is unsupported")
 
-            if isinstance(response, WorkerCancelled):
-                if response.request_id != execute_id:
-                    raise WorkerExecutionError(
-                        "Worker cancellation acknowledgement did not match the execution request"
-                    )
-                if cancellation_reason == "requested":
-                    raise WorkerExecutionCancelled(
-                        "Worker acknowledged the operator's cooperative cancellation request."
-                    )
-                if cancellation_reason == "wall_clock":
-                    raise TimeoutError(
-                        "Worker exceeded its wall-clock budget; cooperative cancellation "
-                        "was acknowledged."
-                    )
+            stage = "plugin_description"
+            session.send(
+                WorkerDescribeRequest(
+                    request_id=str(describe_id),
+                    plugin_id=spec.plugin_id,
+                    granted_permissions=spec.granted_permissions,
+                    limits=limits,
+                )
+            )
+            description_message = session.receive(remaining())
+            if isinstance(description_message, WorkerFailure):
                 raise WorkerExecutionError(
-                    "Worker cancelled execution without a matching host cancellation request"
+                    f"Worker rejected plugin description "
+                    f"({description_message.code}): {description_message.message}"
                 )
+            if not isinstance(description_message, WorkerDescribeResponse):
+                raise WorkerExecutionError("Worker returned an unexpected description response")
+            description = description_message
+            if (
+                description.request_id != str(describe_id)
+                or description.metadata.plugin_id != spec.plugin_id
+            ):
+                raise WorkerExecutionError("Worker description response did not match the request")
+            if description.metadata.api_version != hello.plugin_api_version:
+                raise WorkerExecutionError("Worker and plugin API versions did not match")
+            if set(description.metadata.required_permissions) != set(spec.granted_permissions):
+                raise WorkerExecutionError("Worker plugin permissions did not match the host grants")
+            if spec.test_id not in {item.test_id for item in description.tests}:
+                raise WorkerExecutionError("Selected test is not registered by the isolated plugin")
+            provenance = _persist_worker_provenance(
+                provenance_path,
+                provenance,
+                plugin_name=description.metadata.name,
+                plugin_version=description.metadata.version,
+                plugin_publisher=description.metadata.publisher,
+            )
 
-            if cancellation_reason is not None:
-                if cancellation_reason == "requested":
-                    raise WorkerExecutionCancelled(
-                        "Worker returned a result after cancellation was requested; "
-                        "the result was discarded."
+            stage = "plugin_execution"
+            session.send(
+                WorkerExecuteRequest(
+                    request_id=str(execute_id),
+                    plugin_id=spec.plugin_id,
+                    test_id=spec.test_id,
+                    project_name=spec.project_name,
+                    staged_inputs=input_references,
+                    limits=limits,
+                )
+            )
+            result_message = receive_execution_result(session)
+            if isinstance(result_message, WorkerFailure):
+                raise WorkerExecutionError(
+                    f"Worker test failed ({result_message.code}): {result_message.message}"
+                )
+            if not isinstance(result_message, WorkerExecuteResponse):
+                raise WorkerExecutionError("Worker returned an unexpected test result")
+            result = result_message
+            if (
+                result.request_id != str(execute_id)
+                or result.plugin_id != spec.plugin_id
+                or result.test_id != spec.test_id
+            ):
+                raise WorkerExecutionError(
+                    "Worker result identifiers did not match the execution request"
+                )
+            if not result.sample_accounting.is_reconciled():
+                raise WorkerExecutionError("Worker result sample accounting does not reconcile")
+            provenance = _persist_worker_provenance(
+                provenance_path,
+                provenance,
+                result_status=result.status.value,
+                result_sha256=_worker_result_sha256(result),
+                declared_artifacts=tuple(result.artifacts),
+            )
+
+            staged_export: _StagedArtifactExport | None = None
+            try:
+                # Podman's /output mount is tmpfs. Copy and validate declared files
+                # before shutdown unmounts that filesystem, but keep them private in
+                # a staging directory until the worker exits successfully.
+                stage = "artifact_export"
+                if result.artifacts:
+                    if session.container_id is None:
+                        raise WorkerExecutionError(
+                            "Worker session has no container ID for artifact export"
+                        )
+                    staged_export = backend._stage_artifacts(
+                        session.container_id,
+                        spec,
+                        result.artifacts,
                     )
-                raise TimeoutError(
-                    "Worker returned a result after its wall-clock budget; the result was discarded."
+
+                stage = "worker_shutdown"
+                session.send(WorkerShutdownRequest())
+                acknowledgement = session.receive(min(5.0, remaining()))
+                if not isinstance(acknowledgement, WorkerShutdownResponse):
+                    raise WorkerExecutionError("Worker did not acknowledge shutdown")
+                exit_code = session.wait(min(5.0, remaining()))
+                if exit_code != 0:
+                    raise session._failure_after_unexpected_exit(
+                        "Isolated worker exited unexpectedly",
+                        process_exit_code=exit_code,
+                    )
+
+                artifacts = backend._publish_staged_artifacts(staged_export)
+                staged_export = None
+                provenance = _persist_worker_provenance(
+                    provenance_path,
+                    provenance,
+                    exit_code=exit_code,
+                    published_artifacts=tuple(item.reference for item in artifacts),
                 )
-            return response
+            finally:
+                backend._discard_staged_artifacts(staged_export)
 
-    with backend.launch(spec) as session:
-        hello = session.receive(remaining())
-        if not isinstance(hello, WorkerHello):
-            raise WorkerExecutionError("Worker did not send the protocol hello frame")
-        if hello.plugin_api_version != "0.1":
-            raise WorkerExecutionError("Worker plugin API version is unsupported")
-        session.send(
-            WorkerDescribeRequest(
-                request_id=describe_id,
-                plugin_id=spec.plugin_id,
-                granted_permissions=spec.granted_permissions,
-                limits=limits,
-            )
+        provenance = _persist_worker_provenance(
+            provenance_path,
+            provenance,
+            finished_at=datetime.now(timezone.utc),
+            status="succeeded",
+            failure_stage=None,
+            failure_type=None,
+            exit_code=0,
         )
-        description = session.receive(remaining())
-        if isinstance(description, WorkerFailure):
-            raise WorkerExecutionError(
-                f"Worker rejected plugin description ({description.code}): {description.message}"
-            )
-        if not isinstance(description, WorkerDescribeResponse):
-            raise WorkerExecutionError("Worker returned an unexpected description response")
-        if (
-            description.request_id != describe_id
-            or description.metadata.plugin_id != spec.plugin_id
-        ):
-            raise WorkerExecutionError("Worker description response did not match the request")
-        if description.metadata.api_version != hello.plugin_api_version:
-            raise WorkerExecutionError("Worker and plugin API versions did not match")
-        if set(description.metadata.required_permissions) != set(spec.granted_permissions):
-            raise WorkerExecutionError("Worker plugin permissions did not match the host grants")
-        if spec.test_id not in {item.test_id for item in description.tests}:
-            raise WorkerExecutionError("Selected test is not registered by the isolated plugin")
+        return description, result, artifacts
 
-        session.send(
-            WorkerExecuteRequest(
-                request_id=execute_id,
-                plugin_id=spec.plugin_id,
-                test_id=spec.test_id,
-                project_name=spec.project_name,
-                staged_inputs=input_references,
-                limits=limits,
-            )
-        )
-        result = receive_execution_result(session)
-        if isinstance(result, WorkerFailure):
-            raise WorkerExecutionError(f"Worker test failed ({result.code}): {result.message}")
-        if not isinstance(result, WorkerExecuteResponse):
-            raise WorkerExecutionError("Worker returned an unexpected test result")
-        if (
-            result.request_id != execute_id
-            or result.plugin_id != spec.plugin_id
-            or result.test_id != spec.test_id
-        ):
-            raise WorkerExecutionError(
-                "Worker result identifiers did not match the execution request"
-            )
-        if not result.sample_accounting.is_reconciled():
-            raise WorkerExecutionError("Worker result sample accounting does not reconcile")
-
-        staged_export: _StagedArtifactExport | None = None
+    except BaseException as exc:
+        if isinstance(exc, WorkerExecutionCancelled):
+            final_status = "cancelled"
+        elif isinstance(exc, TimeoutError):
+            final_status = "timed_out"
+        else:
+            final_status = "failed"
         try:
-            # Podman's /output mount is tmpfs. Copy and validate declared files
-            # before shutdown unmounts that filesystem, but keep them private in
-            # a staging directory until the worker exits successfully.
-            if result.artifacts:
-                if session.container_id is None:
-                    raise WorkerExecutionError(
-                        "Worker session has no container ID for artifact export"
-                    )
-                staged_export = backend._stage_artifacts(
-                    session.container_id,
-                    spec,
-                    result.artifacts,
-                )
-
-            session.send(WorkerShutdownRequest())
-            acknowledgement = session.receive(min(5.0, remaining()))
-            if not isinstance(acknowledgement, WorkerShutdownResponse):
-                raise WorkerExecutionError("Worker did not acknowledge shutdown")
-            exit_code = session.wait(min(5.0, remaining()))
-            if exit_code != 0:
-                raise session._failure_after_unexpected_exit(
-                    "Isolated worker exited unexpectedly",
-                    process_exit_code=exit_code,
-                )
-
-            artifacts = backend._publish_staged_artifacts(staged_export)
-            staged_export = None
-            return description, result, artifacts
-        finally:
-            backend._discard_staged_artifacts(staged_export)
+            provenance = _persist_worker_provenance(
+                provenance_path,
+                provenance,
+                finished_at=datetime.now(timezone.utc),
+                status=final_status,
+                failure_stage=stage,
+                failure_type=type(exc).__name__,
+                exit_code=exit_code,
+            )
+        except BaseException as provenance_exc:
+            exc.add_note(
+                "Worker provenance could not be finalized "
+                f"({type(provenance_exc).__name__}); the last persisted record is retained."
+            )
+        else:
+            exc.add_note(f"Worker execution provenance: {provenance_path}")
+        raise
