@@ -345,6 +345,7 @@ def test_real_rootless_worker_classifies_external_container_removal(tmp_path: Pa
     assert provenance.failure_stage == "plugin_execution"
     _assert_no_worker_containers_remain()
 
+
 def test_real_rootless_worker_timeout_terminates_noncooperative_plugin(
     tmp_path: Path,
 ) -> None:
