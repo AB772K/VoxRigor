@@ -145,10 +145,7 @@ class WindowsAppContainerAcl:
         else:
             package_rights = _MODIFY_MASK
 
-        trusted = "".join(
-            f"(A;{inheritance};FA;;;{principal})"
-            for principal in ("SY", "BA", "OW")
-        )
+        trusted = "".join(f"(A;{inheritance};FA;;;{principal})" for principal in ("SY", "BA", "OW"))
         package = f"(A;{inheritance};{package_rights};;;{sid})"
         return f"D:P{trusted}{package}"
 
@@ -189,7 +186,9 @@ class WindowsAppContainerAcl:
             or (directory and not stat.S_ISDIR(metadata.st_mode))
             or (not directory and not stat.S_ISREG(metadata.st_mode))
         ):
-            raise WindowsStagingError("Staging paths must be ordinary files/directories, not reparse points")
+            raise WindowsStagingError(
+                "Staging paths must be ordinary files/directories, not reparse points"
+            )
 
     def apply_directory(
         self,
@@ -303,7 +302,9 @@ class WindowsAppContainerStaging:
         source = Path(source)
         cls._assert_source_directory(source)
         destination.mkdir(parents=True, exist_ok=True)
-        for current_root, directory_names, file_names in os.walk(source, topdown=True, followlinks=False):
+        for current_root, directory_names, file_names in os.walk(
+            source, topdown=True, followlinks=False
+        ):
             current = Path(current_root)
             relative = current.relative_to(source)
             target_root = destination / relative
@@ -348,9 +349,10 @@ class WindowsAppContainerStaging:
                             "A runtime staging destination contains a non-regular path"
                         )
                     try:
-                        with source_file.open("rb") as input_stream, destination_file.open(
-                            "wb"
-                        ) as output_stream:
+                        with (
+                            source_file.open("rb") as input_stream,
+                            destination_file.open("wb") as output_stream,
+                        ):
                             shutil.copyfileobj(input_stream, output_stream, length=1024 * 1024)
                     except OSError as exc:
                         raise WindowsStagingError(
@@ -457,7 +459,11 @@ class WindowsAppContainerStaging:
                         target = destination / child.name
                         if child.is_dir():
                             self._copy_tree_without_links(child, target)
-                        elif child.is_file() and child.suffix.lower() not in {".pyc", ".pyo", ".pth"}:
+                        elif child.is_file() and child.suffix.lower() not in {
+                            ".pyc",
+                            ".pyo",
+                            ".pth",
+                        }:
                             self._copy_regular_file(child, target)
                 else:
                     self._copy_tree_without_links(source, destination)
@@ -553,7 +559,9 @@ class WindowsAppContainerStaging:
                 raise WindowsStagingError("Could not copy a declared staged input") from exc
             if copied != reference.size_bytes or digest.hexdigest() != reference.sha256:
                 destination.unlink(missing_ok=True)
-                raise WindowsStagingError("Staged input did not match its declared size and SHA-256")
+                raise WindowsStagingError(
+                    "Staged input did not match its declared size and SHA-256"
+                )
             self.acl.apply_file_read_execute(destination)
             staged.append(destination)
         return tuple(staged)
@@ -579,7 +587,9 @@ class WindowsAppContainerStaging:
         try:
             shutil.rmtree(self.root)
         except OSError as exc:
-            raise WindowsStagingError("Could not remove the Windows worker staging directory") from exc
+            raise WindowsStagingError(
+                "Could not remove the Windows worker staging directory"
+            ) from exc
         self._closed = True
 
     def __enter__(self) -> WindowsAppContainerStaging:
