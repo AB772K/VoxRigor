@@ -201,6 +201,9 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
     )
     monkeypatch.setattr(sys, "base_prefix", str(base_prefix))
     monkeypatch.setattr(sys, "path", [str(plugin_source)])
+    windows_root = tmp_path / "Windows"
+    windows_root.mkdir()
+    monkeypatch.setenv("SystemRoot", str(windows_root))
     monkeypatch.setattr(
         "voxrigor.plugin_worker.windows_staging.site.getsitepackages", lambda: [str(site_packages)]
     )
@@ -235,6 +238,12 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
         (runtime, "read_execute", True),
         (staged_packages, "read_execute", True),
     ]
+    worker_environment = staging.layout.worker_environment()
+    assert worker_environment["PYTHONHOME"] == str(runtime)
+    assert worker_environment["PYTHONNOUSERSITE"] == "1"
+    assert worker_environment["VOXRIGOR_WORKER_INPUTS_DIR"] == str(staging.inputs)
+    assert worker_environment["VOXRIGOR_WORKER_OUTPUT_DIR"] == str(staging.output)
+    assert worker_environment["SystemRoot"] == str(windows_root)
 
 
 def test_staging_close_is_idempotent(tmp_path: Path) -> None:
