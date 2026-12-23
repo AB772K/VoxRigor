@@ -214,6 +214,7 @@ def test_provenance_atomic_update_cleans_temporary_file_on_replace_error(
     assert path.read_bytes() == before
     assert list(tmp_path.glob(".worker-provenance.json.*.tmp")) == []
 
+
 def test_provenance_update_rejects_stale_expected_digest(tmp_path: Path) -> None:
     path = tmp_path / "worker-provenance.json"
     record = seal_worker_execution_provenance(_record())
