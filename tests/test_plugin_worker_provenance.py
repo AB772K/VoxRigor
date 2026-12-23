@@ -62,7 +62,9 @@ def test_provenance_seal_and_load_round_trip(tmp_path: Path) -> None:
             }
         )
     )
-    write_worker_execution_provenance(path, finished)
+    write_worker_execution_provenance(
+        path, finished, expected_current_sha256=started.record_sha256
+    )
 
     loaded_finished = load_worker_execution_provenance(path)
     assert loaded_finished == finished
@@ -160,7 +162,11 @@ def test_provenance_update_requires_existing_reserved_file(tmp_path: Path) -> No
     record = seal_worker_execution_provenance(_record())
 
     with pytest.raises(WorkerProvenanceError, match="missing or unsafe"):
-        write_worker_execution_provenance(tmp_path / "missing.json", record)
+        write_worker_execution_provenance(
+            tmp_path / "missing.json",
+            record,
+            expected_current_sha256=record.record_sha256,
+        )
 
 
 def test_provenance_update_rejects_symlink_destination(tmp_path: Path) -> None:
@@ -174,7 +180,9 @@ def test_provenance_update_rejects_symlink_destination(tmp_path: Path) -> None:
 
     record = seal_worker_execution_provenance(_record())
     with pytest.raises(WorkerProvenanceError, match="missing or unsafe"):
-        write_worker_execution_provenance(link, record)
+        write_worker_execution_provenance(
+            link, record, expected_current_sha256=record.record_sha256
+        )
 
 
 def test_provenance_atomic_update_cleans_temporary_file_on_replace_error(
@@ -200,7 +208,9 @@ def test_provenance_atomic_update_cleans_temporary_file_on_replace_error(
     )
 
     with pytest.raises(WorkerProvenanceError, match="Could not persist worker provenance"):
-        write_worker_execution_provenance(path, updated)
+        write_worker_execution_provenance(
+            path, updated, expected_current_sha256=record.record_sha256
+        )
 
     assert path.read_bytes() == before
     assert list(tmp_path.glob(".worker-provenance.json.*.tmp")) == []
