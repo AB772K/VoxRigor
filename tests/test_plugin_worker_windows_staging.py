@@ -397,8 +397,7 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
         assert output_file.read_text(encoding="utf-8").strip() == "output-approved"
 
         denied_write_script = (
-            f'echo modified>"{staged_input}"\r\n'
-            f'echo modified>"{runtime_marker}"\r\n'
+            f'echo modified>"{staged_input}"\r\necho modified>"{runtime_marker}"\r\n'
         )
         _, _, denied_write_stderr = run_in_appcontainer(
             "denied-write-probe.cmd", denied_write_script
@@ -442,9 +441,7 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
             ) as registry_process:
                 registry_exit = registry_process.wait(timeout_seconds=15)
                 assert registry_process.stdout is not None
-                registry_stdout = registry_process.stdout.read().decode(
-                    "utf-8", errors="replace"
-                )
+                registry_stdout = registry_process.stdout.read().decode("utf-8", errors="replace")
             assert registry_exit != 0
             assert "registry-secret" not in registry_stdout
         finally:
