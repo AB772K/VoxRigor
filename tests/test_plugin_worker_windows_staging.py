@@ -573,7 +573,7 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         parent_code = (
             "import subprocess,sys; "
             "subprocess.Popen([sys.executable, '-c', "
-            f"{child_code!r}], stdout=subprocess.PIPE, "
+            f"{child_code!r}], stdout=subprocess.PIPE, stderr=subprocess.PIPE, close_fds=True); "
             "print('parent-exited')"
         )
         with WindowsAppContainerProcess(
