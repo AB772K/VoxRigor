@@ -327,18 +327,47 @@ def test_staging_close_is_idempotent(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(os.name != "nt", reason="Native AppContainer ACL probe requires Windows")
 def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
+    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    class _EntryPoint:
+        name = "demo.voice"
+        module = "demo_voice.plugin"
+
+    plugin_source = tmp_path / "plugin-source"
+    plugin_package = plugin_source / "demo_voice"
+    plugin_package.mkdir(parents=True)
+    (plugin_package / "__init__.py").write_text("", encoding="utf-8")
+    (plugin_package / "plugin.py").write_text(
+        "PLUGIN_RUNTIME_MARKER = 'acl-probe'\\n",
+        encoding="utf-8",
+    )
+    metadata_root = tmp_path / "site-packages"
+    distribution_metadata = metadata_root / "demo_voice_plugin-1.0.dist-info"
+    distribution_metadata.mkdir(parents=True)
+    (distribution_metadata / "entry_points.txt").write_text(
+        "[voxrigor.plugins]\\ndemo.voice = demo_voice.plugin:create_plugin\\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_kwargs: [_EntryPoint()])
+    monkeypatch.setattr(sys, "path", [str(plugin_source)])
+    monkeypatch.setattr(
+        "voxrigor.plugin_worker.windows_staging.site.getsitepackages",
+        lambda: [str(metadata_root)],
+    )
+
     system_root = os.environ["SYSTEMROOT"]
     system32 = Path(system_root) / "System32"
-    command_processor = system32 / "cmd.exe"
+    environment: dict[str, str]
     profile = WindowsAppContainerProfile(f"VoxRigor-ACL-{uuid.uuid4().hex[:12]}")
     staging: WindowsAppContainerStaging | None = None
     try:
         staging = WindowsAppContainerStaging(profile)
+        python_executable = staging.stage_python_runtime("demo.voice")
+        environment = staging.layout.worker_environment()
+
         runtime_marker = staging.runtime / "runtime-marker.txt"
         runtime_marker.write_text("runtime-readable", encoding="utf-8")
-
         host_input = tmp_path / "host-input.txt"
         host_input.write_text("input-readable", encoding="utf-8")
         input_bytes = host_input.read_bytes()
@@ -350,73 +379,67 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
             display_name="input.txt",
         )
         staged_input = staging.stage_inputs(((input_reference, host_input),))[0]
-
         host_only_sentinel = staging.root / "host-only-secret.txt"
         host_only_sentinel.write_text("host-secret-value", encoding="utf-8")
         output_file = staging.output / "approved-output.txt"
 
-        environment = {
-            "SystemRoot": system_root,
-            "WINDIR": system_root,
-            "PATH": str(system32),
-        }
-
-        def run_in_appcontainer(script_name: str, script: str) -> tuple[int, str, str]:
-            script_path = staging.output / script_name
-            script_path.write_text("@echo off\r\n" + script, encoding="utf-8")
-            with WindowsAppContainerProcess(
-                profile,
-                (str(command_processor), "/d", "/c", str(script_path)),
-                cwd=str(system32),
-                environment=environment,
-                policy=IsolationPolicy(
-                    wall_time_seconds=20,
-                    cpu_time_seconds=15,
-                    memory_bytes=268_435_456,
-                    process_count=2,
-                ),
-            ) as process:
-                exit_code = process.wait(timeout_seconds=15)
-                assert process.stdout is not None
-                assert process.stderr is not None
-                stdout = process.stdout.read().decode("utf-8", errors="replace")
-                stderr = process.stderr.read().decode("utf-8", errors="replace")
-                return exit_code, stdout, stderr
-
-        allowed_script = (
-            f'type "{runtime_marker}"\r\n'
-            f'type "{staged_input}"\r\n'
-            f'echo output-approved>"{output_file}"\r\n'
+        probe_code = (
+            "from pathlib import Path\\n"
+            f"runtime = Path({str(runtime_marker)!r})\\n"
+            f"input_file = Path({str(staged_input)!r})\\n"
+            f"output_file = Path({str(output_file)!r})\\n"
+            f"host_only = Path({str(host_only_sentinel)!r})\\n"
+            "print(runtime.read_text(encoding='utf-8'))\\n"
+            "print(input_file.read_text(encoding='utf-8'))\\n"
+            "output_file.write_text('output-approved', encoding='utf-8')\\n"
+            "print('output-write-ok')\\n"
+            "for path, label in ((runtime, 'runtime'), (input_file, 'input')):\\n"
+            "    try:\\n"
+            "        path.write_text('modified', encoding='utf-8')\\n"
+            "    except PermissionError:\\n"
+            "        print(label + '-write-denied')\\n"
+            "    else:\\n"
+            "        print(label + '-write-allowed')\\n"
+            "try:\\n"
+            "    secret = host_only.read_text(encoding='utf-8')\\n"
+            "except PermissionError:\\n"
+            "    print('host-read-denied')\\n"
+            "else:\\n"
+            "    print('host-read-allowed:' + secret)\\n"
         )
-        allowed_exit, allowed_stdout, allowed_stderr = run_in_appcontainer(
-            "allowed-probe.cmd", allowed_script
-        )
-        assert allowed_exit == 0, allowed_stderr
-        assert "runtime-readable" in allowed_stdout
-        assert "input-readable" in allowed_stdout
+        with WindowsAppContainerProcess(
+            profile,
+            (str(python_executable), "-c", probe_code),
+            cwd=str(staging.runtime),
+            environment=environment,
+            policy=IsolationPolicy(
+                wall_time_seconds=30,
+                cpu_time_seconds=20,
+                memory_bytes=536_870_912,
+                process_count=4,
+            ),
+        ) as process:
+            exit_code = process.wait(timeout_seconds=20)
+            assert process.stdout is not None
+            assert process.stderr is not None
+            stdout = process.stdout.read().decode("utf-8", errors="replace")
+            stderr = process.stderr.read().decode("utf-8", errors="replace")
+
+        assert exit_code == 0, f"ACL probe exited {exit_code}; stdout={stdout!r}; stderr={stderr!r}"
+        assert "runtime-readable" in stdout, stdout
+        assert "input-readable" in stdout, stdout
+        assert "output-write-ok" in stdout, stdout
+        assert "runtime-write-denied" in stdout, stdout
+        assert "input-write-denied" in stdout, stdout
+        assert "host-read-denied" in stdout, stdout
+        assert "host-secret-value" not in stdout
         assert output_file.read_text(encoding="utf-8").strip() == "output-approved"
-
-        denied_write_script = (
-            f'echo modified>"{staged_input}"\r\necho modified>"{runtime_marker}"\r\n'
-        )
-        _, _, denied_write_stderr = run_in_appcontainer(
-            "denied-write-probe.cmd", denied_write_script
-        )
-        assert staged_input.read_text(encoding="utf-8") == "input-readable"
         assert runtime_marker.read_text(encoding="utf-8") == "runtime-readable"
-        assert "modified" not in denied_write_stderr
-
-        denied_read_exit, denied_read_stdout, _ = run_in_appcontainer(
-            "denied-read-probe.cmd",
-            f'type "{host_only_sentinel}"\r\n',
-        )
-        assert denied_read_exit != 0
-        assert "host-secret-value" not in denied_read_stdout
-        assert host_only_sentinel.read_text(encoding="utf-8") == "host-secret-value"
+        assert staged_input.read_text(encoding="utf-8") == "input-readable"
 
         import winreg
 
-        registry_path = f"Software\\VoxRigor-ACL-{uuid.uuid4().hex[:12]}"
+        registry_path = f"Software\\\\VoxRigor-ACL-{uuid.uuid4().hex[:12]}"
         registry_key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, registry_path)
         try:
             winreg.SetValueEx(registry_key, "Secret", 0, winreg.REG_SZ, "registry-secret")
@@ -426,7 +449,7 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
                 (
                     str(reg_executable),
                     "query",
-                    f"HKCU\\{registry_path}",
+                    f"HKCU\\\\{registry_path}",
                     "/v",
                     "Secret",
                 ),
@@ -441,9 +464,12 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
             ) as registry_process:
                 registry_exit = registry_process.wait(timeout_seconds=15)
                 assert registry_process.stdout is not None
+                assert registry_process.stderr is not None
                 registry_stdout = registry_process.stdout.read().decode("utf-8", errors="replace")
-            assert registry_exit != 0
+                registry_stderr = registry_process.stderr.read().decode("utf-8", errors="replace")
+            assert registry_exit != 0, registry_stdout
             assert "registry-secret" not in registry_stdout
+            assert "Access is denied" in registry_stderr or registry_stdout
         finally:
             registry_key.Close()
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER, registry_path)
