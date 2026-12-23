@@ -24,7 +24,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path, PurePosixPath
 from typing import BinaryIO
 from uuid import uuid4
@@ -36,11 +36,6 @@ from voxrigor.plugin_worker.isolation import (
     IsolationPolicy,
     IsolationReadiness,
     verify_isolation_backend,
-)
-from voxrigor.plugin_worker.provenance import (
-    WorkerExecutionProvenance,
-    seal_worker_execution_provenance,
-    write_worker_execution_provenance,
 )
 from voxrigor.plugin_worker.protocol import (
     MAX_WORKER_FRAME_BYTES,
@@ -61,6 +56,11 @@ from voxrigor.plugin_worker.protocol import (
     WorkerShutdownResponse,
     decode_worker_frame,
     write_worker_message,
+)
+from voxrigor.plugin_worker.provenance import (
+    WorkerExecutionProvenance,
+    seal_worker_execution_provenance,
+    write_worker_execution_provenance,
 )
 from voxrigor.plugins import PluginPermission
 
@@ -1428,7 +1428,7 @@ def execute_isolated_plugin_test(
     period; exiting the session then kills and removes the container.
     """
 
-    started_at = datetime.now(timezone.utc)
+    started_at = datetime.now(UTC)
     run_id = uuid4()
     describe_id = uuid4()
     execute_id = uuid4()
@@ -1716,7 +1716,7 @@ def execute_isolated_plugin_test(
         provenance = _persist_worker_provenance(
             provenance_path,
             provenance,
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             status="succeeded",
             failure_stage=None,
             failure_type=None,
@@ -1743,7 +1743,7 @@ def execute_isolated_plugin_test(
             provenance = _persist_worker_provenance(
                 provenance_path,
                 provenance,
-                finished_at=datetime.now(timezone.utc),
+                finished_at=datetime.now(UTC),
                 status=final_status,
                 failure_stage=stage,
                 failure_type=type(exc).__name__,
