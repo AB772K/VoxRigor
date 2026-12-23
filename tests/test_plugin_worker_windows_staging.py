@@ -350,20 +350,21 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
         registry_key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, registry_path)
         try:
             winreg.SetValueEx(registry_key, "Secret", 0, winreg.REG_SZ, "registry-secret")
+            reg_executable = system32 / "reg.exe"
+            registry_exit, registry_stdout, _ = run_in_appcontainer(
+                f'"{reg_executable}" query "HKCU\\{registry_path}" /v Secret'
+            )
+            assert registry_exit != 0
+            assert "registry-secret" not in registry_stdout
         finally:
             registry_key.Close()
-        reg_executable = system32 / "reg.exe"
-        registry_exit, registry_stdout, _ = run_in_appcontainer(
-            f'"{reg_executable}" query "HKCU\\{registry_path}" /v Secret'
-        )
-        assert registry_exit != 0
-        assert "registry-secret" not in registry_stdout
-        winreg.DeleteKey(winreg.HKEY_CURRENT_USER, registry_path)
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, registry_path)
     finally:
         if staging is not None:
             staging.close()
         profile.close()
         profile.delete_profile()
+
 
 @pytest.mark.skipif(os.name != "nt", reason="Native staged Python launch requires Windows")
 def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
@@ -402,6 +403,7 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
     profile = WindowsAppContainerProfile(f"VoxRigor-Runtime-{uuid.uuid4().hex[:12]}")
     staging: WindowsAppContainerStaging | None = None
     process: WindowsAppContainerProcess | None = None
+    listener: socket.socket | None = None
     try:
         staging = WindowsAppContainerStaging(profile)
         python_executable = staging.stage_python_runtime("demo.voice")
@@ -446,7 +448,6 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
             assert process.stderr is not None
             stdout = process.stdout.read().decode("utf-8", errors="replace")
             stderr = process.stderr.read().decode("utf-8", errors="replace")
-        listener.close()
         assert "plugin-runtime-ok" in stdout, stderr
         assert "network-denied" in stdout, stdout
 
@@ -485,6 +486,8 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
     finally:
         if process is not None:
             process.close()
+        if listener is not None:
+            listener.close()
         try:
             if staging is not None:
                 staging.close()
