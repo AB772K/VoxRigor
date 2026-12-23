@@ -63,6 +63,46 @@ class WorkerBootstrapError(RuntimeError):
     """Raised when the host request or installed plugin violates the worker contract."""
 
 
+_WORKER_INPUTS_ENV = "VOXRIGOR_WORKER_INPUTS_DIR"
+_WORKER_OUTPUT_ENV = "VOXRIGOR_WORKER_OUTPUT_DIR"
+_FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
+
+
+def _worker_directory(environment_name: str, default: Path) -> Path:
+    """Resolve a worker-only staged directory without accepting links or relative paths."""
+
+    configured = os.environ.get(environment_name)
+    selected = Path(configured) if configured is not None else default
+    if not selected.is_absolute():
+        raise WorkerBootstrapError("Worker staged directories must be absolute paths")
+    try:
+        metadata = selected.lstat()
+    except OSError as exc:
+        raise WorkerBootstrapError("A required worker staging directory is unavailable") from exc
+    attributes = getattr(metadata, "st_file_attributes", 0)
+    if (
+        not stat.S_ISDIR(metadata.st_mode)
+        or stat.S_ISLNK(metadata.st_mode)
+        or attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        raise WorkerBootstrapError(
+            "Worker staged directories must be ordinary directories, not reparse points"
+        )
+    return selected
+
+
+def _worker_inputs_directory() -> Path:
+    """Return the host-selected read-only staged-input directory (Linux default preserved)."""
+
+    return _worker_directory(_WORKER_INPUTS_ENV, Path("/inputs"))
+
+
+def _worker_output_directory() -> Path:
+    """Return the host-selected per-run output directory (Linux default preserved)."""
+
+    return _worker_directory(_WORKER_OUTPUT_ENV, Path("/output"))
+
+
 def _apply_process_limits(cpu_seconds: int, open_file_count: int) -> None:
     """Apply irreversible per-process limits before importing third-party code."""
 
@@ -144,8 +184,9 @@ def _load_plugin(
 
 def _staged_test_inputs(request: WorkerExecuteRequest) -> tuple[StagedTestInput, ...]:
     staged: list[StagedTestInput] = []
+    input_root = _worker_inputs_directory()
     for reference in request.staged_inputs:
-        path = Path("/inputs") / reference.input_id
+        path = input_root / reference.input_id
         if not path.is_file() or path.is_symlink():
             raise WorkerBootstrapError("A declared staged input is not available as a regular file")
         stat = path.stat()
@@ -578,7 +619,7 @@ def serve() -> int:
                 plugin_test = registry.get(message.test_id)
                 staged_inputs = _staged_test_inputs(message)
                 output_dir = (
-                    Path("/output")
+                    _worker_output_directory()
                     if PluginPermission.FILESYSTEM_WRITE in metadata.required_permissions
                     else None
                 )
