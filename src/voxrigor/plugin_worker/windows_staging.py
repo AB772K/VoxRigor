@@ -21,7 +21,7 @@ import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 from uuid import uuid4
 
 from voxrigor.plugin_worker.protocol import StagedInputReference
@@ -264,6 +264,7 @@ class WindowsAppContainerStaging:
             runtime=self.runtime,
             inputs=self.inputs,
             output=self.output,
+            python_executable=self.python_executable,
         )
 
     @staticmethod
