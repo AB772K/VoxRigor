@@ -182,6 +182,11 @@ class _FakeAdvapi32:
         self.sid = sid
         self.sid_address = ctypes.addressof(sid)
         self.appcontainer_sid_address = self.sid_address
+        self.appcontainer_size_query_succeeds = False
+        self.appcontainer_required_size = ctypes.sizeof(
+            windows_process._TokenAppContainerInformation
+        )
+        self.appcontainer_read_succeeds = True
         self.is_appcontainer = True
         self.open_token_result = 1
         self.token_handle = 0x777
@@ -227,6 +232,11 @@ class _FakeAdvapi32:
             returned.contents.value = ctypes.sizeof(ctypes.c_uint32)
             return 1
         if information_class == windows_process._TOKEN_APPCONTAINER_SID:
+            if not information:
+                returned.contents.value = self.appcontainer_required_size
+                return int(self.appcontainer_size_query_succeeds)
+            if not self.appcontainer_read_succeeds:
+                return 0
             value = ctypes.cast(
                 information,
                 ctypes.POINTER(windows_process._TokenAppContainerInformation),
@@ -626,6 +636,9 @@ def test_launcher_rejects_invalid_command_and_paths(
         "null-token",
         "appcontainer-query",
         "sid-query",
+        "sid-size-query-success",
+        "sid-size-too-small",
+        "sid-size-query-wrong-error",
         "size-query-success",
         "size-query-wrong-error",
         "size-too-small",
@@ -650,6 +663,17 @@ def test_token_verification_fails_closed_on_win32_api_errors(
         advapi32.failed_information_classes.add(windows_process._TOKEN_IS_APPCONTAINER)
     elif failure == "sid-query":
         advapi32.failed_information_classes.add(windows_process._TOKEN_APPCONTAINER_SID)
+    elif failure == "sid-size-query-success":
+        advapi32.appcontainer_size_query_succeeds = True
+    elif failure == "sid-size-too-small":
+        advapi32.appcontainer_required_size = 1
+    elif failure == "sid-size-query-wrong-error":
+        monkeypatch.setattr(
+            windows_process.ctypes,
+            "get_last_error",
+            lambda: 5,
+            raising=False,
+        )
     elif failure == "size-query-success":
         advapi32.integrity_size_query_succeeds = True
     elif failure == "size-query-wrong-error":
