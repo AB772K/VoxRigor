@@ -605,16 +605,12 @@ def test_acl_appcontainer_sid_string_success_and_win32_failures(
 
     assert acl.appcontainer_sid_string() == "S-1-15-2-123"
 
-    acl._advapi32 = SimpleNamespace(
-        ConvertSidToStringSidW=_FakeWin32Function(lambda *_args: 0)
-    )
+    acl._advapi32 = SimpleNamespace(ConvertSidToStringSidW=_FakeWin32Function(lambda *_args: 0))
     monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
     with pytest.raises(WindowsStagingError, match="Win32 error 5"):
         acl.appcontainer_sid_string()
 
-    acl._advapi32 = SimpleNamespace(
-        ConvertSidToStringSidW=_FakeWin32Function(lambda *_args: 1)
-    )
+    acl._advapi32 = SimpleNamespace(ConvertSidToStringSidW=_FakeWin32Function(lambda *_args: 1))
     with pytest.raises(WindowsStagingError, match="null SID string"):
         acl.appcontainer_sid_string()
 
@@ -637,9 +633,7 @@ def test_acl_sddl_writer_sets_descriptor_and_frees_native_memory(
 
     freed: list[object] = []
     acl._advapi32 = SimpleNamespace(
-        ConvertStringSecurityDescriptorToSecurityDescriptorW=_FakeWin32Function(
-            convert
-        ),
+        ConvertStringSecurityDescriptorToSecurityDescriptorW=_FakeWin32Function(convert),
         SetFileSecurityW=_FakeWin32Function(set_security),
     )
     acl._kernel32 = SimpleNamespace(
@@ -666,9 +660,7 @@ def test_acl_sddl_writer_reports_conversion_set_and_free_failures(
     monkeypatch.setattr(ctypes, "get_last_error", lambda: 87, raising=False)
     acl._kernel32 = SimpleNamespace(LocalFree=_FakeWin32Function(lambda *_args: 0))
     acl._advapi32 = SimpleNamespace(
-        ConvertStringSecurityDescriptorToSecurityDescriptorW=_FakeWin32Function(
-            lambda *_args: 0
-        ),
+        ConvertStringSecurityDescriptorToSecurityDescriptorW=_FakeWin32Function(lambda *_args: 0),
         SetFileSecurityW=_FakeWin32Function(lambda *_args: 0),
     )
     with pytest.raises(WindowsStagingError, match="Win32 error 87"):
@@ -679,8 +671,8 @@ def test_acl_sddl_writer_reports_conversion_set_and_free_failures(
         size._obj.value = 64
         return 1
 
-    acl._advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW = (
-        _FakeWin32Function(convert)
+    acl._advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW = _FakeWin32Function(
+        convert
     )
     with pytest.raises(WindowsStagingError, match="SetFileSecurityW"):
         acl._set_path_sddl(tmp_path, "D:P")
