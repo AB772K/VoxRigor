@@ -492,10 +492,7 @@ def test_stage_python_runtime_copies_only_selected_plugin_dependency_closure(
         ),
         files={
             "demo_voice/__init__.py": "",
-            "demo_voice/plugin.py": (
-                "def create_plugin():\n"
-                "    raise RuntimeError('must only run in worker')\n"
-            ),
+            "demo_voice/plugin.py": "def create_plugin():\n    raise RuntimeError('must only run in worker')\n",
             "host-editable.pth": str(tmp_path / "host-source"),
             "__editable___demo_plugin_finder.py": "HOST_SOURCE = 'host-path'",
         },
