@@ -686,9 +686,7 @@ def test_supervisor_refuses_unsupported_permissions_before_preflight(
     spec = _spec(permissions=(PluginPermission.FILESYSTEM_WRITE,))
     path = tmp_path / "unsupported-write.json"
 
-    with pytest.raises(
-        WindowsWorkerExecutionError, match="permissions are unsupported"
-    ) as failure:
+    with pytest.raises(WindowsWorkerExecutionError, match="permissions are unsupported") as failure:
         supervisor.execute(
             cast(WindowsAppContainerStaging, staging),
             spec,
