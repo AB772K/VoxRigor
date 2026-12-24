@@ -452,8 +452,13 @@ class WindowsAppContainerStaging:
 
     @staticmethod
     def _distribution_name(distribution: Distribution) -> str:
-        name = distribution.metadata.get("Name")
-        if not isinstance(name, str) or not name:
+        try:
+            name = distribution.metadata["Name"]
+        except KeyError as exc:
+            raise WindowsStagingError(
+                "An installed distribution has no valid Name metadata"
+            ) from exc
+        if not name:
             raise WindowsStagingError("An installed distribution has no valid Name metadata")
         return canonicalize_name(name)
 
@@ -543,7 +548,9 @@ class WindowsAppContainerStaging:
         enqueue(core_distribution, ())
         enqueue(plugin_distribution, plugin_entry_point.extras)
         processed_extras: dict[str, set[str]] = {}
-        marker_environment = default_environment()
+        marker_environment: dict[str, str] = {
+            key: str(value) for key, value in default_environment().items()
+        }
 
         while pending:
             name = pending.pop(0)
@@ -641,7 +648,7 @@ class WindowsAppContainerStaging:
             ):
                 continue
 
-            source = Path(distribution.locate_file(package_file))
+            source = Path(str(distribution.locate_file(package_file)))
             try:
                 metadata = source.lstat()
                 resolved_source = source.resolve(strict=True)
@@ -693,7 +700,7 @@ class WindowsAppContainerStaging:
         for package_file in package_files:
             relative = PurePosixPath(str(package_file))
             if relative.name == "RECORD" and relative.parent.suffix == ".dist-info":
-                source_record = Path(distribution.locate_file(package_file))
+                source_record = Path(str(distribution.locate_file(package_file)))
                 resolved = source_record.resolve(strict=True)
                 matching_roots = [
                     root.resolve()
@@ -735,8 +742,8 @@ class WindowsAppContainerStaging:
             if staged_file == record_path:
                 rewritten[relative_text] = ("", "")
                 continue
-            digest = hashlib.sha256(staged_file.read_bytes()).digest()
-            encoded = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+            file_digest = hashlib.sha256(staged_file.read_bytes()).digest()
+            encoded = base64.urlsafe_b64encode(file_digest).rstrip(b"=").decode("ascii")
             rewritten[relative_text] = (f"sha256={encoded}", str(staged_file.stat().st_size))
 
         record_relative = record_path.relative_to(destination).as_posix()
@@ -745,8 +752,8 @@ class WindowsAppContainerStaging:
             with record_path.open("w", encoding="utf-8", newline="") as stream:
                 writer = csv.writer(stream, lineterminator="\n")
                 for relative_text in sorted(rewritten):
-                    digest, size = rewritten[relative_text]
-                    writer.writerow((relative_text, digest, size))
+                    digest_text, size = rewritten[relative_text]
+                    writer.writerow((relative_text, digest_text, size))
         except OSError as exc:
             raise WindowsStagingError(
                 f"Could not rewrite staged RECORD for distribution {name!r}"
@@ -821,7 +828,7 @@ class WindowsAppContainerStaging:
 
         staged_site_packages = self.runtime / "Lib" / "site-packages"
         staged_site_packages.mkdir(parents=True, exist_ok=True)
-        entry_point, closure, plugin_distribution_name = self._resolve_distribution_closure(
+        entry_point, closure = self._resolve_distribution_closure(
             plugin_id,
             site_package_roots,
         )
