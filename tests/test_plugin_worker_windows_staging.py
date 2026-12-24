@@ -232,7 +232,7 @@ def _write_test_distribution(
         "",
     ]
     metadata_path = dist_info / "METADATA"
-    metadata_path.write_text("\\n".join(metadata_lines), encoding="utf-8")
+    metadata_path.write_text("\n".join(metadata_lines), encoding="utf-8")
     recorded_paths = [metadata_path.relative_to(site_packages).as_posix()]
 
     for relative_path, contents in (files or {}).items():
@@ -254,7 +254,7 @@ def _write_test_distribution(
     record_path = dist_info / "RECORD"
     record_relative = record_path.relative_to(site_packages).as_posix()
     with record_path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream, lineterminator="\\n")
+        writer = csv.writer(stream, lineterminator="\n")
         for recorded_path in sorted(recorded_paths):
             writer.writerow((recorded_path, "", ""))
         writer.writerow((record_relative, "", ""))
@@ -816,10 +816,10 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         metadata_root,
         "demo-voice-plugin",
         "1.0.0",
-        entry_points="[voxrigor.plugins]\\ndemo.voice = demo_voice.plugin:create_plugin\\n",
+        entry_points="[voxrigor.plugins]\ndemo.voice = demo_voice.plugin:create_plugin\n",
         files={
             "demo_voice/__init__.py": "",
-            "demo_voice/plugin.py": "PLUGIN_RUNTIME_MARKER = 'plugin-runtime-ok'\\n",
+            "demo_voice/plugin.py": "PLUGIN_RUNTIME_MARKER = 'plugin-runtime-ok'\n",
         },
     )
 
