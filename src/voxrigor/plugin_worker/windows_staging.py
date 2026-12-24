@@ -498,7 +498,7 @@ class WindowsAppContainerStaging:
         cls,
         plugin_id: str,
         site_package_roots: tuple[Path, ...],
-    ) -> tuple[EntryPoint, tuple[Distribution, ...], str]:
+    ) -> tuple[EntryPoint, tuple[Distribution, ...]]:
         """Resolve the selected plugin and VoxRigor runtime dependencies from installed metadata.
 
         Requirements are evaluated for the current Windows/Python environment.
@@ -601,7 +601,6 @@ class WindowsAppContainerStaging:
         return (
             plugin_entry_point,
             tuple(selected[name][0] for name in ordered_names),
-            cls._distribution_name(plugin_distribution),
         )
 
     @classmethod
@@ -715,7 +714,8 @@ class WindowsAppContainerStaging:
             )
 
         try:
-            rows = list(csv.reader(record_path.open("r", encoding="utf-8", newline="")))
+            with record_path.open("r", encoding="utf-8", newline="") as stream:
+                rows = list(csv.reader(stream))
         except (OSError, UnicodeError, csv.Error) as exc:
             raise WindowsStagingError(
                 f"Could not read staged RECORD for distribution {name!r}"
