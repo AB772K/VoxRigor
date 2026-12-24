@@ -686,13 +686,16 @@ def test_supervisor_refuses_unsupported_permissions_before_preflight(
     spec = _spec(permissions=(PluginPermission.FILESYSTEM_WRITE,))
     path = tmp_path / "unsupported-write.json"
 
-    with pytest.raises(WindowsWorkerExecutionError, match="permissions are unsupported"):
+    with pytest.raises(
+        WindowsWorkerExecutionError, match="permissions are unsupported"
+    ) as failure:
         supervisor.execute(
             cast(WindowsAppContainerStaging, staging),
             spec,
             provenance_path=path,
         )
 
+    assert not isinstance(failure.value, IsolationBackendUnavailable)
     assert preflight_called is False
     provenance = load_worker_execution_provenance(path)
     assert provenance.failure_stage == "permission_validation"
