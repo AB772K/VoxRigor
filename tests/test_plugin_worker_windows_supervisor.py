@@ -339,6 +339,125 @@ def test_supervisor_rejects_worker_description_failure_and_records_stage(
     assert staging.closed
 
 
+def test_supervisor_rejects_worker_failure_with_wrong_request_id(
+    tmp_path: Path,
+) -> None:
+    wrong_id = "223e4567-e89b-42d3-a456-426614174000"
+    cases = (
+        (
+            "description",
+            _FakeSession(
+                description=WorkerFailure(
+                    request_id=wrong_id,
+                    code="plugin_load_error",
+                    message="sanitized failure",
+                )
+            ),
+            "plugin_description",
+        ),
+        (
+            "execution",
+            _FakeSession(
+                result=WorkerFailure(
+                    request_id=wrong_id,
+                    code="plugin_execution_error",
+                    message="sanitized failure",
+                )
+            ),
+            "plugin_execution",
+        ),
+    )
+    for name, session, expected_stage in cases:
+        staging = _FakeStaging()
+        supervisor = WindowsWorkerProtocolSupervisor(
+            backend=_CompleteBackend(),
+            session_factory=lambda *_args, selected=session: selected,
+        )
+        path = tmp_path / f"wrong-failure-id-{name}.json"
+        with pytest.raises(WindowsWorkerExecutionError, match=expected_stage):
+            supervisor.execute(
+                cast(WindowsAppContainerStaging, staging),
+                _spec(),
+                provenance_path=path,
+            )
+        provenance = load_worker_execution_provenance(path)
+        assert provenance.status == "failed"
+        assert provenance.failure_stage == expected_stage
+        assert provenance.failure_type == "WindowsWorkerProtocolError"
+        assert session.closed
+        assert staging.closed
+
+
+def test_supervisor_deadline_includes_runtime_staging_and_launch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from voxrigor.plugin_worker import windows_supervisor as supervisor_module
+
+    clock = [0.0]
+    monkeypatch.setattr(supervisor_module.time, "monotonic", lambda: clock[0])
+    session = _FakeSession()
+    staging = _FakeStaging()
+
+    def factory(
+        _staging: WindowsAppContainerStaging,
+        _spec: WindowsWorkerExecutionSpec,
+    ) -> _FakeSession:
+        # Model a staging/runtime copy that consumes the whole wall-clock budget.
+        clock[0] = 5.0
+        return session
+
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=_CompleteBackend(),
+        session_factory=factory,
+    )
+    path = tmp_path / "launch-deadline.json"
+    with pytest.raises(WindowsWorkerExecutionError, match="worker_launch"):
+        # The outer exception wrapper labels this deadline at the protocol handshake.
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            _spec(policy=IsolationPolicy(wall_time_seconds=1)),
+            provenance_path=path,
+        )
+
+    provenance = load_worker_execution_provenance(path)
+    assert provenance.status == "timed_out"
+    assert provenance.failure_stage == "protocol_handshake"
+    assert session.closed
+    assert staging.closed
+
+
+def test_provenance_reservation_failure_still_cleans_staging(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from voxrigor.plugin_worker import windows_supervisor as supervisor_module
+
+    staging = _FakeStaging()
+
+    def fail_reservation(*_args: object, **_kwargs: object) -> None:
+        raise OSError("simulated provenance reservation failure")
+
+    monkeypatch.setattr(
+        supervisor_module,
+        "write_worker_execution_provenance",
+        fail_reservation,
+    )
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=_CompleteBackend(),
+        session_factory=lambda *_args: _FakeSession(),
+    )
+    with pytest.raises(OSError, match="reservation failure"):
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            _spec(),
+            provenance_path=tmp_path / "reservation-failed.json",
+        )
+
+    assert staging.closed
+    assert staging.close_calls == 1
+
+
 def test_supervisor_rejects_mismatched_description_request_id(
     tmp_path: Path,
 ) -> None:
