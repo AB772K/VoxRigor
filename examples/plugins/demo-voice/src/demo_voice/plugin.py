@@ -190,7 +190,9 @@ class WorkerOpenFileLimitProbe:
                 "denied_errno": denied_errno,
                 "descriptors_closed": True,
             },
-            limitations=("Kernel resource-limit probe only; no biometric or authentication target was tested.",),
+            limitations=(
+                "Kernel resource-limit probe only; no biometric or authentication target was tested.",
+            ),
         )
 
 
@@ -255,7 +257,9 @@ class WorkerProcessLimitProbe:
                 "spawn_denied_errno": denied_errno,
                 "children_cleaned": children_cleaned,
             },
-            limitations=("Kernel resource-limit probe only; spawned children were terminated and reaped.",),
+            limitations=(
+                "Kernel resource-limit probe only; spawned children were terminated and reaped.",
+            ),
         )
 
 
