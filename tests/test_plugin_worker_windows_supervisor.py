@@ -412,8 +412,7 @@ def test_supervisor_deadline_includes_runtime_staging_and_launch(
         session_factory=factory,
     )
     path = tmp_path / "launch-deadline.json"
-    with pytest.raises(WindowsWorkerExecutionError, match="worker_launch"):
-        # The outer exception wrapper labels this deadline at the protocol handshake.
+    with pytest.raises(TimeoutError, match="wall-clock budget"):
         supervisor.execute(
             cast(WindowsAppContainerStaging, staging),
             _spec(policy=IsolationPolicy(wall_time_seconds=1)),
