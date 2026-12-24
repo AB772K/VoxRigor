@@ -122,7 +122,11 @@ def _native_process_group_attributes(process_handle: int, package_sid: int) -> i
     try:
         required = ctypes.c_uint32()
         success = advapi32.GetTokenInformation(token, 2, None, 0, ctypes.byref(required))
-        if success or ctypes.get_last_error() != 122 or required.value < ctypes.sizeof(_TokenGroupsInfo):
+        if (
+            success
+            or ctypes.get_last_error() != 122
+            or required.value < ctypes.sizeof(_TokenGroupsInfo)
+        ):
             raise ctypes.WinError(ctypes.get_last_error())
         buffer = ctypes.create_string_buffer(required.value)
         if not advapi32.GetTokenInformation(
