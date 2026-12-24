@@ -86,6 +86,71 @@ def _native_file_owner_sid(path: Path) -> str:
             kernel32.LocalFree(security_descriptor)
 
 
+class _SidAndAttributes(ctypes.Structure):
+    _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", ctypes.c_uint32)]
+
+
+class _TokenGroupsInfo(ctypes.Structure):
+    _fields_ = [("GroupCount", ctypes.c_uint32), ("Groups", _SidAndAttributes * 1)]
+
+
+def _native_process_group_attributes(process_handle: int, package_sid: int) -> int | None:
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    advapi32.OpenProcessToken.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.OpenProcessToken.restype = ctypes.c_int
+    advapi32.GetTokenInformation.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    advapi32.GetTokenInformation.restype = ctypes.c_int
+    advapi32.EqualSid.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    advapi32.EqualSid.restype = ctypes.c_int
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.restype = ctypes.c_int
+
+    token = ctypes.c_void_p()
+    if not advapi32.OpenProcessToken(ctypes.c_void_p(process_handle), 0x0008, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        required = ctypes.c_uint32()
+        success = advapi32.GetTokenInformation(token, 2, None, 0, ctypes.byref(required))
+        if success or ctypes.get_last_error() != 122 or required.value < ctypes.sizeof(_TokenGroupsInfo):
+            raise ctypes.WinError(ctypes.get_last_error())
+        buffer = ctypes.create_string_buffer(required.value)
+        if not advapi32.GetTokenInformation(
+            token,
+            2,
+            buffer,
+            required.value,
+            ctypes.byref(required),
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        groups_info = ctypes.cast(buffer, ctypes.POINTER(_TokenGroupsInfo)).contents
+        groups_type = _SidAndAttributes * groups_info.GroupCount
+        groups = ctypes.cast(
+            ctypes.addressof(buffer) + _TokenGroupsInfo.Groups.offset,
+            ctypes.POINTER(groups_type),
+        ).contents
+        for group in groups:
+            if group.Sid and advapi32.EqualSid(
+                group.Sid,
+                ctypes.c_void_p(package_sid),
+            ):
+                return int(group.Attributes)
+        return None
+    finally:
+        if not kernel32.CloseHandle(token):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
 def _native_current_token_owner_sid() -> str:
     advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -536,6 +601,11 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
             assert process.stderr is not None
             stdout = process.stdout.read().decode("utf-8", errors="replace")
             stderr = process.stderr.read().decode("utf-8", errors="replace")
+            assert process._process_handle is not None
+            package_group_attributes = _native_process_group_attributes(
+                process._process_handle,
+                profile.sid,
+            )
 
         assert exit_code == 0, f"ACL probe exited {exit_code}; stdout={stdout!r}; stderr={stderr!r}"
         assert "runtime-readable" in stdout, stdout
@@ -548,6 +618,10 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
         assert output_file.read_text(encoding="utf-8").strip() == "output-approved"
         assert runtime_marker.read_text(encoding="utf-8") == "runtime-readable"
         assert staged_input.read_text(encoding="utf-8") == "input-readable"
+        assert package_group_attributes is None or not (package_group_attributes & 0x00000008), (
+            "The AppContainer package SID is owner-eligible in TokenGroups; "
+            "evaluate a restricted token-owner quota design before rejecting NTFS quotas"
+        )
 
         file_owner_sid = _native_file_owner_sid(output_file)
         host_owner_sid = _native_current_token_owner_sid()
