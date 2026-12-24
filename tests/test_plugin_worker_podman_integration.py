@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import socket
@@ -383,6 +384,111 @@ def test_real_rootless_worker_timeout_terminates_noncooperative_plugin(
     assert provenance.status == "timed_out"
     assert provenance.failure_type == "TimeoutError"
     assert provenance.failure_stage == "plugin_execution"
+    _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_enforces_open_file_descriptor_limit(tmp_path: Path) -> None:
+    """The worker hits EMFILE at the host-selected soft and hard descriptor ceiling."""
+
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    policy = IsolationPolicy(
+        wall_time_seconds=30,
+        cpu_time_seconds=30,
+        memory_bytes=536_870_912,
+        process_count=8,
+        open_file_count=32,
+    )
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.worker-open-file-limit-probe",
+        project_name="32",
+        policy=policy,
+    )
+    provenance_path = tmp_path / "open-file-limit-probe.json"
+
+    _description, result, artifacts = execute_isolated_plugin_test(
+        backend, spec, provenance_path=provenance_path
+    )
+
+    assert result.status.value == "inconclusive"
+    assert result.measurements["open_file_soft_limit"] == 32
+    assert result.measurements["open_file_hard_limit"] == 32
+    assert result.measurements["denied_errno"] == errno.EMFILE
+    assert result.measurements["descriptors_closed"] is True
+    assert artifacts == ()
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "succeeded"
+    assert provenance.result_sha256 is not None
+    _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_enforces_cgroup_process_limit_and_reaps_children(
+    tmp_path: Path,
+) -> None:
+    """The worker reaches pids.max, receives EAGAIN and reaps every child."""
+
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    policy = IsolationPolicy(
+        wall_time_seconds=30,
+        cpu_time_seconds=30,
+        memory_bytes=536_870_912,
+        process_count=8,
+        open_file_count=64,
+    )
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.worker-process-limit-probe",
+        project_name="pids-max",
+        policy=policy,
+    )
+    provenance_path = tmp_path / "process-limit-probe.json"
+
+    _description, result, artifacts = execute_isolated_plugin_test(
+        backend, spec, provenance_path=provenance_path
+    )
+
+    assert result.status.value == "inconclusive"
+    assert result.measurements["cgroup_process_limit"] == 8
+    assert 0 < result.measurements["child_processes_started"] < 8
+    assert result.measurements["spawn_denied_errno"] == errno.EAGAIN
+    assert result.measurements["children_cleaned"] is True
+    assert artifacts == ()
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "succeeded"
+    assert provenance.result_sha256 is not None
+    _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_cpu_time_limit_terminates_and_cleans_worker(
+    tmp_path: Path,
+) -> None:
+    """A CPU-bound plugin cannot outlive the worker's RLIMIT_CPU ceiling."""
+
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    policy = IsolationPolicy(
+        wall_time_seconds=30,
+        cpu_time_seconds=3,
+        memory_bytes=536_870_912,
+        process_count=8,
+        open_file_count=64,
+    )
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.worker-cpu-limit-probe",
+        project_name="CPU resource limit probe",
+        policy=policy,
+    )
+    provenance_path = tmp_path / "cpu-limit-probe.json"
+
+    with pytest.raises(WorkerExecutionCrashedError) as captured:
+        execute_isolated_plugin_test(backend, spec, provenance_path=provenance_path)
+
+    assert captured.value.exit_code != 0
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_type == "WorkerExecutionCrashedError"
+    assert provenance.failure_stage == "plugin_execution"
+    assert provenance.exit_code == captured.value.exit_code
     _assert_no_worker_containers_remain()
 
 
