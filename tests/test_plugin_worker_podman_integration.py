@@ -487,9 +487,11 @@ def test_real_rootless_worker_enforces_temporary_tmpfs_quota_and_removes_probe_f
 
     assert result.status.value == "inconclusive"
     assert result.measurements["tmpfs_quota_bytes"] == expected_temporary_limit
-    assert expected_temporary_limit - 1_048_576 <= result.measurements[
-        "bytes_written_before_enospc"
-    ] <= expected_temporary_limit + 65_536
+    assert (
+        expected_temporary_limit - 1_048_576
+        <= result.measurements["bytes_written_before_enospc"]
+        <= expected_temporary_limit + 65_536
+    )
     assert result.measurements["denied_errno"] == errno.ENOSPC
     assert result.measurements["probe_file_removed"] is True
     assert artifacts == ()
@@ -530,8 +532,8 @@ def test_real_rootless_worker_enforces_writable_output_tmpfs_quota(
 
     assert result.status.value == "inconclusive"
     assert result.measurements["output_quota_bytes"] == expected_output_limit
-    assert 0 < result.measurements["bytes_written_before_enospc"] <= (
-        expected_output_limit + 65_536
+    assert (
+        0 < result.measurements["bytes_written_before_enospc"] <= (expected_output_limit + 65_536)
     )
     assert result.measurements["denied_errno"] == errno.ENOSPC
     assert result.measurements["probe_file_removed"] is True
