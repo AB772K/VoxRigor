@@ -428,9 +428,23 @@ def test_worker_output_directory_uses_host_selected_absolute_path(
     assert worker_main._worker_output_directory() == output_root
 
 
-def test_worker_requires_posix_resource_limits(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_worker_requires_host_verified_windows_job_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setattr(worker_main.os, "name", "nt")
-    with pytest.raises(worker_main.WorkerBootstrapError, match="POSIX"):
+    monkeypatch.delenv(worker_main._WINDOWS_JOB_LIMITS_VERIFIED_ENV, raising=False)
+    with pytest.raises(worker_main.WorkerBootstrapError, match="host-verified Job Object"):
+        worker_main._apply_process_limits(30, 64)
+
+    monkeypatch.setenv(worker_main._WINDOWS_JOB_LIMITS_VERIFIED_ENV, "true")
+    with pytest.raises(worker_main.WorkerBootstrapError, match="host-verified Job Object"):
+        worker_main._apply_process_limits(30, 64)
+
+    monkeypatch.setenv(worker_main._WINDOWS_JOB_LIMITS_VERIFIED_ENV, "1")
+    with pytest.raises(
+        worker_main.WorkerBootstrapError,
+        match="kernel-enforced open-handle limit.*hard per-run writable Temp/output disk quota",
+    ):
         worker_main._apply_process_limits(30, 64)
 
 

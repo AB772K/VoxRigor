@@ -65,6 +65,7 @@ class WorkerBootstrapError(RuntimeError):
 
 _WORKER_INPUTS_ENV = "VOXRIGOR_WORKER_INPUTS_DIR"
 _WORKER_OUTPUT_ENV = "VOXRIGOR_WORKER_OUTPUT_DIR"
+_WINDOWS_JOB_LIMITS_VERIFIED_ENV = "VOXRIGOR_WINDOWS_JOB_LIMITS_VERIFIED"
 _FILE_ATTRIBUTE_REPARSE_POINT = 0x0400
 
 
@@ -104,10 +105,26 @@ def _worker_output_directory() -> Path:
 
 
 def _apply_process_limits(cpu_seconds: int, open_file_count: int) -> None:
-    """Apply irreversible per-process limits before importing third-party code."""
+    """Apply or fail closed on the hard resource limits required by a worker."""
 
+    if os.name == "nt":
+        if os.environ.get(_WINDOWS_JOB_LIMITS_VERIFIED_ENV) != "1":
+            raise WorkerBootstrapError(
+                "Windows worker requires host-verified Job Object CPU, memory and process limits"
+            )
+        missing = [
+            "a kernel-enforced open-handle limit",
+            "a hard per-run writable Temp/output disk quota",
+        ]
+        raise WorkerBootstrapError(
+            "Windows worker execution remains disabled until "
+            + " and ".join(missing)
+            + " are enforced and independently verified"
+        )
     if os.name != "posix":
-        raise WorkerBootstrapError("This worker build requires a POSIX resource-limit API")
+        raise WorkerBootstrapError(
+            "This worker build has no verified resource-limit backend for this platform"
+        )
     import resource
 
     set_rlimit = cast(

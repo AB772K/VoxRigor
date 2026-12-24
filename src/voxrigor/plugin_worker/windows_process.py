@@ -46,6 +46,7 @@ _LOW_INTEGRITY_RID = 0x1000
 _STILL_ACTIVE = 259
 _MAX_ENVIRONMENT_BLOCK_CHARS = 32_767
 _MAX_COMMAND_LINE_CHARS = 32_767
+_WINDOWS_JOB_LIMITS_VERIFIED_ENV = "VOXRIGOR_WINDOWS_JOB_LIMITS_VERIFIED"
 
 
 class WindowsAppContainerProcessError(RuntimeError):
@@ -213,20 +214,28 @@ def _make_environment_block(environment: Mapping[str, str]) -> Any:
 def _appcontainer_environment(
     profile: WindowsAppContainerProfile,
     environment: Mapping[str, str],
+    *,
+    job_limits_verified: bool = False,
 ) -> dict[str, str]:
-    """Add the OS-resolved AppContainer profile and temp locations.
+    """Add OS-resolved AppContainer paths and a host-only Job Object assertion.
 
-    These three variables are reserved: callers cannot redirect AppContainer
-    local data or temp storage to a path selected outside the profile.
+    The job-limit marker is emitted only by the launcher after it reads back
+    the configured Job Object limits. Callers cannot set or override it.
     """
 
     if not isinstance(environment, Mapping):
         raise TypeError("environment must be an explicit mapping of strings")
-    reserved = {"localappdata", "temp", "tmp"}
+    reserved = {
+        "localappdata",
+        "temp",
+        "tmp",
+        _WINDOWS_JOB_LIMITS_VERIFIED_ENV.casefold(),
+    }
     for key in environment:
         if not isinstance(key, str) or key.casefold() in reserved:
             raise ValueError(
-                "LOCALAPPDATA, TEMP and TMP are reserved AppContainer environment entries"
+                "LOCALAPPDATA, TEMP, TMP and the Job Object verification marker "
+                "are reserved AppContainer environment entries"
             )
     local_data = profile.local_data_folder()
     temporary = ntpath.join(local_data, "Temp")
@@ -238,6 +247,8 @@ def _appcontainer_environment(
             "TMP": temporary,
         }
     )
+    if job_limits_verified:
+        result[_WINDOWS_JOB_LIMITS_VERIFIED_ENV] = "1"
     return result
 
 
@@ -434,6 +445,19 @@ class WindowsAppContainerProcess:
         process_info = _ProcessInformation()
         assigned_to_job = False
         try:
+            if self._job is None:
+                raise WindowsAppContainerProcessError("The worker Job Object is unavailable")
+            job_limits = self._job.read_limits()
+            if (
+                job_limits.memory_bytes != self._policy.memory_bytes
+                or job_limits.process_count != self._policy.process_count
+                or job_limits.cpu_time_seconds != self._policy.cpu_time_seconds
+                or not job_limits.kill_on_close
+            ):
+                raise WindowsAppContainerProcessError(
+                    "Windows Job Object limits did not match the worker policy"
+                )
+
             security_attributes = _SecurityAttributes(
                 ctypes.sizeof(_SecurityAttributes),
                 None,
@@ -475,7 +499,11 @@ class WindowsAppContainerProcess:
                 startup.hStdError = child_stderr
 
                 command_line = ctypes.create_unicode_buffer(command_line_text)
-                worker_environment = _appcontainer_environment(profile, environment)
+                worker_environment = _appcontainer_environment(
+                    profile,
+                    environment,
+                    job_limits_verified=True,
+                )
                 environment_block = _make_environment_block(worker_environment)
                 if not self._kernel32.CreateProcessW(
                     command[0],

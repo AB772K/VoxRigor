@@ -6,6 +6,7 @@ import os
 import sys
 import types
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -333,9 +334,20 @@ def test_appcontainer_environment_injects_profile_local_and_temp_paths() -> None
     assert environment["TEMP"] == r"C:\Users\Test\Packages\VoxRigor\AC\Temp"
     assert environment["TMP"] == environment["TEMP"]
     assert environment["SystemRoot"] == r"C:\Windows"
+    assert windows_process._WINDOWS_JOB_LIMITS_VERIFIED_ENV not in environment
 
 
-@pytest.mark.parametrize("reserved", ["LOCALAPPDATA", "LocalAppData", "TEMP", "tmp", "TMP"])
+@pytest.mark.parametrize(
+    "reserved",
+    [
+        "LOCALAPPDATA",
+        "LocalAppData",
+        "TEMP",
+        "tmp",
+        "TMP",
+        windows_process._WINDOWS_JOB_LIMITS_VERIFIED_ENV,
+    ],
+)
 def test_appcontainer_environment_rejects_caller_overrides(reserved: str) -> None:
     profile = SimpleNamespace(local_data_folder=lambda: r"C:\Profile")
     with pytest.raises(ValueError, match="reserved AppContainer"):
@@ -409,6 +421,18 @@ def test_suspended_launch_assigns_job_and_verifies_token_before_resume(
         "_stream_from_handle",
         staticmethod(lambda _handle, *, write: io.BytesIO()),
     )
+    captured_environment: dict[str, str] = {}
+    make_environment_block = windows_process._make_environment_block
+
+    def capture_environment(environment: Mapping[str, str]) -> Any:
+        captured_environment.update(environment)
+        return make_environment_block(environment)
+
+    monkeypatch.setattr(
+        windows_process,
+        "_make_environment_block",
+        capture_environment,
+    )
     executable = tmp_path / "worker.exe"
     executable.write_bytes(b"test executable placeholder")
 
@@ -428,6 +452,7 @@ def test_suspended_launch_assigns_job_and_verifies_token_before_resume(
         assert events.index("create_process") < events.index("assign_job")
         assert events.index("assign_job") < events.index("resume_thread")
         assert jobs[0].assigned == 0x500
+        assert captured_environment[windows_process._WINDOWS_JOB_LIMITS_VERIFIED_ENV] == "1"
         assert process.wait(timeout_seconds=10) == 0
     finally:
         process.close()
@@ -436,6 +461,52 @@ def test_suspended_launch_assigns_job_and_verifies_token_before_resume(
     assert profile._active_attribute_lists == 0
     assert {11, 14, 16}.issubset(set(kernel32.closed))
     assert all(handle not in kernel32.inheritable for handle in (12, 13, 15))
+
+
+def test_worker_is_not_created_when_job_limit_readback_does_not_match(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(windows_process.os, "name", "nt")
+    events: list[str] = []
+    kernel32 = _FakeKernel32(events)
+    sid = _FakeSid(1, 1, (ctypes.c_ubyte * 6)(0, 0, 0, 0, 0, 16), 0x1000)
+    advapi32 = _FakeAdvapi32(sid)
+    profile = _FakeProfile(kernel32, advapi32)
+    policy = IsolationPolicy(memory_bytes=268_435_456, process_count=2, cpu_time_seconds=30)
+
+    class _MismatchedJob(_FakeJob):
+        def read_limits(self) -> WindowsJobLimits:
+            actual = super().read_limits()
+            return WindowsJobLimits(
+                memory_bytes=actual.memory_bytes,
+                process_count=actual.process_count,
+                cpu_time_seconds=actual.cpu_time_seconds + 1,
+                kill_on_close=actual.kill_on_close,
+            )
+
+    monkeypatch.setattr(
+        windows_process,
+        "WindowsJobObject",
+        lambda selected: _MismatchedJob(selected, events),
+    )
+    executable = tmp_path / "worker.exe"
+    executable.write_bytes(b"test executable placeholder")
+
+    with pytest.raises(
+        windows_process.WindowsAppContainerProcessError,
+        match="Job Object limits did not match",
+    ):
+        windows_process.WindowsAppContainerProcess(
+            cast(WindowsAppContainerProfile, profile),
+            (str(executable), "--probe"),
+            cwd=str(tmp_path),
+            environment={"SystemRoot": r"C:\Windows"},
+            policy=policy,
+        )
+
+    assert "create_process" not in events
+    assert "close_job" in events
 
 
 @pytest.mark.parametrize("failure", ["not_appcontainer", "wrong_sid", "high_integrity"])
