@@ -19,6 +19,7 @@ from voxrigor.plugin_worker.podman import (
     PodmanBackendError,
     RootlessPodmanBackend,
     WorkerExecutionError,
+    WorkerExecutionSpec,
     execute_isolated_plugin_test,
 )
 from voxrigor.plugin_worker.protocol import MAX_WORKER_INPUTS, StagedInputReference
