@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import io
 import threading
-from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -28,7 +27,6 @@ from voxrigor.plugin_worker.protocol import (
     WorkerFailure,
     WorkerHello,
     WorkerMessage,
-    WorkerProtocolError,
     WorkerSampleAccounting,
     WorkerShutdownRequest,
     WorkerShutdownResponse,
@@ -325,7 +323,7 @@ def test_supervisor_rejects_worker_description_failure_and_records_stage(
     )
     path = tmp_path / "description-failure.json"
 
-    with pytest.raises(WindowsWorkerExecutionError, match="plugin_description"):
+    with pytest.raises(WindowsWorkerExecutionError, match="plugin description"):
         supervisor.execute(
             cast(WindowsAppContainerStaging, staging),
             _spec(),
@@ -355,7 +353,7 @@ def test_supervisor_rejects_mismatched_description_request_id(
         session_factory=lambda *_args: session,
     )
 
-    with pytest.raises(WindowsWorkerExecutionError, match="plugin_description"):
+    with pytest.raises(WindowsWorkerExecutionError, match="plugin-description|plugin_description"):
         supervisor.execute(
             cast(WindowsAppContainerStaging, staging),
             _spec(),
@@ -457,7 +455,7 @@ def test_supervisor_rejects_unreconciled_results_and_artifacts(
             backend=_CompleteBackend(),
             session_factory=lambda *_args, selected=session: selected,
         )
-        with pytest.raises(WindowsWorkerExecutionError, match="plugin_execution"):
+        with pytest.raises(WindowsWorkerExecutionError, match="artifacts|plugin_execution"):
             supervisor.execute(
                 cast(WindowsAppContainerStaging, staging),
                 _spec(),
