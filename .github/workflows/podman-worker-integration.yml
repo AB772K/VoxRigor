@@ -85,7 +85,7 @@ jobs:
           python -m pip install --upgrade pip
           mkdir -p wheelhouse
           python -m pip wheel --no-deps --wheel-dir wheelhouse .
-          python -m pip wheel --wheel-dir wheelhouse "pydantic>=2.7,<3" "typer>=0.12,<1"
+          python -m pip wheel --wheel-dir wheelhouse "pydantic>=2.7,<3" "typer>=0.12,<1" "packaging>=23,<27"
           python -m pip wheel --no-deps --wheel-dir wheelhouse ./examples/plugins/demo-voice
           python -m pip install -e ".[dev]"
 
