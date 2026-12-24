@@ -11,19 +11,40 @@ from typing import Annotated, NoReturn
 
 import typer
 
-from voxrigor.errors import ManifestError
+from voxrigor.errors import ManifestError, ReportError
 from voxrigor.manifest import load_manifest
+from voxrigor.models import (
+    ProjectManifest,
+    ResultStatus,
+    RunReport,
+    RunSummary,
+    SampleAccounting,
+    TestError,
+    TestResult,
+)
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.podman import (
     HostStagedInput,
     PodmanBackendError,
     RootlessPodmanBackend,
+    ValidatedWorkerArtifact,
     WorkerExecutionError,
     WorkerExecutionSpec,
     execute_isolated_plugin_test,
 )
-from voxrigor.plugin_worker.protocol import MAX_WORKER_INPUTS, StagedInputReference
-from voxrigor.plugin_worker.provenance import WorkerProvenanceError
+from voxrigor.plugin_worker.protocol import (
+    MAX_WORKER_INPUTS,
+    StagedInputReference,
+    WorkerDescribeResponse,
+    WorkerExecuteResponse,
+)
+from voxrigor.plugin_worker.provenance import (
+    WorkerExecutionProvenance,
+    WorkerProvenanceError,
+    load_worker_execution_provenance,
+)
+from voxrigor.provenance import build_provenance
+from voxrigor.reporting import write_report
 from voxrigor.plugins import (
     PLUGIN_ENTRY_POINT_GROUP,
     PluginLoadError,
@@ -130,6 +151,112 @@ def _build_staged_inputs(
     return tuple(staged)
 
 
+def _build_isolated_run_report(
+    manifest: ProjectManifest,
+    description: WorkerDescribeResponse,
+    result: WorkerExecuteResponse,
+    artifacts: tuple[ValidatedWorkerArtifact, ...],
+    worker_provenance: WorkerExecutionProvenance,
+    provenance_path: Path,
+) -> RunReport:
+    """Map a host-validated isolated result into the standard report envelope."""
+
+    if worker_provenance.status != "succeeded" or worker_provenance.finished_at is None:
+        raise WorkerExecutionError("A standard report requires completed successful worker provenance")
+    if (
+        worker_provenance.plugin_id != result.plugin_id
+        or worker_provenance.test_id != result.test_id
+        or worker_provenance.result_status != result.status.value
+        or worker_provenance.result_sha256 is None
+        or worker_provenance.record_sha256 is None
+    ):
+        raise WorkerExecutionError("Worker result did not match its host-generated provenance record")
+
+    descriptor = next(
+        (item for item in description.tests if item.test_id == result.test_id),
+        None,
+    )
+    if descriptor is None:
+        raise WorkerExecutionError("The validated worker description omitted the selected test")
+
+    report_run_id = worker_provenance.run_id
+    result_error = None
+    if result.status is ResultStatus.EXECUTION_ERROR:
+        result_error = TestError(
+            error_type="WorkerExecutionError",
+            message=(
+                "The isolated worker returned execution_error; details are recorded in "
+                "the host-generated worker provenance."
+            ),
+        )
+
+    evidence: list[dict[str, object]] = [
+        {
+            "type": "worker_execution_provenance",
+            "file_name": provenance_path.name,
+            "record_sha256": worker_provenance.record_sha256,
+            "result_sha256": worker_provenance.result_sha256,
+            "backend_id": worker_provenance.backend_id,
+            "backend_verified": worker_provenance.backend_verified,
+            "enforced_controls": list(worker_provenance.enforced_controls),
+        }
+    ]
+    for artifact in artifacts:
+        reference = artifact.reference
+        evidence.append(
+            {
+                "type": "published_artifact",
+                "relative_path": reference.relative_path,
+                "display_name": reference.display_name,
+                "media_type": reference.media_type,
+                "size_bytes": reference.size_bytes,
+                "sha256": reference.sha256,
+            }
+        )
+
+    test_result = TestResult(
+        run_id=report_run_id,
+        test=descriptor,
+        status=result.status,
+        started_at=worker_provenance.started_at,
+        finished_at=worker_provenance.finished_at,
+        measurements=result.measurements,
+        sample_accounting=SampleAccounting(
+            input=result.sample_accounting.input,
+            evaluated=result.sample_accounting.evaluated,
+            excluded=result.sample_accounting.excluded,
+        ),
+        evidence=evidence,
+        limitations=[
+            *result.limitations,
+            "Executed through the experimental Linux rootless-Podman worker; this is not a production sandbox guarantee.",
+        ],
+        error=result_error,
+    )
+
+    counts = {
+        status: int(result.status is status)
+        for status in ResultStatus
+    }
+    return RunReport(
+        run_id=report_run_id,
+        project_id=manifest.project_id,
+        project_name=manifest.name,
+        started_at=worker_provenance.started_at,
+        finished_at=worker_provenance.finished_at,
+        provenance=build_provenance(manifest),
+        summary=RunSummary(
+            total=1,
+            vulnerable=counts[ResultStatus.VULNERABLE],
+            no_issue_observed=counts[ResultStatus.NO_ISSUE_OBSERVED],
+            inconclusive=counts[ResultStatus.INCONCLUSIVE],
+            unsupported=counts[ResultStatus.UNSUPPORTED],
+            execution_error=counts[ResultStatus.EXECUTION_ERROR],
+        ),
+        results=[test_result],
+    )
+
+
 @plugins_app.command("list")
 def list_plugins() -> None:
     """List installed plugin entry-point metadata without importing plugin code."""
@@ -194,6 +321,10 @@ def run_plugin_isolated(
         Path,
         typer.Option("--project", help="Project manifest used for the recorded project name."),
     ] = Path("voxrigor.json"),
+    report_output: Annotated[
+        Path,
+        typer.Option("--output", help="Directory in which to write the standard JSON/HTML run report."),
+    ] = Path("runs"),
     worker_image: Annotated[
         str | None,
         typer.Option(
@@ -309,10 +440,21 @@ def run_plugin_isolated(
             spec,
             provenance_path=provenance_path,
         )
+        worker_provenance = load_worker_execution_provenance(provenance_path)
+        run_report = _build_isolated_run_report(
+            manifest,
+            description,
+            result,
+            artifacts,
+            worker_provenance,
+            provenance_path,
+        )
+        report_directory = write_report(run_report, report_output)
     except (
         ManifestError,
         PluginLoadError,
         PodmanBackendError,
+        ReportError,
         WorkerExecutionError,
         WorkerProvenanceError,
         OSError,
@@ -334,6 +476,8 @@ def run_plugin_isolated(
     typer.echo("Measurements:")
     typer.echo(result.model_dump_json(indent=2))
     typer.echo(f"Provenance: {provenance_path}")
+    typer.echo(f"Report JSON: {report_directory / 'report.json'}")
+    typer.echo(f"Report HTML: {report_directory / 'report.html'}")
     for artifact in artifacts:
         typer.echo(f"Artifact: {artifact.path} (sha256={artifact.reference.sha256})")
     typer.echo(
