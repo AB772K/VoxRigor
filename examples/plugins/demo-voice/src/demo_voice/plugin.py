@@ -145,6 +145,140 @@ class WorkerOOMProbe:
             time.sleep(0.001)
 
 
+class WorkerOpenFileLimitProbe:
+    """Open descriptors until the kernel denies another one at RLIMIT_NOFILE."""
+
+    descriptor = TestDescriptor(
+        test_id="demo.voice.worker-open-file-limit-probe",
+        version="0.1.0",
+        name="Worker open-file limit probe",
+        category="worker_resource_limits",
+        description="Verifies that the worker process reaches its configured open-file ceiling.",
+    )
+
+    def execute(self, context: TestContext) -> TestOutcome:
+        import errno
+        import resource
+
+        expected_limit = int(context.project.name)
+        soft_limit, hard_limit = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if (soft_limit, hard_limit) != (expected_limit, expected_limit):
+            raise RuntimeError("The worker open-file limit did not match the host policy")
+
+        opened: list[int] = []
+        denied_errno: int | None = None
+        try:
+            for _ in range(expected_limit + 1):
+                try:
+                    opened.append(os.open(os.devnull, os.O_RDONLY))
+                except OSError as exc:
+                    denied_errno = exc.errno
+                    break
+        finally:
+            for descriptor in opened:
+                os.close(descriptor)
+
+        if denied_errno != errno.EMFILE:
+            raise RuntimeError("The kernel did not enforce the configured open-file limit")
+
+        return TestOutcome(
+            status=ResultStatus.INCONCLUSIVE,
+            measurements={
+                "open_file_soft_limit": soft_limit,
+                "open_file_hard_limit": hard_limit,
+                "additional_descriptors_opened": len(opened),
+                "denied_errno": denied_errno,
+                "descriptors_closed": True,
+            },
+            limitations=(
+                "Kernel resource-limit probe only; no biometric or authentication target was tested.",
+            ),
+        )
+
+
+class WorkerProcessLimitProbe:
+    """Spawn harmless sleepers until the cgroup process ceiling rejects a child."""
+
+    descriptor = TestDescriptor(
+        test_id="demo.voice.worker-process-limit-probe",
+        version="0.1.0",
+        name="Worker process limit probe",
+        category="worker_resource_limits",
+        description="Verifies the cgroup process ceiling and confirms child cleanup.",
+    )
+
+    def execute(self, context: TestContext) -> TestOutcome:
+        import errno
+        import subprocess
+        import sys
+
+        pids_limit_text = Path("/sys/fs/cgroup/pids.max").read_text(encoding="ascii").strip()
+        if not pids_limit_text.isdecimal():
+            raise RuntimeError("The worker cgroup did not expose a finite pids.max")
+        pids_limit = int(pids_limit_text)
+
+        children: list[subprocess.Popen[bytes]] = []
+        denied_errno: int | None = None
+        try:
+            for _ in range(pids_limit + 1):
+                try:
+                    children.append(
+                        subprocess.Popen(
+                            [sys.executable, "-c", "import time; time.sleep(60)"],
+                            stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL,
+                            close_fds=True,
+                        )
+                    )
+                except OSError as exc:
+                    denied_errno = exc.errno
+                    break
+        finally:
+            for child in children:
+                if child.poll() is None:
+                    child.terminate()
+            for child in children:
+                try:
+                    child.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait(timeout=3)
+
+        children_cleaned = all(child.poll() is not None for child in children)
+        if denied_errno != errno.EAGAIN or not children or not children_cleaned:
+            raise RuntimeError("The cgroup process ceiling was not safely enforced")
+
+        return TestOutcome(
+            status=ResultStatus.INCONCLUSIVE,
+            measurements={
+                "cgroup_process_limit": pids_limit,
+                "child_processes_started": len(children),
+                "spawn_denied_errno": denied_errno,
+                "children_cleaned": children_cleaned,
+            },
+            limitations=(
+                "Kernel resource-limit probe only; spawned children were terminated and reaped.",
+            ),
+        )
+
+
+class WorkerCPULimitProbe:
+    """Consume CPU until RLIMIT_CPU terminates the worker process."""
+
+    descriptor = TestDescriptor(
+        test_id="demo.voice.worker-cpu-limit-probe",
+        version="0.1.0",
+        name="Worker CPU-time limit probe",
+        category="worker_resource_limits",
+        description="Consumes CPU until the kernel-enforced CPU-time ceiling terminates the worker.",
+    )
+
+    def execute(self, context: TestContext) -> TestOutcome:
+        while True:
+            pass
+
+
 class DemoVoicePlugin:
     """Example external plugin exposing diagnostics and a boundary probe, with no permissions."""
 
@@ -165,6 +299,9 @@ class DemoVoicePlugin:
         context.register(NonCooperativeCancellationProbe())
         context.register(WorkerCrashProbe())
         context.register(WorkerOOMProbe())
+        context.register(WorkerOpenFileLimitProbe())
+        context.register(WorkerProcessLimitProbe())
+        context.register(WorkerCPULimitProbe())
 
 
 def create_plugin() -> DemoVoicePlugin:
