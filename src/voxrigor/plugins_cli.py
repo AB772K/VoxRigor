@@ -162,7 +162,9 @@ def _build_isolated_run_report(
     """Map a host-validated isolated result into the standard report envelope."""
 
     if worker_provenance.status != "succeeded" or worker_provenance.finished_at is None:
-        raise WorkerExecutionError("A standard report requires completed successful worker provenance")
+        raise WorkerExecutionError(
+            "A standard report requires completed successful worker provenance"
+        )
     if (
         worker_provenance.plugin_id != result.plugin_id
         or worker_provenance.test_id != result.test_id
@@ -170,7 +172,9 @@ def _build_isolated_run_report(
         or worker_provenance.result_sha256 is None
         or worker_provenance.record_sha256 is None
     ):
-        raise WorkerExecutionError("Worker result did not match its host-generated provenance record")
+        raise WorkerExecutionError(
+            "Worker result did not match its host-generated provenance record"
+        )
 
     descriptor = next(
         (item for item in description.tests if item.test_id == result.test_id),
@@ -234,10 +238,7 @@ def _build_isolated_run_report(
         error=result_error,
     )
 
-    counts = {
-        status: int(result.status is status)
-        for status in ResultStatus
-    }
+    counts = {status: int(result.status is status) for status in ResultStatus}
     return RunReport(
         run_id=report_run_id,
         project_id=manifest.project_id,
@@ -323,7 +324,9 @@ def run_plugin_isolated(
     ] = Path("voxrigor.json"),
     report_output: Annotated[
         Path,
-        typer.Option("--output", help="Directory in which to write the standard JSON/HTML run report."),
+        typer.Option(
+            "--output", help="Directory in which to write the standard JSON/HTML run report."
+        ),
     ] = Path("runs"),
     worker_image: Annotated[
         str | None,
