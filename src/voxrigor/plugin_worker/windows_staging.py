@@ -751,7 +751,7 @@ class WindowsAppContainerStaging:
         rewritten[record_relative] = ("", "")
         try:
             with record_path.open("w", encoding="utf-8", newline="") as stream:
-                writer = csv.writer(stream, lineterminator="\\n")
+                writer = csv.writer(stream, lineterminator="\n")
                 for relative_text in sorted(rewritten):
                     digest, size = rewritten[relative_text]
                     writer.writerow((relative_text, digest, size))
