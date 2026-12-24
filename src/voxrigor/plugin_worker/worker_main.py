@@ -112,10 +112,10 @@ def _apply_process_limits(cpu_seconds: int, open_file_count: int) -> None:
             raise WorkerBootstrapError(
                 "Windows worker requires host-verified Job Object CPU, memory and process limits"
             )
-        missing = []
-        if open_file_count:
-            missing.append("a kernel-enforced open-handle limit")
-        missing.append("a hard per-run writable Temp/output disk quota")
+        missing = [
+            "a kernel-enforced open-handle limit",
+            "a hard per-run writable Temp/output disk quota",
+        ]
         raise WorkerBootstrapError(
             "Windows worker execution remains disabled until "
             + " and ".join(missing)
