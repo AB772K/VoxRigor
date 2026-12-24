@@ -7,8 +7,8 @@ from uuid import uuid4
 
 import pytest
 
-from voxrigor.errors import WorkerExecutionError
 from voxrigor.models import ProjectManifest, ResultStatus, TestDescriptor
+from voxrigor.plugin_worker.podman import WorkerExecutionError
 from voxrigor.plugins_cli import _build_isolated_run_report
 
 
