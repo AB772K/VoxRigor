@@ -452,9 +452,7 @@ def test_suspended_launch_assigns_job_and_verifies_token_before_resume(
         assert events.index("create_process") < events.index("assign_job")
         assert events.index("assign_job") < events.index("resume_thread")
         assert jobs[0].assigned == 0x500
-        assert (
-            captured_environment[windows_process._WINDOWS_JOB_LIMITS_VERIFIED_ENV] == "1"
-        )
+        assert captured_environment[windows_process._WINDOWS_JOB_LIMITS_VERIFIED_ENV] == "1"
         assert process.wait(timeout_seconds=10) == 0
     finally:
         process.close()
