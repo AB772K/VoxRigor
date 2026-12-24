@@ -339,6 +339,14 @@ def _validate_windows_spec(
     *,
     request_id: str,
 ) -> tuple[StagedInputReference, ...]:
+    if not isinstance(spec.granted_permissions, tuple) or any(
+        not isinstance(permission, PluginPermission) for permission in spec.granted_permissions
+    ):
+        raise WindowsWorkerExecutionError("Windows permission grants must be a tuple of permissions")
+    if not isinstance(spec.staged_inputs, tuple) or any(
+        not isinstance(item, WindowsHostStagedInput) for item in spec.staged_inputs
+    ):
+        raise WindowsWorkerExecutionError("Windows staged inputs must be a tuple of host input references")
     if len(set(spec.granted_permissions)) != len(spec.granted_permissions):
         raise WindowsWorkerExecutionError("Windows worker permission grants must be unique")
     if (
@@ -361,6 +369,10 @@ def _validate_windows_spec(
         )
     references: list[StagedInputReference] = []
     for staged in spec.staged_inputs:
+        if not isinstance(staged.reference, StagedInputReference):
+            raise WindowsWorkerExecutionError("Windows staged input reference has an invalid type")
+        if not isinstance(staged.source_path, Path) or not staged.source_path.is_absolute():
+            raise WindowsWorkerExecutionError("Windows staged input source paths must be absolute")
         media_kind = staged.reference.media_kind.lower()
         if media_kind == "audio" or media_kind.startswith("audio_"):
             required = PluginPermission.AUDIO_READ
