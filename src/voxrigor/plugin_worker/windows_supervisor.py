@@ -22,7 +22,6 @@ from typing import BinaryIO, Protocol
 from uuid import uuid4
 
 from voxrigor import __version__
-from voxrigor.plugins import PluginPermission
 from voxrigor.plugin_worker.isolation import (
     REQUIRED_ISOLATION_CONTROLS,
     IsolationBackendUnavailable,
@@ -32,8 +31,8 @@ from voxrigor.plugin_worker.isolation import (
 from voxrigor.plugin_worker.protocol import (
     MAX_WORKER_FRAME_BYTES,
     StagedInputReference,
-    WorkerCancelRequest,
     WorkerCancelled,
+    WorkerCancelRequest,
     WorkerDescribeRequest,
     WorkerDescribeResponse,
     WorkerExecuteRequest,
@@ -58,6 +57,7 @@ from voxrigor.plugin_worker.windows_process import (
     WindowsAppContainerProcessError,
 )
 from voxrigor.plugin_worker.windows_staging import WindowsAppContainerStaging
+from voxrigor.plugins import PluginPermission
 
 _STDERR_CAPTURE_BYTES = 16_384
 _CANCEL_GRACE_SECONDS = 2.0
