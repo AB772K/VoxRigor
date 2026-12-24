@@ -28,6 +28,118 @@ from voxrigor.plugin_worker.windows_staging import (
 )
 
 
+class _TokenOwnerInfo(ctypes.Structure):
+    _fields_ = [("Owner", ctypes.c_void_p)]
+
+
+def _native_sid_to_string(advapi32: Any, kernel32: Any, sid: int) -> str:
+    sid_text = ctypes.c_void_p()
+    if not advapi32.ConvertSidToStringSidW(ctypes.c_void_p(sid), ctypes.byref(sid_text)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        return ctypes.wstring_at(sid_text.value)
+    finally:
+        kernel32.LocalFree(sid_text)
+
+
+def _native_file_owner_sid(path: Path) -> str:
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32.GetNamedSecurityInfoW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_int,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.GetNamedSecurityInfoW.restype = ctypes.c_uint32
+    advapi32.ConvertSidToStringSidW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.ConvertSidToStringSidW.restype = ctypes.c_int
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+    owner_sid = ctypes.c_void_p()
+    security_descriptor = ctypes.c_void_p()
+    status = int(
+        advapi32.GetNamedSecurityInfoW(
+            str(path),
+            1,
+            0x00000001,
+            ctypes.byref(owner_sid),
+            None,
+            None,
+            None,
+            ctypes.byref(security_descriptor),
+        )
+    )
+    if status != 0:
+        raise OSError(status, "GetNamedSecurityInfoW failed")
+    try:
+        return _native_sid_to_string(advapi32, kernel32, int(owner_sid.value or 0))
+    finally:
+        if security_descriptor.value:
+            kernel32.LocalFree(security_descriptor)
+
+
+def _native_current_token_owner_sid() -> str:
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32.OpenProcessToken.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.OpenProcessToken.restype = ctypes.c_int
+    advapi32.GetTokenInformation.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    advapi32.GetTokenInformation.restype = ctypes.c_int
+    advapi32.ConvertSidToStringSidW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.ConvertSidToStringSidW.restype = ctypes.c_int
+    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.restype = ctypes.c_int
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+
+    token = ctypes.c_void_p()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        required = ctypes.c_uint32()
+        success = advapi32.GetTokenInformation(token, 4, None, 0, ctypes.byref(required))
+        if success or ctypes.get_last_error() != 122 or required.value == 0:
+            raise ctypes.WinError(ctypes.get_last_error())
+        buffer = ctypes.create_string_buffer(required.value)
+        if not advapi32.GetTokenInformation(
+            token,
+            4,
+            buffer,
+            required.value,
+            ctypes.byref(required),
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        owner = ctypes.cast(buffer, ctypes.POINTER(_TokenOwnerInfo)).contents.Owner
+        if not owner:
+            raise RuntimeError("The host token did not return a default owner SID")
+        return _native_sid_to_string(advapi32, kernel32, int(owner))
+    finally:
+        if not kernel32.CloseHandle(token):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
 class _FakeAcl:
     def __init__(self) -> None:
         self.directories: list[tuple[Path, str, bool]] = []
@@ -436,6 +548,18 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
         assert output_file.read_text(encoding="utf-8").strip() == "output-approved"
         assert runtime_marker.read_text(encoding="utf-8") == "runtime-readable"
         assert staged_input.read_text(encoding="utf-8") == "input-readable"
+
+        file_owner_sid = _native_file_owner_sid(output_file)
+        host_owner_sid = _native_current_token_owner_sid()
+        package_sid = WindowsAppContainerAcl(profile).appcontainer_sid_string()
+        assert file_owner_sid == host_owner_sid, (
+            "AppContainer-created files are not charged to the host token owner: "
+            f"file_owner={file_owner_sid}, host_owner={host_owner_sid}, package={package_sid}"
+        )
+        assert file_owner_sid != package_sid, (
+            "AppContainer-created files are charged to the package SID; "
+            "revisit per-package NTFS quota feasibility"
+        )
 
         import winreg
 
