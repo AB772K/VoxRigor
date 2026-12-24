@@ -634,8 +634,8 @@ def test_distribution_closure_rejects_unavailable_or_untrusted_dependencies(
         "demo-plugin",
         "1.0.0",
         requirements=(requirement,),
-        entry_points="[voxrigor.plugins]\\ndemo.voice = demo_voice.plugin:create_plugin\\n",
-        files={"demo_voice/plugin.py": "def create_plugin(): pass\\n"},
+        entry_points="[voxrigor.plugins]\ndemo.voice = demo_voice.plugin:create_plugin\n",
+        files={"demo_voice/plugin.py": "def create_plugin(): pass\n"},
     )
     if installed_version is not None:
         _write_test_distribution(site_packages, "helper-lib", installed_version)
@@ -658,8 +658,8 @@ def test_distribution_closure_rejects_ambiguous_installed_versions(
         "demo-plugin",
         "1.0.0",
         requirements=("helper-lib>=1.0",),
-        entry_points="[voxrigor.plugins]\\ndemo.voice = demo_voice.plugin:create_plugin\\n",
-        files={"demo_voice/plugin.py": "def create_plugin(): pass\\n"},
+        entry_points="[voxrigor.plugins]\ndemo.voice = demo_voice.plugin:create_plugin\n",
+        files={"demo_voice/plugin.py": "def create_plugin(): pass\n"},
     )
     _write_test_distribution(site_packages, "helper-lib", "1.0.0")
     _write_test_distribution(site_packages, "helper-lib", "2.0.0")
