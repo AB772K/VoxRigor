@@ -156,7 +156,9 @@ def test_run_isolated_refuses_plugin_not_in_allow_list(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _install_cli_fakes(monkeypatch, config=_config(PluginPermission.AUDIO_READ, plugin_id="other.voice"))
+    calls = _install_cli_fakes(
+        monkeypatch, config=_config(PluginPermission.AUDIO_READ, plugin_id="other.voice")
+    )
 
     result = runner.invoke(plugins_cli.plugins_app, _arguments(tmp_path))
 
