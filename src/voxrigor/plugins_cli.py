@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import stat
 import sys
@@ -151,6 +152,24 @@ def _build_staged_inputs(
     return tuple(staged)
 
 
+def _worker_result_sha256(result: WorkerExecuteResponse) -> str:
+    """Return the same canonical host-side digest stored in worker provenance."""
+
+    try:
+        payload = json.dumps(
+            result.model_dump(mode="json"),
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise WorkerExecutionError(
+            "The validated worker result could not be canonically serialized"
+        ) from exc
+    return hashlib.sha256(payload).hexdigest()
+
+
 def _build_isolated_run_report(
     manifest: ProjectManifest,
     description: WorkerDescribeResponse,
@@ -164,6 +183,11 @@ def _build_isolated_run_report(
     if worker_provenance.status != "succeeded" or worker_provenance.finished_at is None:
         raise WorkerExecutionError(
             "A standard report requires completed successful worker provenance"
+        )
+    computed_result_sha256 = _worker_result_sha256(result)
+    if worker_provenance.result_sha256 != computed_result_sha256:
+        raise WorkerExecutionError(
+            "Worker result digest did not match its host-generated provenance record"
         )
     if (
         worker_provenance.plugin_id != result.plugin_id
