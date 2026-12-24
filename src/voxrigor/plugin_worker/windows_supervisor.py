@@ -499,19 +499,27 @@ class WindowsWorkerProtocolSupervisor:
         run_id = uuid4()
         describe_id = uuid4()
         execute_id = uuid4()
-        input_references = tuple(
-            item.reference
-            for item in spec.staged_inputs
-            if isinstance(item, WindowsHostStagedInput)
-            and isinstance(item.reference, StagedInputReference)
-        ) if isinstance(spec.staged_inputs, tuple) else ()
-        granted_permissions = tuple(
-            sorted(
-                permission.value
-                for permission in spec.granted_permissions
-                if isinstance(permission, PluginPermission)
+        input_references = (
+            tuple(
+                item.reference
+                for item in spec.staged_inputs
+                if isinstance(item, WindowsHostStagedInput)
+                and isinstance(item.reference, StagedInputReference)
             )
-        ) if isinstance(spec.granted_permissions, tuple) else ()
+            if isinstance(spec.staged_inputs, tuple)
+            else ()
+        )
+        granted_permissions = (
+            tuple(
+                sorted(
+                    permission.value
+                    for permission in spec.granted_permissions
+                    if isinstance(permission, PluginPermission)
+                )
+            )
+            if isinstance(spec.granted_permissions, tuple)
+            else ()
+        )
         backend_id = getattr(self.backend, "backend_id", "windows-appcontainer")
         provenance = seal_worker_execution_provenance(
             WorkerExecutionProvenance(
