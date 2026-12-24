@@ -10,7 +10,6 @@ import pytest
 from typer.testing import CliRunner
 
 import voxrigor.plugins_cli as plugins_cli
-from voxrigor.plugin_worker.podman import PodmanBackendError
 from voxrigor.plugins import (
     EnabledPluginConfig,
     PluginConfig,
