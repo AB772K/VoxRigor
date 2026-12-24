@@ -98,6 +98,7 @@ def _install_cli_fakes(
             tests=(descriptor,),
         )
         result = SimpleNamespace(
+            plugin_id="demo.voice",
             test_id="demo.voice.diagnostic",
             status=ResultStatus.INCONCLUSIVE,
             measurements={"ok": True},
