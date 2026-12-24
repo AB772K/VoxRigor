@@ -581,6 +581,47 @@ def test_supervisor_rejects_unreconciled_results_and_artifacts(
             )
         assert session.closed
         assert staging.closed
+        if name == "artifact":
+            provenance = load_worker_execution_provenance(tmp_path / "artifact.json")
+            assert provenance.result_sha256 is not None
+            assert provenance.declared_artifacts == (artifact,)
+
+
+@pytest.mark.parametrize(
+    ("process_exit_code", "recorded_exit_code"),
+    ((7, 7), (0xC0000005, None)),
+)
+def test_supervisor_records_only_exit_codes_supported_by_provenance(
+    process_exit_code: int,
+    recorded_exit_code: int | None,
+    tmp_path: Path,
+) -> None:
+    class ExitedSession(_FakeSession):
+        def wait(self, timeout: float) -> int:
+            assert timeout > 0
+            return process_exit_code
+
+    staging = _FakeStaging()
+    session = ExitedSession()
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=_CompleteBackend(),
+        session_factory=lambda *_args: session,
+    )
+    path = tmp_path / f"exit-{process_exit_code}.json"
+
+    with pytest.raises(WindowsWorkerExecutionError, match="exited with status"):
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            _spec(),
+            provenance_path=path,
+        )
+
+    provenance = load_worker_execution_provenance(path)
+    assert provenance.status == "failed"
+    assert provenance.failure_stage == "worker_shutdown"
+    assert provenance.exit_code == recorded_exit_code
+    assert session.closed
+    assert staging.closed
 
 
 def test_supervisor_refuses_unsupported_permissions_before_preflight(
