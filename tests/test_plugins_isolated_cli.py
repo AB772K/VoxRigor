@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,6 +12,7 @@ from typer.testing import CliRunner
 
 import voxrigor.plugins_cli as plugins_cli
 from voxrigor.models import ProjectManifest, ResultStatus, TestDescriptor
+from voxrigor.plugin_worker.protocol import WorkerExecuteResponse, WorkerSampleAccounting
 from voxrigor.plugins import (
     EnabledPluginConfig,
     PluginConfig,
@@ -97,18 +97,16 @@ def _install_cli_fakes(
             metadata=SimpleNamespace(plugin_id="demo.voice", name="Demo Voice"),
             tests=(descriptor,),
         )
-        result = SimpleNamespace(
+        result = WorkerExecuteResponse(
+            request_id=str(uuid4()),
             plugin_id="demo.voice",
             test_id="demo.voice.diagnostic",
             status=ResultStatus.INCONCLUSIVE,
             measurements={"ok": True},
             limitations=("Fixture result; no real security target was tested.",),
-            sample_accounting=SimpleNamespace(input=1, evaluated=1, excluded=0),
-            model_dump_json=lambda indent=2: json.dumps(
-                {"test_id": "demo.voice.diagnostic", "measurements": {"ok": True}},
-                indent=indent,
-            ),
+            sample_accounting=WorkerSampleAccounting(input=1, evaluated=1, excluded=0),
         )
+        worker_provenance.result_sha256 = plugins_cli._worker_result_sha256(result)
         return description, result, ()
 
     monkeypatch.setattr(plugins_cli, "RootlessPodmanBackend", FakeBackend)
