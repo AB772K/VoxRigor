@@ -336,7 +336,13 @@ def _result_digest(result: WorkerExecuteResponse) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
-def _validate_windows_spec(spec: WindowsWorkerExecutionSpec) -> tuple[StagedInputReference, ...]:
+def _validate_windows_spec(
+    spec: WindowsWorkerExecutionSpec,
+    *,
+    request_id: str,
+) -> tuple[StagedInputReference, ...]:
+    if len(set(spec.granted_permissions)) != len(spec.granted_permissions):
+        raise WindowsWorkerExecutionError("Windows worker permission grants must be unique")
     if (
         spec.policy.network_enabled
         or spec.policy.microphone_enabled
@@ -371,6 +377,27 @@ def _validate_windows_spec(spec: WindowsWorkerExecutionSpec) -> tuple[StagedInpu
         references.append(staged.reference)
     if len({item.input_id for item in references}) != len(references):
         raise WindowsWorkerExecutionError("Windows staged input IDs must be unique")
+    limits = WorkerResourceLimits(
+        wall_time_seconds=spec.policy.wall_time_seconds,
+        cpu_time_seconds=spec.policy.cpu_time_seconds,
+        memory_bytes=spec.policy.memory_bytes,
+        process_count=spec.policy.process_count,
+        open_file_count=spec.policy.open_file_count,
+        output_bytes=spec.policy.output_bytes,
+    )
+    try:
+        WorkerExecuteRequest(
+            request_id=request_id,
+            plugin_id=spec.plugin_id,
+            test_id=spec.test_id,
+            project_name=spec.project_name,
+            staged_inputs=tuple(references),
+            limits=limits,
+        )
+    except ValueError as exc:
+        raise WindowsWorkerExecutionError(
+            "Windows worker execution specification failed protocol validation"
+        ) from exc
     return tuple(references)
 
 
@@ -483,7 +510,15 @@ class WindowsWorkerProtocolSupervisor:
         stage = "permission_validation"
         exit_code: int | None = None
         try:
-            input_references = _validate_windows_spec(spec)
+            input_references = _validate_windows_spec(spec, request_id=str(execute_id))
+            limits = WorkerResourceLimits(
+                wall_time_seconds=spec.policy.wall_time_seconds,
+                cpu_time_seconds=spec.policy.cpu_time_seconds,
+                memory_bytes=spec.policy.memory_bytes,
+                process_count=spec.policy.process_count,
+                open_file_count=spec.policy.open_file_count,
+                output_bytes=spec.policy.output_bytes,
+            )
             stage = "isolation_preflight"
             readiness = self._require_verified_backend(spec.policy)
             provenance = _persist_provenance(
@@ -497,14 +532,6 @@ class WindowsWorkerProtocolSupervisor:
             stage = "worker_launch"
             session = self.session_factory(staging, spec)
             try:
-                limits = WorkerResourceLimits(
-                    wall_time_seconds=spec.policy.wall_time_seconds,
-                    cpu_time_seconds=spec.policy.cpu_time_seconds,
-                    memory_bytes=spec.policy.memory_bytes,
-                    process_count=spec.policy.process_count,
-                    open_file_count=spec.policy.open_file_count,
-                    output_bytes=spec.policy.output_bytes,
-                )
                 deadline = time.monotonic() + spec.policy.wall_time_seconds
 
                 def remaining() -> float:
