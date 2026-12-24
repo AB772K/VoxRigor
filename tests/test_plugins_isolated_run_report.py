@@ -9,7 +9,20 @@ import pytest
 
 from voxrigor.models import ProjectManifest, ResultStatus, TestDescriptor
 from voxrigor.plugin_worker.podman import WorkerExecutionError
-from voxrigor.plugins_cli import _build_isolated_run_report
+from voxrigor.plugin_worker.protocol import WorkerExecuteResponse, WorkerSampleAccounting
+from voxrigor.plugins_cli import _build_isolated_run_report, _worker_result_sha256
+
+
+def _worker_result(test_id: str = "demo.voice.diagnostic") -> WorkerExecuteResponse:
+    return WorkerExecuteResponse(
+        request_id=str(uuid4()),
+        plugin_id="demo.voice",
+        test_id=test_id,
+        status=ResultStatus.INCONCLUSIVE,
+        measurements={"evaluated": 2, "score": 0.25},
+        sample_accounting=WorkerSampleAccounting(input=3, evaluated=2, excluded=1),
+        limitations=("Synthetic fixture only.",),
+    )
 
 
 def test_isolated_report_reuses_worker_run_id_and_maps_validated_result() -> None:
@@ -23,6 +36,7 @@ def test_isolated_report_reuses_worker_run_id_and_maps_validated_result() -> Non
     )
     description = SimpleNamespace(tests=(descriptor,))
     now = datetime.now(UTC)
+    result = _worker_result()
     worker_record = SimpleNamespace(
         run_id=uuid4(),
         started_at=now,
@@ -31,19 +45,11 @@ def test_isolated_report_reuses_worker_run_id_and_maps_validated_result() -> Non
         plugin_id="demo.voice",
         test_id="demo.voice.diagnostic",
         result_status=ResultStatus.INCONCLUSIVE.value,
-        result_sha256="d" * 64,
+        result_sha256=_worker_result_sha256(result),
         record_sha256="c" * 64,
         backend_id="podman-rootless-oci",
         backend_verified=True,
         enforced_controls=("cpu_limit", "memory_limit", "no_network"),
-    )
-    result = SimpleNamespace(
-        plugin_id="demo.voice",
-        test_id="demo.voice.diagnostic",
-        status=ResultStatus.INCONCLUSIVE,
-        measurements={"evaluated": 2, "score": 0.25},
-        sample_accounting=SimpleNamespace(input=3, evaluated=2, excluded=1),
-        limitations=("Synthetic fixture only.",),
     )
 
     report = _build_isolated_run_report(
@@ -74,7 +80,7 @@ def test_isolated_report_reuses_worker_run_id_and_maps_validated_result() -> Non
         "type": "worker_execution_provenance",
         "file_name": "worker.json",
         "record_sha256": "c" * 64,
-        "result_sha256": "d" * 64,
+        "result_sha256": worker_record.result_sha256,
         "backend_id": "podman-rootless-oci",
         "backend_verified": True,
         "enforced_controls": ["cpu_limit", "memory_limit", "no_network"],
@@ -86,6 +92,7 @@ def test_isolated_report_reuses_worker_run_id_and_maps_validated_result() -> Non
     [
         ({"status": "failed"}, "demo.voice.diagnostic", "completed successful worker provenance"),
         ({}, "demo.voice.other", "did not match its host-generated provenance"),
+        ({"result_sha256": "e" * 64}, "demo.voice.diagnostic", "digest did not match"),
     ],
 )
 def test_isolated_report_rejects_unmatched_or_incomplete_provenance(
@@ -103,6 +110,7 @@ def test_isolated_report_rejects_unmatched_or_incomplete_provenance(
     )
     description = SimpleNamespace(tests=(descriptor,))
     now = datetime.now(UTC)
+    result = _worker_result(result_test_id)
     record = {
         "run_id": uuid4(),
         "started_at": now,
@@ -111,21 +119,13 @@ def test_isolated_report_rejects_unmatched_or_incomplete_provenance(
         "plugin_id": "demo.voice",
         "test_id": "demo.voice.diagnostic",
         "result_status": ResultStatus.INCONCLUSIVE.value,
-        "result_sha256": "d" * 64,
+        "result_sha256": _worker_result_sha256(result),
         "record_sha256": "c" * 64,
         "backend_id": "podman-rootless-oci",
         "backend_verified": True,
         "enforced_controls": (),
     }
     record.update(provenance_updates)
-    result = SimpleNamespace(
-        plugin_id="demo.voice",
-        test_id=result_test_id,
-        status=ResultStatus.INCONCLUSIVE,
-        measurements={},
-        sample_accounting=SimpleNamespace(input=0, evaluated=0, excluded=0),
-        limitations=(),
-    )
 
     with pytest.raises(WorkerExecutionError, match=error):
         _build_isolated_run_report(
