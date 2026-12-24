@@ -91,7 +91,9 @@ def test_provenance_initial_create_publishes_only_complete_json(
     allow_publish = threading.Event()
     errors: list[BaseException] = []
 
-    def pause_before_publish(source: str | os.PathLike[str], destination: str | os.PathLike[str]) -> None:
+    def pause_before_publish(
+        source: str | os.PathLike[str], destination: str | os.PathLike[str]
+    ) -> None:
         temporary_record = load_worker_execution_provenance(Path(source))
         assert temporary_record == record
         link_started.set()
