@@ -484,17 +484,17 @@ def test_stage_python_runtime_copies_only_selected_plugin_dependency_closure(
         ),
         extras=("analysis", "gpu"),
         entry_points=(
-            "[voxrigor.plugins]\\n"
-            "demo.voice [analysis] = demo_voice.plugin:create_plugin\\n"
-            "other.plugin = other_plugin:create_plugin\\n"
-            "[console_scripts]\\n"
-            "demo-cli = demo_voice.cli:main\\n"
+            "[voxrigor.plugins]\n"
+            "demo.voice [analysis] = demo_voice.plugin:create_plugin\n"
+            "other.plugin = other_plugin:create_plugin\n"
+            "[console_scripts]\n"
+            "demo-cli = demo_voice.cli:main\n"
         ),
         files={
             "demo_voice/__init__.py": "",
             "demo_voice/plugin.py": (
-                "def create_plugin():\\n"
-                "    raise RuntimeError('must only run in worker')\\n"
+                "def create_plugin():\n"
+                "    raise RuntimeError('must only run in worker')\n"
             ),
             "host-editable.pth": str(tmp_path / "host-source"),
             "__editable___demo_plugin_finder.py": "HOST_SOURCE = 'host-path'",
@@ -530,13 +530,13 @@ def test_stage_python_runtime_copies_only_selected_plugin_dependency_closure(
         site_packages,
         "unused-plugin",
         "9.0.0",
-        entry_points="[voxrigor.plugins]\\nunrelated.plugin = unrelated.plugin:create_plugin\\n",
+        entry_points="[voxrigor.plugins]\nunrelated.plugin = unrelated.plugin:create_plugin\n",
         files={"unrelated/__init__.py": ""},
     )
 
     core_file = tmp_path / "src" / "voxrigor" / "plugin_worker" / "windows_staging.py"
     core_file.parent.mkdir(parents=True)
-    (core_file.parents[1] / "__init__.py").write_text("__version__ = '0.2.0'\\n", encoding="utf-8")
+    (core_file.parents[1] / "__init__.py").write_text("__version__ = '0.2.0'\n", encoding="utf-8")
     (core_file.parent / "__init__.py").write_text("", encoding="utf-8")
     (core_file.parent / "worker_main.py").write_text("# worker entry point", encoding="utf-8")
     core_file.write_text("# staging source location", encoding="utf-8")
