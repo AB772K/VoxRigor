@@ -20,9 +20,15 @@ import sys
 import tempfile
 from collections.abc import Iterable
 from dataclasses import dataclass
-from pathlib import Path
+from importlib.metadata import Distribution, EntryPoint
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal, cast
 from uuid import uuid4
+
+from packaging.markers import default_environment
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
+from packaging.version import InvalidVersion, Version
 
 from voxrigor.plugin_worker.protocol import StagedInputReference
 
@@ -442,27 +448,253 @@ class WindowsAppContainerStaging:
                 f"Could not locate installed source for plugin module {top_level!r} without importing it"
             )
 
-    def stage_python_runtime(self, plugin_id: str) -> Path:
-        """Copy a relocatable interpreter, stdlib, installed wheels and one plugin.
+    @staticmethod
+    def _distribution_name(distribution: Distribution) -> str:
+        name = distribution.metadata.get("Name")
+        if not isinstance(name, str) or not name:
+            raise WindowsStagingError("An installed distribution has no valid Name metadata")
+        return canonicalize_name(name)
 
-        The selected plugin factory is never imported in the host. Installed
-        site-packages are copied without executable .pth startup hooks; the
-        VoxRigor package and the selected plugin's top-level source module are
-        staged explicitly.
+    @classmethod
+    def _installed_distribution_index(
+        cls,
+        site_package_roots: tuple[Path, ...],
+    ) -> dict[str, list[Distribution]]:
+        """Index only distributions visible in the interpreter's managed site-packages roots."""
+
+        try:
+            installed = importlib.metadata.distributions(
+                path=[str(root) for root in site_package_roots]
+            )
+            index: dict[str, list[Distribution]] = {}
+            for distribution in installed:
+                name = cls._distribution_name(distribution)
+                index.setdefault(name, []).append(distribution)
+        except (OSError, ValueError) as exc:
+            raise WindowsStagingError(
+                "Could not enumerate installed Python distribution metadata"
+            ) from exc
+        return index
+
+    @classmethod
+    def _one_installed_distribution(
+        cls,
+        index: dict[str, list[Distribution]],
+        name: str,
+    ) -> Distribution:
+        normalized = canonicalize_name(name)
+        matches = index.get(normalized, [])
+        if len(matches) != 1:
+            raise WindowsStagingError(
+                f"Expected exactly one installed distribution for {normalized!r}; "
+                f"found {len(matches)}"
+            )
+        return matches[0]
+
+    @classmethod
+    def _resolve_distribution_closure(
+        cls,
+        plugin_id: str,
+        site_package_roots: tuple[Path, ...],
+    ) -> tuple[EntryPoint, tuple[Distribution, ...], str]:
+        """Resolve the selected plugin and VoxRigor runtime dependencies from installed metadata.
+
+        Requirements are evaluated for the current Windows/Python environment.
+        Extras requested on the plugin entry point are included recursively.
+        Direct-URL requirements and ambiguous/missing distributions fail closed.
+        """
+
+        index = cls._installed_distribution_index(site_package_roots)
+        entry_points: list[tuple[Distribution, EntryPoint]] = []
+        for distributions_for_name in index.values():
+            for distribution in distributions_for_name:
+                for entry_point in distribution.entry_points:
+                    if (
+                        entry_point.group == _PLUGIN_ENTRY_POINT_GROUP
+                        and entry_point.name == plugin_id
+                    ):
+                        entry_points.append((distribution, entry_point))
+        if len(entry_points) != 1:
+            raise WindowsStagingError(
+                "The selected plugin must have exactly one installed distribution entry point"
+            )
+        plugin_distribution, plugin_entry_point = entry_points[0]
+        core_distribution = cls._one_installed_distribution(index, "voxrigor")
+
+        selected: dict[str, tuple[Distribution, set[str]]] = {}
+        pending: list[str] = []
+
+        def enqueue(distribution: Distribution, extras: Iterable[str]) -> None:
+            name = cls._distribution_name(distribution)
+            requested = set(extras)
+            current = selected.get(name)
+            if current is None:
+                selected[name] = (distribution, requested)
+                pending.append(name)
+                return
+            current_extras = current[1]
+            new_extras = requested - current_extras
+            if new_extras:
+                current_extras.update(new_extras)
+                pending.append(name)
+
+        enqueue(core_distribution, ())
+        enqueue(plugin_distribution, plugin_entry_point.extras)
+        processed_extras: dict[str, set[str]] = {}
+        marker_environment = default_environment()
+
+        while pending:
+            name = pending.pop(0)
+            distribution, requested_extras = selected[name]
+            previously_processed = processed_extras.get(name)
+            if previously_processed is not None and requested_extras <= previously_processed:
+                continue
+            processed_extras.setdefault(name, set()).update(requested_extras)
+
+            try:
+                requirements = distribution.requires or ()
+                installed_version = Version(distribution.version)
+            except InvalidVersion as exc:
+                raise WindowsStagingError(
+                    f"Distribution {name!r} has an invalid installed version"
+                ) from exc
+
+            extras_to_evaluate = requested_extras or {""}
+            for raw_requirement in requirements:
+                try:
+                    requirement = Requirement(raw_requirement)
+                except InvalidRequirement as exc:
+                    raise WindowsStagingError(
+                        f"Distribution {name!r} contains invalid Requires-Dist metadata"
+                    ) from exc
+                if requirement.url is not None:
+                    raise WindowsStagingError(
+                        f"Direct-URL dependency {requirement.name!r} is not accepted "
+                        "for the staged Windows runtime"
+                    )
+
+                if requirement.marker is not None and not any(
+                    requirement.marker.evaluate(
+                        {**marker_environment, "extra": selected_extra}
+                    )
+                    for selected_extra in extras_to_evaluate
+                ):
+                    continue
+
+                dependency = cls._one_installed_distribution(index, requirement.name)
+                try:
+                    dependency_version = Version(dependency.version)
+                except InvalidVersion as exc:
+                    raise WindowsStagingError(
+                        f"Dependency {requirement.name!r} has an invalid installed version"
+                    ) from exc
+                if not requirement.specifier.contains(dependency_version):
+                    raise WindowsStagingError(
+                        f"Installed dependency {requirement.name!r} version "
+                        f"{dependency_version} does not satisfy {requirement.specifier}"
+                    )
+                enqueue(dependency, requirement.extras)
+
+        ordered_names = sorted(selected)
+        return (
+            plugin_entry_point,
+            tuple(selected[name][0] for name in ordered_names),
+            cls._distribution_name(plugin_distribution),
+        )
+
+    @classmethod
+    def _copy_distribution_files(
+        cls,
+        distribution: Distribution,
+        destination: Path,
+        site_package_roots: tuple[Path, ...],
+        *,
+        allow_external_files: bool = False,
+    ) -> int:
+        """Copy one distribution's RECORD-listed files without following links or host paths."""
+
+        package_files = distribution.files
+        name = cls._distribution_name(distribution)
+        if package_files is None:
+            raise WindowsStagingError(
+                f"Distribution {name!r} has no installed file manifest; refusing broad copy"
+            )
+        copied = 0
+        resolved_roots = tuple(root.resolve() for root in site_package_roots)
+        for package_file in package_files:
+            relative_text = str(package_file)
+            relative = PurePosixPath(relative_text)
+            if (
+                not relative_text
+                or relative.is_absolute()
+                or "\\" in relative_text
+                or any(part in {"", ".", ".."} for part in relative.parts)
+            ):
+                raise WindowsStagingError(
+                    f"Distribution {name!r} contains an unsafe installed file path"
+                )
+            if (
+                "__pycache__" in relative.parts
+                or relative.name.endswith((".pyc", ".pyo", ".pth", ".egg-link"))
+                or relative.name == "direct_url.json"
+                or relative.name.startswith("__editable__")
+            ):
+                continue
+
+            source = Path(distribution.locate_file(package_file))
+            try:
+                metadata = source.lstat()
+                resolved_source = source.resolve(strict=True)
+            except OSError as exc:
+                raise WindowsStagingError(
+                    f"An installed file listed by distribution {name!r} is unavailable"
+                ) from exc
+            attributes = getattr(metadata, "st_file_attributes", 0)
+            if (
+                not stat.S_ISREG(metadata.st_mode)
+                or stat.S_ISLNK(metadata.st_mode)
+                or attributes & _FILE_ATTRIBUTE_REPARSE_POINT
+            ):
+                raise WindowsStagingError(
+                    f"Distribution {name!r} contains a non-regular or reparse-point file"
+                )
+
+            matching_roots = [
+                root for root in resolved_roots if resolved_source.is_relative_to(root)
+            ]
+            if not matching_roots:
+                if allow_external_files:
+                    continue
+                raise WindowsStagingError(
+                    f"Dependency {name!r} resolves files outside managed site-packages"
+                )
+            site_root = max(matching_roots, key=lambda item: len(str(item)))
+            relative_to_site = resolved_source.relative_to(site_root)
+            target = destination / relative_to_site
+            cls._copy_regular_file(source, target)
+            copied += 1
+
+        return copied
+
+    @staticmethod
+    def _module_is_staged(module_name: str, site_packages: Path) -> bool:
+        if not module_name or any(not part.isidentifier() for part in module_name.split(".")):
+            return False
+        module_path = site_packages.joinpath(*module_name.split("."))
+        return module_path.with_suffix(".py").is_file() or (module_path / "__init__.py").is_file()
+
+    def stage_python_runtime(self, plugin_id: str) -> Path:
+        """Stage a minimal RECORD/metadata dependency closure and the selected plugin module.
+
+        The selected plugin is discovered from distribution metadata without
+        importing it in the host. Only VoxRigor, that plugin distribution and
+        recursively required runtime dependencies are copied. Editable source
+        is accepted only for VoxRigor itself and the selected plugin module;
+        unrelated host paths and editable dependencies are rejected.
         """
 
         if self._closed:
             raise WindowsStagingError("The AppContainer staging layout is closed")
-        matches = [
-            item
-            for item in importlib.metadata.entry_points(group=_PLUGIN_ENTRY_POINT_GROUP)
-            if item.name == plugin_id
-        ]
-        if len(matches) != 1:
-            raise WindowsStagingError(
-                "The selected plugin must have exactly one installed entry point"
-            )
-        entry_point = matches[0]
         base_prefix = Path(sys.base_prefix)
         self._assert_source_directory(base_prefix)
 
@@ -483,8 +715,6 @@ class WindowsAppContainerStaging:
                 destination = self.runtime / directory_name
                 if directory_name == "Lib":
                     destination.mkdir(parents=True, exist_ok=True)
-                    # Copy the stdlib first; installed packages are staged below
-                    # from both base and virtual-environment site-packages.
                     for child in source.iterdir():
                         if child.name == "site-packages":
                             continue
@@ -500,25 +730,55 @@ class WindowsAppContainerStaging:
                 else:
                     self._copy_tree_without_links(source, destination)
 
+        site_package_roots = tuple(
+            sorted(
+                {
+                    Path(candidate).resolve()
+                    for candidate in site.getsitepackages()
+                    if isinstance(candidate, str) and Path(candidate).is_dir()
+                },
+                key=str,
+            )
+        )
+        if not site_package_roots:
+            raise WindowsStagingError("No managed Python site-packages directory was found")
+
         staged_site_packages = self.runtime / "Lib" / "site-packages"
         staged_site_packages.mkdir(parents=True, exist_ok=True)
-        site_packages = {
-            Path(candidate).resolve()
-            for candidate in site.getsitepackages()
-            if isinstance(candidate, str) and Path(candidate).is_dir()
-        }
-        for source in sorted(site_packages):
-            self._copy_tree_without_links(source, staged_site_packages)
+        entry_point, closure, plugin_distribution_name = self._resolve_distribution_closure(
+            plugin_id,
+            site_package_roots,
+        )
+        for distribution in closure:
+            allow_external = self._distribution_name(distribution) in {
+                "voxrigor",
+                plugin_distribution_name,
+            }
+            self._copy_distribution_files(
+                distribution,
+                staged_site_packages,
+                site_package_roots,
+                allow_external_files=allow_external,
+            )
 
-        # Editable installs leave an absolute host-source .pth file. It is
-        # intentionally omitted; copy the trusted core package and selected
-        # plugin source explicitly instead.
+        # Editable VoxRigor installs may not list source files in RECORD. Copy
+        # the trusted in-tree framework package explicitly when needed.
         core_source = Path(__file__).resolve().parents[1]
-        self._copy_tree_without_links(core_source, staged_site_packages / "voxrigor")
-        self._copy_package_source(entry_point.module, staged_site_packages)
+        core_worker_entry = staged_site_packages / "voxrigor" / "plugin_worker" / "worker_main.py"
+        if not core_worker_entry.is_file():
+            self._copy_tree_without_links(core_source, staged_site_packages / "voxrigor")
 
-        # Preserve distribution metadata but expose only the selected plugin
-        # to the worker's plugin entry-point resolver.
+        # An editable selected plugin may keep source outside site-packages.
+        # Copy only its declared top-level import package, without importing it.
+        if not self._module_is_staged(entry_point.module, staged_site_packages):
+            self._copy_package_source(entry_point.module, staged_site_packages)
+        if not self._module_is_staged(entry_point.module, staged_site_packages):
+            raise WindowsStagingError(
+                "The selected plugin module is absent from the staged dependency closure"
+            )
+
+        # Keep distribution metadata for the closure, but expose only the selected
+        # plugin in VoxRigor's plugin entry-point group.
         selected_entry_points = 0
         for entry_file in staged_site_packages.rglob("entry_points.txt"):
             parser = _CaseSensitiveConfigParser(interpolation=None)
@@ -541,8 +801,6 @@ class WindowsAppContainerStaging:
                 "The staged runtime does not contain exactly one selected plugin entry point"
             )
 
-        # Re-apply protected ACLs after staging, so runtime files are not made
-        # writable by metadata-copy operations or inherited source permissions.
         self.acl.apply_directory(self.runtime, "read_execute", inherit=True)
         self.acl.apply_directory(staged_site_packages, "read_execute", inherit=True)
         self.python_executable = self.runtime / "python.exe"
