@@ -67,7 +67,7 @@ class WindowsWorkerProtocolError(RuntimeError):
     """Raised when a Windows worker stream or lifecycle violates the protocol."""
 
 
-class WindowsWorkerExecutionError(IsolationBackendUnavailable):
+class WindowsWorkerExecutionError(RuntimeError):
     """Raised when Windows execution cannot be proven safe or the worker fails."""
 
 
@@ -821,9 +821,9 @@ class WindowsWorkerProtocolSupervisor:
                 )
             else:
                 exc.add_note(f"Windows worker execution provenance: {provenance_path}")
-            if isinstance(exc, IsolationBackendUnavailable):
+            if isinstance(exc, (IsolationBackendUnavailable, WindowsWorkerExecutionError)):
                 raise
-            if isinstance(exc, (TimeoutError, WindowsWorkerExecutionCancelled)):
+            if isinstance(exc, TimeoutError):
                 raise
             raise WindowsWorkerExecutionError(
                 f"Windows worker execution failed at {stage} ({type(exc).__name__})"
