@@ -342,11 +342,15 @@ def _validate_windows_spec(
     if not isinstance(spec.granted_permissions, tuple) or any(
         not isinstance(permission, PluginPermission) for permission in spec.granted_permissions
     ):
-        raise WindowsWorkerExecutionError("Windows permission grants must be a tuple of permissions")
+        raise WindowsWorkerExecutionError(
+            "Windows permission grants must be a tuple of permissions"
+        )
     if not isinstance(spec.staged_inputs, tuple) or any(
         not isinstance(item, WindowsHostStagedInput) for item in spec.staged_inputs
     ):
-        raise WindowsWorkerExecutionError("Windows staged inputs must be a tuple of host input references")
+        raise WindowsWorkerExecutionError(
+            "Windows staged inputs must be a tuple of host input references"
+        )
     if len(set(spec.granted_permissions)) != len(spec.granted_permissions):
         raise WindowsWorkerExecutionError("Windows worker permission grants must be unique")
     if (
