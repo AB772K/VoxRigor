@@ -146,6 +146,7 @@ class _FakeSession:
         malformed_result_id: bool = False,
         description_failure: bool = False,
         cancel_acknowledges: bool = True,
+        emit_execution_result: bool = True,
     ) -> None:
         self.responses: list[object] = [_hello()]
         self.description_override = description
@@ -154,6 +155,7 @@ class _FakeSession:
         self.malformed_result_id = malformed_result_id
         self.description_failure = description_failure
         self.cancel_acknowledges = cancel_acknowledges
+        self.emit_execution_result = emit_execution_result
         self.sent: list[WorkerMessage] = []
         self.closed = False
         self.stderr_excerpt = ""
@@ -179,7 +181,7 @@ class _FakeSession:
                         tests=(_descriptor(),),
                     )
                 )
-        elif isinstance(message, WorkerExecuteRequest):
+        elif isinstance(message, WorkerExecuteRequest) and self.emit_execution_result:
             if self.result_override is not None:
                 self.responses.append(self.result_override)
             elif self.malformed_result_id:
@@ -497,6 +499,121 @@ def test_supervisor_refuses_unsupported_permissions_before_preflight(
     provenance = load_worker_execution_provenance(path)
     assert provenance.failure_stage == "permission_validation"
     assert staging.closed
+
+
+def test_supervisor_times_out_non_cooperative_worker_and_records_timed_out(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from voxrigor.plugin_worker import windows_supervisor as supervisor_module
+
+    monkeypatch.setattr(supervisor_module, "_CANCEL_GRACE_SECONDS", 0.001)
+    cancellation = threading.Event()
+    cancellation.set()
+    session = _FakeSession(
+        cancel_acknowledges=False,
+        emit_execution_result=False,
+    )
+    staging = _FakeStaging()
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=_CompleteBackend(),
+        session_factory=lambda *_args: session,
+    )
+    path = tmp_path / "non-cooperative-timeout.json"
+
+    with pytest.raises(WindowsWorkerExecutionCancelled):
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            _spec(),
+            provenance_path=path,
+            cancellation_event=cancellation,
+        )
+
+    provenance = load_worker_execution_provenance(path)
+    assert provenance.status == "cancelled"
+    assert provenance.failure_type == "WindowsWorkerExecutionCancelled"
+    assert session.closed
+    assert staging.closed
+
+
+def test_supervisor_rejects_duplicate_permission_grants_before_preflight(
+    tmp_path: Path,
+) -> None:
+    preflight_called = False
+
+    class Backend:
+        backend_id = "duplicate-grants-test"
+
+        def preflight(self, _policy: IsolationPolicy) -> IsolationReadiness:
+            nonlocal preflight_called
+            preflight_called = True
+            raise AssertionError("preflight should not run for duplicate permissions")
+
+    staging = _FakeStaging()
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=Backend(),
+        session_factory=lambda *_args: _FakeSession(),
+    )
+    with pytest.raises(WindowsWorkerExecutionError, match="grants must be unique"):
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            _spec(permissions=(PluginPermission.AUDIO_READ, PluginPermission.AUDIO_READ)),
+            provenance_path=tmp_path / "duplicate-grants.json",
+        )
+
+    assert preflight_called is False
+    assert staging.closed
+    provenance = load_worker_execution_provenance(tmp_path / "duplicate-grants.json")
+    assert provenance.failure_stage == "permission_validation"
+
+
+def test_supervisor_validates_test_identity_before_preflight_and_worker_launch(
+    tmp_path: Path,
+) -> None:
+    preflight_called = False
+
+    class Backend:
+        backend_id = "invalid-request-test"
+
+        def preflight(self, _policy: IsolationPolicy) -> IsolationReadiness:
+            nonlocal preflight_called
+            preflight_called = True
+            return _CompleteBackend().preflight(IsolationPolicy())
+
+    staging = _FakeStaging()
+    session_factory_called = False
+
+    def session_factory(
+        _staging: WindowsAppContainerStaging,
+        _spec: WindowsWorkerExecutionSpec,
+    ) -> _FakeSession:
+        nonlocal session_factory_called
+        session_factory_called = True
+        return _FakeSession()
+
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=Backend(),
+        session_factory=session_factory,
+    )
+    with pytest.raises(
+        WindowsWorkerExecutionError,
+        match="specification failed protocol validation",
+    ):
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            WindowsWorkerExecutionSpec(
+                plugin_id="demo.voice",
+                test_id="other.plugin.test",
+                project_name="Invalid test identity",
+            ),
+            provenance_path=tmp_path / "invalid-spec.json",
+        )
+
+    assert preflight_called is False
+    assert session_factory_called is False
+    assert staging.closed
+    provenance = load_worker_execution_provenance(tmp_path / "invalid-spec.json")
+    assert provenance.failure_stage == "permission_validation"
 
 
 def test_worker_protocol_session_bounds_stderr_and_decodes_frames() -> None:
