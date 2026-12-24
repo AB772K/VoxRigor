@@ -6,6 +6,7 @@ import os
 import sys
 import types
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -423,7 +424,7 @@ def test_suspended_launch_assigns_job_and_verifies_token_before_resume(
     captured_environment: dict[str, str] = {}
     make_environment_block = windows_process._make_environment_block
 
-    def capture_environment(environment: dict[str, str]) -> object:
+    def capture_environment(environment: Mapping[str, str]) -> Any:
         captured_environment.update(environment)
         return make_environment_block(environment)
 
