@@ -43,8 +43,6 @@ from voxrigor.plugin_worker.provenance import (
     WorkerProvenanceError,
     load_worker_execution_provenance,
 )
-from voxrigor.provenance import build_provenance
-from voxrigor.reporting import write_report
 from voxrigor.plugins import (
     PLUGIN_ENTRY_POINT_GROUP,
     PluginLoadError,
@@ -52,6 +50,8 @@ from voxrigor.plugins import (
     discover_installed_plugins,
     validate_plugin_config,
 )
+from voxrigor.provenance import build_provenance
+from voxrigor.reporting import write_report
 
 plugins_app = typer.Typer(
     name="plugins",
