@@ -181,10 +181,14 @@ def run_plugin_isolated(
         ),
     ],
     plugin_id: Annotated[str, typer.Option("--plugin-id", help="Enabled plugin identifier.")],
-    test_id: Annotated[str, typer.Option("--test-id", help="One namespaced plugin test identifier.")],
+    test_id: Annotated[
+        str, typer.Option("--test-id", help="One namespaced plugin test identifier.")
+    ],
     provenance_path: Annotated[
         Path,
-        typer.Option("--provenance", help="New absolute path for the host-generated provenance record."),
+        typer.Option(
+            "--provenance", help="New absolute path for the host-generated provenance record."
+        ),
     ],
     manifest_path: Annotated[
         Path,
@@ -203,30 +207,22 @@ def run_plugin_isolated(
     ] = None,
     input_kind: Annotated[
         str,
-        typer.Option("--input-kind", help="Permission class for every supplied input: audio, file or model."),
+        typer.Option(
+            "--input-kind", help="Permission class for every supplied input: audio, file or model."
+        ),
     ] = "audio",
     artifact_directory: Annotated[
         Path | None,
-        typer.Option("--artifact-directory", help="Explicit host destination; requires filesystem.write."),
+        typer.Option(
+            "--artifact-directory", help="Explicit host destination; requires filesystem.write."
+        ),
     ] = None,
-    wall_time_seconds: Annotated[
-        int, typer.Option("--wall-time-seconds", min=1, max=3600)
-    ] = 300,
-    cpu_time_seconds: Annotated[
-        int, typer.Option("--cpu-time-seconds", min=1, max=3600)
-    ] = 300,
-    memory_mib: Annotated[
-        int, typer.Option("--memory-mib", min=128, max=8192)
-    ] = 1024,
-    process_count: Annotated[
-        int, typer.Option("--process-count", min=1, max=64)
-    ] = 8,
-    open_file_count: Annotated[
-        int, typer.Option("--open-file-count", min=16, max=1024)
-    ] = 128,
-    output_mib: Annotated[
-        int, typer.Option("--output-mib", min=4, max=512)
-    ] = 64,
+    wall_time_seconds: Annotated[int, typer.Option("--wall-time-seconds", min=1, max=3600)] = 300,
+    cpu_time_seconds: Annotated[int, typer.Option("--cpu-time-seconds", min=1, max=3600)] = 300,
+    memory_mib: Annotated[int, typer.Option("--memory-mib", min=128, max=8192)] = 1024,
+    process_count: Annotated[int, typer.Option("--process-count", min=1, max=64)] = 8,
+    open_file_count: Annotated[int, typer.Option("--open-file-count", min=16, max=1024)] = 128,
+    output_mib: Annotated[int, typer.Option("--output-mib", min=4, max=512)] = 64,
 ) -> None:
     """Run exactly one enabled plugin test inside the experimental Linux rootless-Podman worker.
 
