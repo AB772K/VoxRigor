@@ -614,6 +614,60 @@ def test_supervisor_validates_test_identity_before_preflight_and_worker_launch(
     assert provenance.failure_stage == "permission_validation"
 
 
+def test_supervisor_rejects_relative_staged_input_path_before_preflight(
+    tmp_path: Path,
+) -> None:
+    preflight_called = False
+
+    class Backend:
+        backend_id = "relative-input-test"
+
+        def preflight(self, _policy: IsolationPolicy) -> IsolationReadiness:
+            nonlocal preflight_called
+            preflight_called = True
+            return _CompleteBackend().preflight(IsolationPolicy())
+
+    reference = StagedInputReference(
+        input_id="audio_relative",
+        sha256="a" * 64,
+        size_bytes=5,
+        media_kind="audio",
+        display_name="voice.wav",
+    )
+    staging = _FakeStaging()
+    session_factory_called = False
+
+    def session_factory(
+        _staging: WindowsAppContainerStaging,
+        _spec: WindowsWorkerExecutionSpec,
+    ) -> _FakeSession:
+        nonlocal session_factory_called
+        session_factory_called = True
+        return _FakeSession()
+
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=Backend(),
+        session_factory=session_factory,
+    )
+    with pytest.raises(WindowsWorkerExecutionError, match="source paths must be absolute"):
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            _spec(
+                permissions=(PluginPermission.AUDIO_READ,),
+                staged_inputs=(
+                    WindowsHostStagedInput(reference, Path("relative-voice.wav")),
+                ),
+            ),
+            provenance_path=tmp_path / "relative-input.json",
+        )
+
+    assert preflight_called is False
+    assert session_factory_called is False
+    assert staging.closed
+    provenance = load_worker_execution_provenance(tmp_path / "relative-input.json")
+    assert provenance.failure_stage == "permission_validation"
+
+
 def test_worker_protocol_session_bounds_stderr_and_decodes_frames() -> None:
     class FakeProcess:
         def __init__(self) -> None:
