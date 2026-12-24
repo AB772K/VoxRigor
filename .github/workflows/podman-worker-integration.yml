@@ -8,10 +8,12 @@ on:
       - "containers/plugin-worker/**"
       - "examples/plugins/demo-voice/**"
       - "src/voxrigor/plugin_worker/**"
+      - "src/voxrigor/plugins_cli.py"
       - "tests/test_plugin_worker_artifacts.py"
       - "tests/test_plugin_worker_podman.py"
       - "tests/test_plugin_worker_podman_runtime.py"
       - "tests/test_plugin_worker_podman_integration.py"
+      - "tests/test_plugins_isolated_cli.py"
       - "pyproject.toml"
   pull_request:
     paths:
@@ -19,10 +21,12 @@ on:
       - "containers/plugin-worker/**"
       - "examples/plugins/demo-voice/**"
       - "src/voxrigor/plugin_worker/**"
+      - "src/voxrigor/plugins_cli.py"
       - "tests/test_plugin_worker_artifacts.py"
       - "tests/test_plugin_worker_podman.py"
       - "tests/test_plugin_worker_podman_runtime.py"
       - "tests/test_plugin_worker_podman_integration.py"
+      - "tests/test_plugins_isolated_cli.py"
       - "pyproject.toml"
   workflow_dispatch:
 
