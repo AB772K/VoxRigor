@@ -640,10 +640,10 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
         metadata_root,
         "demo-voice-plugin",
         "1.0.0",
-        entry_points="[voxrigor.plugins]\\ndemo.voice = demo_voice.plugin:create_plugin\\n",
+        entry_points="[voxrigor.plugins]\ndemo.voice = demo_voice.plugin:create_plugin\n",
         files={
             "demo_voice/__init__.py": "",
-            "demo_voice/plugin.py": "PLUGIN_RUNTIME_MARKER = 'acl-probe'\\n",
+            "demo_voice/plugin.py": "PLUGIN_RUNTIME_MARKER = 'acl-probe'\n",
         },
     )
     monkeypatch.setattr(sys, "path", [str(metadata_root)])
