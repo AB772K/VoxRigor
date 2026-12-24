@@ -576,9 +576,7 @@ class WindowsAppContainerStaging:
                     )
 
                 if requirement.marker is not None and not any(
-                    requirement.marker.evaluate(
-                        {**marker_environment, "extra": selected_extra}
-                    )
+                    requirement.marker.evaluate({**marker_environment, "extra": selected_extra})
                     for selected_extra in extras_to_evaluate
                 ):
                     continue
@@ -690,9 +688,7 @@ class WindowsAppContainerStaging:
         package_files = distribution.files
         name = cls._distribution_name(distribution)
         if package_files is None:
-            raise WindowsStagingError(
-                f"Distribution {name!r} has no installed file manifest"
-            )
+            raise WindowsStagingError(f"Distribution {name!r} has no installed file manifest")
         record_path: Path | None = None
         for package_file in package_files:
             relative = PurePosixPath(str(package_file))
@@ -709,9 +705,7 @@ class WindowsAppContainerStaging:
                     record_path = destination / resolved.relative_to(root)
                     break
         if record_path is None or not record_path.is_file():
-            raise WindowsStagingError(
-                f"Distribution {name!r} has no staged RECORD file"
-            )
+            raise WindowsStagingError(f"Distribution {name!r} has no staged RECORD file")
 
         try:
             with record_path.open("r", encoding="utf-8", newline="") as stream:
@@ -734,9 +728,7 @@ class WindowsAppContainerStaging:
                 or relative.as_posix() != relative_text
                 or any(part in {"", ".", ".."} for part in relative.parts)
             ):
-                raise WindowsStagingError(
-                    f"Distribution {name!r} has an unsafe path in RECORD"
-                )
+                raise WindowsStagingError(f"Distribution {name!r} has an unsafe path in RECORD")
             staged_file = destination / Path(*relative.parts)
             if not staged_file.is_file() or staged_file.is_symlink():
                 continue
