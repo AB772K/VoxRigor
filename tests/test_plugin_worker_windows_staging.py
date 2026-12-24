@@ -671,6 +671,238 @@ def test_distribution_closure_rejects_ambiguous_installed_versions(
         )
 
 
+def test_distribution_metadata_errors_fail_closed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(WindowsStagingError, match="no valid Name"):
+        WindowsAppContainerStaging._distribution_name(SimpleNamespace(metadata={}))
+
+    def fail_discovery(**_kwargs: object) -> None:
+        raise OSError("metadata directory is unavailable")
+
+    monkeypatch.setattr(
+        windows_staging.importlib.metadata,
+        "distributions",
+        fail_discovery,
+    )
+    with pytest.raises(WindowsStagingError, match="Could not enumerate"):
+        WindowsAppContainerStaging._installed_distribution_index((tmp_path,))
+
+
+def test_distribution_closure_rejects_invalid_requirement_and_version(
+    tmp_path: Path,
+) -> None:
+    for name, version, requirements, expected in (
+        ("invalid-requirement-plugin", "1.0.0", ("not a valid requirement !!!",), "invalid Requires-Dist"),
+        ("invalid-version-plugin", "not-a-version", (), "invalid installed version"),
+    ):
+        site_packages = tmp_path / name
+        site_packages.mkdir()
+        _write_test_distribution(site_packages, "voxrigor", "0.2.0")
+        _write_test_distribution(site_packages, name, version, requirements=requirements)
+        with pytest.raises(WindowsStagingError, match=expected):
+            WindowsAppContainerStaging._resolve_distribution_closure(
+                "demo.voice",
+                (site_packages,),
+            )
+
+
+def test_copy_distribution_files_rejects_missing_manifests_unsafe_paths_and_missing_files(
+    tmp_path: Path,
+) -> None:
+    site_packages = tmp_path / "site-packages"
+    destination = tmp_path / "staged"
+    site_packages.mkdir()
+    destination.mkdir()
+
+    no_manifest = SimpleNamespace(metadata={"Name": "empty-dist"}, files=None)
+    with pytest.raises(WindowsStagingError, match="no installed file manifest"):
+        WindowsAppContainerStaging._copy_distribution_files(
+            no_manifest,
+            destination,
+            (site_packages,),
+        )
+
+    unsafe = SimpleNamespace(
+        metadata={"Name": "unsafe-dist"},
+        files=(Path("../escape.py"),),
+        locate_file=lambda item: site_packages / item,
+    )
+    with pytest.raises(WindowsStagingError, match="unsafe installed file path"):
+        WindowsAppContainerStaging._copy_distribution_files(
+            unsafe,
+            destination,
+            (site_packages,),
+        )
+
+    missing = SimpleNamespace(
+        metadata={"Name": "missing-dist"},
+        files=(Path("missing.py"),),
+        locate_file=lambda item: site_packages / item,
+    )
+    with pytest.raises(WindowsStagingError, match="file listed by distribution"):
+        WindowsAppContainerStaging._copy_distribution_files(
+            missing,
+            destination,
+            (site_packages,),
+        )
+
+
+def test_copy_distribution_files_rejects_links_and_only_skips_approved_external_core_files(
+    tmp_path: Path,
+) -> None:
+    site_packages = tmp_path / "site-packages"
+    destination = tmp_path / "staged"
+    external_root = tmp_path / "editable-source"
+    site_packages.mkdir()
+    destination.mkdir()
+    external_root.mkdir()
+    external_file = external_root / "external.py"
+    external_file.write_text("VALUE = 1", encoding="utf-8")
+
+    outside = SimpleNamespace(
+        metadata={"Name": "voxrigor"},
+        files=(Path("voxrigor/external.py"),),
+        locate_file=lambda _item: external_file,
+    )
+    copied = WindowsAppContainerStaging._copy_distribution_files(
+        outside,
+        destination,
+        (site_packages,),
+        allow_external_files=True,
+    )
+    assert copied == 0
+    with pytest.raises(WindowsStagingError, match="outside managed site-packages"):
+        WindowsAppContainerStaging._copy_distribution_files(
+            outside,
+            destination,
+            (site_packages,),
+        )
+
+    target = site_packages / "package.py"
+    target.write_text("VALUE = 1", encoding="utf-8")
+    link = site_packages / "linked.py"
+    try:
+        link.symlink_to(target)
+    except OSError:
+        pytest.skip("Creating a symlink is not permitted by this test runner")
+    linked = SimpleNamespace(
+        metadata={"Name": "linked-dist"},
+        files=(Path("linked.py"),),
+        locate_file=lambda item: site_packages / item,
+    )
+    with pytest.raises(WindowsStagingError, match="non-regular or reparse-point"):
+        WindowsAppContainerStaging._copy_distribution_files(
+            linked,
+            destination,
+            (site_packages,),
+        )
+
+
+def test_copy_distribution_files_rejects_duplicate_destination_paths(tmp_path: Path) -> None:
+    site_packages = tmp_path / "site-packages"
+    destination = tmp_path / "staged"
+    site_packages.mkdir()
+    destination.mkdir()
+    (site_packages / "shared.py").write_text("VALUE = 1", encoding="utf-8")
+    (destination / "shared.py").write_text("VALUE = 2", encoding="utf-8")
+    distribution = SimpleNamespace(
+        metadata={"Name": "conflicting-dist"},
+        files=(Path("shared.py"),),
+        locate_file=lambda item: site_packages / item,
+    )
+
+    with pytest.raises(WindowsStagingError, match="Could not copy a runtime/input file"):
+        WindowsAppContainerStaging._copy_distribution_files(
+            distribution,
+            destination,
+            (site_packages,),
+        )
+
+
+def test_rewrite_distribution_record_rejects_missing_and_unsafe_records(
+    tmp_path: Path,
+) -> None:
+    destination = tmp_path / "staged"
+    site_packages = tmp_path / "site-packages"
+    destination.mkdir()
+    site_packages.mkdir()
+
+    missing = SimpleNamespace(metadata={"Name": "missing-record"}, files=())
+    with pytest.raises(WindowsStagingError, match="no staged RECORD"):
+        WindowsAppContainerStaging._rewrite_distribution_record(
+            missing,
+            destination,
+            (site_packages,),
+        )
+
+    relative_record = Path("unsafe_dist-1.0.dist-info") / "RECORD"
+    source_record = site_packages / relative_record
+    source_record.parent.mkdir()
+    source_record.write_text("../escape.py,,\\n", encoding="utf-8")
+    staged_record = destination / relative_record
+    staged_record.parent.mkdir()
+    staged_record.write_bytes(source_record.read_bytes())
+    unsafe = SimpleNamespace(
+        metadata={"Name": "unsafe-dist"},
+        files=(relative_record,),
+        locate_file=lambda _item: source_record,
+    )
+    with pytest.raises(WindowsStagingError, match="unsafe path in RECORD"):
+        WindowsAppContainerStaging._rewrite_distribution_record(
+            unsafe,
+            destination,
+            (site_packages,),
+        )
+
+
+def test_staged_module_detection_rejects_invalid_and_missing_modules(tmp_path: Path) -> None:
+    assert not WindowsAppContainerStaging._module_is_staged("bad-name.module", tmp_path)
+    assert not WindowsAppContainerStaging._module_is_staged("missing.module", tmp_path)
+    package = tmp_path / "namespace" / "package"
+    package.mkdir(parents=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    assert WindowsAppContainerStaging._module_is_staged("namespace.package", tmp_path)
+
+
+def test_copy_tree_accepts_identical_distribution_files(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    source.mkdir()
+    destination.mkdir()
+    (source / "shared.py").write_text("VALUE = 1", encoding="utf-8")
+    (destination / "shared.py").write_text("VALUE = 1", encoding="utf-8")
+
+    WindowsAppContainerStaging._copy_tree_without_links(source, destination)
+
+    assert (destination / "shared.py").read_text(encoding="utf-8") == "VALUE = 1"
+
+
+def test_stage_python_runtime_rejects_missing_interpreter_and_site_packages(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    base_prefix = tmp_path / "python"
+    (base_prefix / "Lib").mkdir(parents=True)
+    (base_prefix / "DLLs").mkdir()
+    staging = object.__new__(WindowsAppContainerStaging)
+    staging._closed = False
+    staging.runtime = tmp_path / "runtime"
+    staging.runtime.mkdir()
+    monkeypatch.setattr(sys, "base_prefix", str(base_prefix))
+    monkeypatch.setattr(
+        "voxrigor.plugin_worker.windows_staging.site.getsitepackages",
+        lambda: [str(base_prefix / "Lib" / "site-packages")],
+    )
+    with pytest.raises(WindowsStagingError, match="no python.exe"):
+        staging.stage_python_runtime("demo.voice")
+
+    (base_prefix / "python.exe").write_bytes(b"python")
+    with pytest.raises(WindowsStagingError, match="No managed Python site-packages"):
+        staging.stage_python_runtime("demo.voice")
+
+
 def test_staging_close_is_idempotent(tmp_path: Path) -> None:
     staging = object.__new__(WindowsAppContainerStaging)
     staging.root = tmp_path / "private-root"
