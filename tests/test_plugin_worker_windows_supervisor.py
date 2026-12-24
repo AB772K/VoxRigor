@@ -144,6 +144,7 @@ class _FakeSession:
         result: object | None = None,
         shutdown: object | None = None,
         malformed_result_id: bool = False,
+        preserve_result_request_id: bool = False,
         description_failure: bool = False,
         cancel_acknowledges: bool = True,
         emit_execution_result: bool = True,
@@ -153,6 +154,7 @@ class _FakeSession:
         self.result_override = result
         self.shutdown_override = shutdown
         self.malformed_result_id = malformed_result_id
+        self.preserve_result_request_id = preserve_result_request_id
         self.description_failure = description_failure
         self.cancel_acknowledges = cancel_acknowledges
         self.emit_execution_result = emit_execution_result
@@ -182,10 +184,21 @@ class _FakeSession:
                     )
                 )
         elif isinstance(message, WorkerExecuteRequest) and self.emit_execution_result:
-            if self.result_override is not None:
+            if isinstance(self.result_override, WorkerExecuteResponse):
+                response = self.result_override
+                if not self.preserve_result_request_id:
+                    response = response.model_copy(update={"request_id": message.request_id})
+                self.responses.append(response)
+            elif self.result_override is not None:
                 self.responses.append(self.result_override)
             elif self.malformed_result_id:
-                self.responses.append(_result(REQUEST_ID))
+                self.responses.append(
+                    _result(
+                        message.request_id,
+                        plugin_id="other.plugin",
+                        test_id="other.plugin.diagnostic",
+                    )
+                )
             else:
                 self.responses.append(_result(message.request_id))
         elif isinstance(message, WorkerCancelRequest) and self.cancel_acknowledges:
@@ -339,6 +352,124 @@ def test_supervisor_rejects_worker_description_failure_and_records_stage(
     assert staging.closed
 
 
+def test_supervisor_rejects_worker_failure_with_wrong_request_id(
+    tmp_path: Path,
+) -> None:
+    wrong_id = "223e4567-e89b-42d3-a456-426614174000"
+    cases = (
+        (
+            "description",
+            _FakeSession(
+                description=WorkerFailure(
+                    request_id=wrong_id,
+                    code="plugin_load_error",
+                    message="sanitized failure",
+                )
+            ),
+            "plugin_description",
+        ),
+        (
+            "execution",
+            _FakeSession(
+                result=WorkerFailure(
+                    request_id=wrong_id,
+                    code="plugin_execution_error",
+                    message="sanitized failure",
+                )
+            ),
+            "plugin_execution",
+        ),
+    )
+    for name, session, expected_stage in cases:
+        staging = _FakeStaging()
+        supervisor = WindowsWorkerProtocolSupervisor(
+            backend=_CompleteBackend(),
+            session_factory=lambda *_args, selected=session: selected,
+        )
+        path = tmp_path / f"wrong-failure-id-{name}.json"
+        with pytest.raises(WindowsWorkerExecutionError, match=expected_stage):
+            supervisor.execute(
+                cast(WindowsAppContainerStaging, staging),
+                _spec(),
+                provenance_path=path,
+            )
+        provenance = load_worker_execution_provenance(path)
+        assert provenance.status == "failed"
+        assert provenance.failure_stage == expected_stage
+        assert provenance.failure_type == "WindowsWorkerProtocolError"
+        assert session.closed
+        assert staging.closed
+
+
+def test_supervisor_deadline_includes_runtime_staging_and_launch(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from voxrigor.plugin_worker import windows_supervisor as supervisor_module
+
+    clock = [0.0]
+    monkeypatch.setattr(supervisor_module.time, "monotonic", lambda: clock[0])
+    session = _FakeSession()
+    staging = _FakeStaging()
+
+    def factory(
+        _staging: WindowsAppContainerStaging,
+        _spec: WindowsWorkerExecutionSpec,
+    ) -> _FakeSession:
+        # Model a staging/runtime copy that consumes the whole wall-clock budget.
+        clock[0] = 5.0
+        return session
+
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=_CompleteBackend(),
+        session_factory=factory,
+    )
+    path = tmp_path / "launch-deadline.json"
+    with pytest.raises(TimeoutError, match="wall-clock budget"):
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            _spec(policy=IsolationPolicy(wall_time_seconds=1)),
+            provenance_path=path,
+        )
+
+    provenance = load_worker_execution_provenance(path)
+    assert provenance.status == "timed_out"
+    assert provenance.failure_stage == "protocol_handshake"
+    assert session.closed
+    assert staging.closed
+
+
+def test_provenance_reservation_failure_still_cleans_staging(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from voxrigor.plugin_worker import windows_supervisor as supervisor_module
+
+    staging = _FakeStaging()
+
+    def fail_reservation(*_args: object, **_kwargs: object) -> None:
+        raise OSError("simulated provenance reservation failure")
+
+    monkeypatch.setattr(
+        supervisor_module,
+        "write_worker_execution_provenance",
+        fail_reservation,
+    )
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=_CompleteBackend(),
+        session_factory=lambda *_args: _FakeSession(),
+    )
+    with pytest.raises(OSError, match="reservation failure"):
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            _spec(),
+            provenance_path=tmp_path / "reservation-failed.json",
+        )
+
+    assert staging.closed
+    assert staging.close_calls == 1
+
+
 def test_supervisor_rejects_mismatched_description_request_id(
     tmp_path: Path,
 ) -> None:
@@ -362,6 +493,34 @@ def test_supervisor_rejects_mismatched_description_request_id(
             provenance_path=tmp_path / "bad-description-id.json",
         )
 
+    assert session.closed
+    assert staging.closed
+
+
+def test_supervisor_rejects_result_with_wrong_execution_request_id(
+    tmp_path: Path,
+) -> None:
+    session = _FakeSession(
+        result=_result(REQUEST_ID),
+        preserve_result_request_id=True,
+    )
+    staging = _FakeStaging()
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=_CompleteBackend(),
+        session_factory=lambda *_args: session,
+    )
+    path = tmp_path / "wrong-result-request-id.json"
+
+    with pytest.raises(WindowsWorkerExecutionError, match="plugin_execution"):
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            _spec(),
+            provenance_path=path,
+        )
+
+    provenance = load_worker_execution_provenance(path)
+    assert provenance.failure_stage == "plugin_execution"
+    assert provenance.failure_type == "WindowsWorkerProtocolError"
     assert session.closed
     assert staging.closed
 
@@ -463,6 +622,47 @@ def test_supervisor_rejects_unreconciled_results_and_artifacts(
             )
         assert session.closed
         assert staging.closed
+        if name == "artifact":
+            provenance = load_worker_execution_provenance(tmp_path / "artifact.json")
+            assert provenance.result_sha256 is not None
+            assert provenance.declared_artifacts == (artifact,)
+
+
+@pytest.mark.parametrize(
+    ("process_exit_code", "recorded_exit_code"),
+    ((7, 7), (0xC0000005, None)),
+)
+def test_supervisor_records_only_exit_codes_supported_by_provenance(
+    process_exit_code: int,
+    recorded_exit_code: int | None,
+    tmp_path: Path,
+) -> None:
+    class ExitedSession(_FakeSession):
+        def wait(self, timeout: float) -> int:
+            assert timeout > 0
+            return process_exit_code
+
+    staging = _FakeStaging()
+    session = ExitedSession()
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=_CompleteBackend(),
+        session_factory=lambda *_args: session,
+    )
+    path = tmp_path / f"exit-{process_exit_code}.json"
+
+    with pytest.raises(WindowsWorkerExecutionError, match="exited with status"):
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            _spec(),
+            provenance_path=path,
+        )
+
+    provenance = load_worker_execution_provenance(path)
+    assert provenance.status == "failed"
+    assert provenance.failure_stage == "worker_shutdown"
+    assert provenance.exit_code == recorded_exit_code
+    assert session.closed
+    assert staging.closed
 
 
 def test_supervisor_refuses_unsupported_permissions_before_preflight(
@@ -486,13 +686,14 @@ def test_supervisor_refuses_unsupported_permissions_before_preflight(
     spec = _spec(permissions=(PluginPermission.FILESYSTEM_WRITE,))
     path = tmp_path / "unsupported-write.json"
 
-    with pytest.raises(WindowsWorkerExecutionError, match="permissions are unsupported"):
+    with pytest.raises(WindowsWorkerExecutionError, match="permissions are unsupported") as failure:
         supervisor.execute(
             cast(WindowsAppContainerStaging, staging),
             spec,
             provenance_path=path,
         )
 
+    assert not isinstance(failure.value, IsolationBackendUnavailable)
     assert preflight_called is False
     provenance = load_worker_execution_provenance(path)
     assert provenance.failure_stage == "permission_validation"

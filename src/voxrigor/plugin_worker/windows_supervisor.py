@@ -67,7 +67,7 @@ class WindowsWorkerProtocolError(RuntimeError):
     """Raised when a Windows worker stream or lifecycle violates the protocol."""
 
 
-class WindowsWorkerExecutionError(IsolationBackendUnavailable):
+class WindowsWorkerExecutionError(RuntimeError):
     """Raised when Windows execution cannot be proven safe or the worker fails."""
 
 
@@ -499,7 +499,27 @@ class WindowsWorkerProtocolSupervisor:
         run_id = uuid4()
         describe_id = uuid4()
         execute_id = uuid4()
-        input_references = tuple(item.reference for item in spec.staged_inputs)
+        input_references = (
+            tuple(
+                item.reference
+                for item in spec.staged_inputs
+                if isinstance(item, WindowsHostStagedInput)
+                and isinstance(item.reference, StagedInputReference)
+            )
+            if isinstance(spec.staged_inputs, tuple)
+            else ()
+        )
+        granted_permissions = (
+            tuple(
+                sorted(
+                    permission.value
+                    for permission in spec.granted_permissions
+                    if isinstance(permission, PluginPermission)
+                )
+            )
+            if isinstance(spec.granted_permissions, tuple)
+            else ()
+        )
         backend_id = getattr(self.backend, "backend_id", "windows-appcontainer")
         provenance = seal_worker_execution_provenance(
             WorkerExecutionProvenance(
@@ -516,14 +536,22 @@ class WindowsWorkerProtocolSupervisor:
                 project_name=spec.project_name,
                 plugin_id=spec.plugin_id,
                 test_id=spec.test_id,
-                granted_permissions=tuple(
-                    sorted(permission.value for permission in spec.granted_permissions)
-                ),
+                granted_permissions=granted_permissions,
                 policy=spec.policy,
                 staged_inputs=input_references,
             )
         )
-        write_worker_execution_provenance(provenance_path, provenance, create=True)
+        try:
+            write_worker_execution_provenance(provenance_path, provenance, create=True)
+        except BaseException as exc:
+            try:
+                staging.close()
+            except BaseException as cleanup_error:
+                exc.add_note(
+                    "Windows staging cleanup after provenance reservation failure also failed "
+                    f"({type(cleanup_error).__name__})."
+                )
+            raise
 
         stage = "permission_validation"
         exit_code: int | None = None
@@ -547,10 +575,10 @@ class WindowsWorkerProtocolSupervisor:
                 enforced_controls=tuple(sorted(readiness.enforced_controls)),
             )
 
+            deadline = time.monotonic() + spec.policy.wall_time_seconds
             stage = "worker_launch"
             session = self.session_factory(staging, spec)
             try:
-                deadline = time.monotonic() + spec.policy.wall_time_seconds
 
                 def remaining() -> float:
                     value = deadline - time.monotonic()
@@ -649,6 +677,10 @@ class WindowsWorkerProtocolSupervisor:
                 )
                 description = session.receive(remaining())
                 if isinstance(description, WorkerFailure):
+                    if description.request_id != str(describe_id):
+                        raise WindowsWorkerProtocolError(
+                            "Windows plugin-description failure request ID did not match"
+                        )
                     raise WindowsWorkerExecutionError(
                         f"Windows worker rejected plugin description ({description.code})"
                     )
@@ -693,6 +725,10 @@ class WindowsWorkerProtocolSupervisor:
                 )
                 response = receive_execution_result()
                 if isinstance(response, WorkerFailure):
+                    if response.request_id != str(execute_id):
+                        raise WindowsWorkerProtocolError(
+                            "Windows execution failure request ID did not match"
+                        )
                     raise WindowsWorkerExecutionError(
                         f"Windows plugin test failed ({response.code})"
                     )
@@ -713,26 +749,28 @@ class WindowsWorkerProtocolSupervisor:
                     raise WindowsWorkerProtocolError(
                         "Windows worker result sample accounting does not reconcile"
                     )
-                if result.artifacts:
-                    raise WindowsWorkerExecutionError(
-                        "Windows worker artifacts are unsupported until a hard output quota and artifact broker exist"
-                    )
                 provenance = _persist_provenance(
                     provenance_path,
                     provenance,
                     result_status=result.status.value,
                     result_sha256=_result_digest(result),
+                    declared_artifacts=tuple(result.artifacts),
                 )
+                if result.artifacts:
+                    raise WindowsWorkerExecutionError(
+                        "Windows worker artifacts are unsupported until a hard output quota and artifact broker exist"
+                    )
 
                 stage = "worker_shutdown"
                 session.send(WorkerShutdownRequest())
                 shutdown = session.receive(min(5.0, remaining()))
                 if not isinstance(shutdown, WorkerShutdownResponse):
                     raise WindowsWorkerProtocolError("Windows worker did not acknowledge shutdown")
-                exit_code = session.wait(min(5.0, remaining()))
-                if exit_code != 0:
+                process_exit_code = session.wait(min(5.0, remaining()))
+                exit_code = process_exit_code if 0 <= process_exit_code <= 255 else None
+                if process_exit_code != 0:
                     raise WindowsWorkerExecutionError(
-                        f"Windows worker exited with status {exit_code}"
+                        f"Windows worker exited with status {process_exit_code}"
                     )
             finally:
                 session.close()
@@ -783,9 +821,9 @@ class WindowsWorkerProtocolSupervisor:
                 )
             else:
                 exc.add_note(f"Windows worker execution provenance: {provenance_path}")
-            if isinstance(exc, IsolationBackendUnavailable):
+            if isinstance(exc, (IsolationBackendUnavailable, WindowsWorkerExecutionError)):
                 raise
-            if isinstance(exc, (TimeoutError, WindowsWorkerExecutionCancelled)):
+            if isinstance(exc, TimeoutError):
                 raise
             raise WindowsWorkerExecutionError(
                 f"Windows worker execution failed at {stage} ({type(exc).__name__})"
