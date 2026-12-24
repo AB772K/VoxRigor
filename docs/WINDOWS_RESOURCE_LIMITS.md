@@ -9,6 +9,12 @@ Do not enable Windows plugin execution with the current user-mode backend. The e
 
 The native Windows probe added with this assessment verifies file ownership and package-SID owner eligibility on Windows runners using Python 3.11, 3.12 and 3.13. It confirms that a file created by the AppContainer worker is owned by the host token's default owner SID, not by the AppContainer package SID. It also checks that the package SID is not an owner-eligible group in the worker's `TokenGroups` list.
 
+## Worker bootstrap guard
+
+The Windows process launcher now reads back the configured Job Object CPU-time, memory, active-process and kill-on-close settings and compares them with the requested worker policy before process creation. Only after that readback succeeds does it add the reserved `VOXRIGOR_WINDOWS_JOB_LIMITS_VERIFIED=1` environment entry; caller-provided overrides of that name are rejected.
+
+The worker bootstrap requires this host-stamped marker, then still refuses to load a plugin because the current boundary has no kernel-enforced open-handle ceiling and no hard per-run writable Temp/output quota. The marker attests only to the Job Object controls that were read back. It does not attest to the missing limits, change the backend's `verified=False` preflight, or enable Windows execution. Linux continues to apply its POSIX `resource.setrlimit` limits.
+
 ## Open handles
 
 The current Windows Job Object implementation can query and enforce the limits represented by its configured job structures: CPU time, memory and active-process count, plus kill-on-job-close. The documented `JOBOBJECT_EXTENDED_LIMIT_INFORMATION` contains basic limits, I/O counters and memory fields; it has no open-handle-count limit. The I/O counters are accounting information, not a handle ceiling.
