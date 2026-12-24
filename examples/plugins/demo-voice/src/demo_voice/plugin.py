@@ -339,7 +339,9 @@ class WorkerTemporaryQuotaProbe:
                 "denied_errno": denied_errno,
                 "probe_file_removed": not temporary_path.exists(),
             },
-            limitations=("Bounded temporary-storage probe only; the test file was deleted before returning.",),
+            limitations=(
+                "Bounded temporary-storage probe only; the test file was deleted before returning.",
+            ),
         )
 
 
