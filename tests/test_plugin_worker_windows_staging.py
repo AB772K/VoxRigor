@@ -581,8 +581,13 @@ def test_stage_python_runtime_copies_only_selected_plugin_dependency_closure(
     assert (staged_packages / "helper_lib" / "__init__.py").is_file()
     assert (staged_packages / "leaf_lib" / "__init__.py").is_file()
     assert (staged_packages / "optional_lib" / "__init__.py").is_file()
-    assert (staged_packages / "pydantic" / "METADATA").is_file() is False
+    assert (staged_packages / "pydantic-2.10.0.dist-info" / "METADATA").is_file()
+    assert (staged_packages / "pydantic_core-2.27.0.dist-info" / "METADATA").is_file()
+    assert (staged_packages / "typer-0.13.1.dist-info" / "METADATA").is_file()
+    assert (staged_packages / "click-8.1.7.dist-info" / "METADATA").is_file()
+    assert (staged_packages / "packaging-24.2.dist-info" / "METADATA").is_file()
     assert (staged_packages / "gpu_lib").exists() is False
+    assert (staged_packages / "gpu_lib-1.2.3.dist-info").exists() is False
     assert (staged_packages / "unused_plugin-9.0.0.dist-info").exists() is False
     assert "demo.voice [analysis] = demo_voice.plugin:create_plugin" in staged_entry_points
     assert "other.plugin" not in staged_entry_points
@@ -804,29 +809,21 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    class _EntryPoint:
-        name = "demo.voice"
-        module = "demo_voice.plugin"
-
-    plugin_source = tmp_path / "plugin-source"
-    plugin_package = plugin_source / "demo_voice"
-    plugin_package.mkdir(parents=True)
-    (plugin_package / "__init__.py").write_text("", encoding="utf-8")
-    (plugin_package / "plugin.py").write_text(
-        "PLUGIN_RUNTIME_MARKER = 'plugin-runtime-ok'\n",
-        encoding="utf-8",
-    )
-
     metadata_root = tmp_path / "site-packages"
-    distribution_metadata = metadata_root / "demo_voice_plugin-1.0.dist-info"
-    distribution_metadata.mkdir(parents=True)
-    (distribution_metadata / "entry_points.txt").write_text(
-        "[voxrigor.plugins]\ndemo.voice = demo_voice.plugin:create_plugin\n",
-        encoding="utf-8",
+    metadata_root.mkdir()
+    _write_core_test_distributions(metadata_root)
+    _write_test_distribution(
+        metadata_root,
+        "demo-voice-plugin",
+        "1.0.0",
+        entry_points="[voxrigor.plugins]\\ndemo.voice = demo_voice.plugin:create_plugin\\n",
+        files={
+            "demo_voice/__init__.py": "",
+            "demo_voice/plugin.py": "PLUGIN_RUNTIME_MARKER = 'plugin-runtime-ok'\\n",
+        },
     )
 
-    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_kwargs: [_EntryPoint()])
-    monkeypatch.setattr(sys, "path", [str(plugin_source)])
+    monkeypatch.setattr(sys, "path", [str(metadata_root)])
     monkeypatch.setattr(
         "voxrigor.plugin_worker.windows_staging.site.getsitepackages",
         lambda: [str(metadata_root)],
