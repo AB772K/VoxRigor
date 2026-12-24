@@ -144,6 +144,7 @@ class _FakeSession:
         result: object | None = None,
         shutdown: object | None = None,
         malformed_result_id: bool = False,
+        preserve_result_request_id: bool = False,
         description_failure: bool = False,
         cancel_acknowledges: bool = True,
         emit_execution_result: bool = True,
@@ -153,6 +154,7 @@ class _FakeSession:
         self.result_override = result
         self.shutdown_override = shutdown
         self.malformed_result_id = malformed_result_id
+        self.preserve_result_request_id = preserve_result_request_id
         self.description_failure = description_failure
         self.cancel_acknowledges = cancel_acknowledges
         self.emit_execution_result = emit_execution_result
@@ -182,10 +184,21 @@ class _FakeSession:
                     )
                 )
         elif isinstance(message, WorkerExecuteRequest) and self.emit_execution_result:
-            if self.result_override is not None:
+            if isinstance(self.result_override, WorkerExecuteResponse):
+                response = self.result_override
+                if not self.preserve_result_request_id:
+                    response = response.model_copy(update={"request_id": message.request_id})
+                self.responses.append(response)
+            elif self.result_override is not None:
                 self.responses.append(self.result_override)
             elif self.malformed_result_id:
-                self.responses.append(_result(REQUEST_ID))
+                self.responses.append(
+                    _result(
+                        message.request_id,
+                        plugin_id="other.plugin",
+                        test_id="other.plugin.diagnostic",
+                    )
+                )
             else:
                 self.responses.append(_result(message.request_id))
         elif isinstance(message, WorkerCancelRequest) and self.cancel_acknowledges:
@@ -480,6 +493,34 @@ def test_supervisor_rejects_mismatched_description_request_id(
             provenance_path=tmp_path / "bad-description-id.json",
         )
 
+    assert session.closed
+    assert staging.closed
+
+
+def test_supervisor_rejects_result_with_wrong_execution_request_id(
+    tmp_path: Path,
+) -> None:
+    session = _FakeSession(
+        result=_result(REQUEST_ID),
+        preserve_result_request_id=True,
+    )
+    staging = _FakeStaging()
+    supervisor = WindowsWorkerProtocolSupervisor(
+        backend=_CompleteBackend(),
+        session_factory=lambda *_args: session,
+    )
+    path = tmp_path / "wrong-result-request-id.json"
+
+    with pytest.raises(WindowsWorkerExecutionError, match="plugin_execution"):
+        supervisor.execute(
+            cast(WindowsAppContainerStaging, staging),
+            _spec(),
+            provenance_path=path,
+        )
+
+    provenance = load_worker_execution_provenance(path)
+    assert provenance.failure_stage == "plugin_execution"
+    assert provenance.failure_type == "WindowsWorkerProtocolError"
     assert session.closed
     assert staging.closed
 
