@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import csv
 import ctypes
 import hashlib
-import importlib.metadata
 import os
 import shutil
 import socket
@@ -209,6 +209,86 @@ def _native_current_token_owner_sid() -> str:
             raise ctypes.WinError(ctypes.get_last_error())
 
 
+def _write_test_distribution(
+    site_packages: Path,
+    name: str,
+    version: str,
+    *,
+    files: dict[str, str] | None = None,
+    requirements: tuple[str, ...] = (),
+    entry_points: str | None = None,
+    direct_url: str | None = None,
+    extras: tuple[str, ...] = (),
+) -> Path:
+    normalized_name = name.replace("-", "_").replace(".", "_")
+    dist_info = site_packages / f"{normalized_name}-{version}.dist-info"
+    dist_info.mkdir(parents=True)
+    metadata_lines = [
+        "Metadata-Version: 2.1",
+        f"Name: {name}",
+        f"Version: {version}",
+        *(f"Provides-Extra: {extra}" for extra in extras),
+        *(f"Requires-Dist: {requirement}" for requirement in requirements),
+        "",
+    ]
+    metadata_path = dist_info / "METADATA"
+    metadata_path.write_text("\\n".join(metadata_lines), encoding="utf-8")
+    recorded_paths = [metadata_path.relative_to(site_packages).as_posix()]
+
+    for relative_path, contents in (files or {}).items():
+        destination = site_packages / relative_path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(contents, encoding="utf-8")
+        recorded_paths.append(destination.relative_to(site_packages).as_posix())
+
+    if entry_points is not None:
+        entry_points_path = dist_info / "entry_points.txt"
+        entry_points_path.write_text(entry_points, encoding="utf-8")
+        recorded_paths.append(entry_points_path.relative_to(site_packages).as_posix())
+
+    if direct_url is not None:
+        direct_url_path = dist_info / "direct_url.json"
+        direct_url_path.write_text(direct_url, encoding="utf-8")
+        recorded_paths.append(direct_url_path.relative_to(site_packages).as_posix())
+
+    record_path = dist_info / "RECORD"
+    record_relative = record_path.relative_to(site_packages).as_posix()
+    with record_path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\\n")
+        for recorded_path in sorted(recorded_paths):
+            writer.writerow((recorded_path, "", ""))
+        writer.writerow((record_relative, "", ""))
+    return dist_info
+
+
+def _write_core_test_distributions(site_packages: Path) -> None:
+    _write_test_distribution(
+        site_packages,
+        "voxrigor",
+        "0.2.0",
+        requirements=(
+            "pydantic>=2.7,<3",
+            "typer>=0.12,<1",
+            "packaging>=23,<27",
+        ),
+    )
+    _write_test_distribution(
+        site_packages,
+        "pydantic",
+        "2.10.0",
+        requirements=("pydantic-core>=2.27,<3",),
+    )
+    _write_test_distribution(site_packages, "pydantic-core", "2.27.0")
+    _write_test_distribution(
+        site_packages,
+        "typer",
+        "0.13.1",
+        requirements=("click>=7.1.1,<9",),
+    )
+    _write_test_distribution(site_packages, "click", "8.1.7")
+    _write_test_distribution(site_packages, "packaging", "24.2")
+
+
 class _FakeAcl:
     def __init__(self) -> None:
         self.directories: list[tuple[Path, str, bool]] = []
@@ -378,7 +458,7 @@ def test_runtime_tree_copy_rejects_symlinked_directories(tmp_path: Path) -> None
         WindowsAppContainerStaging._copy_tree_without_links(source, tmp_path / "destination")
 
 
-def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
+def test_stage_python_runtime_copies_only_selected_plugin_dependency_closure(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
@@ -392,59 +472,83 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
 
     site_packages = base_prefix / "Lib" / "site-packages"
     site_packages.mkdir()
-    dist_info = site_packages / "demo_plugin-1.0.dist-info"
-    dist_info.mkdir()
-    (dist_info / "entry_points.txt").write_text(
-        "[voxrigor.plugins]\n"
-        "demo.voice = demo_voice.plugin:create_plugin\n"
-        "other.plugin = other_plugin:create_plugin\n"
-        "[console_scripts]\n"
-        "demo-cli = demo_voice.cli:main\n",
-        encoding="utf-8",
+    _write_core_test_distributions(site_packages)
+    _write_test_distribution(
+        site_packages,
+        "demo-plugin",
+        "1.0.0",
+        requirements=(
+            "helper-lib>=2.0",
+            'optional-lib>=1.0; extra == "analysis"',
+            'gpu-lib>=1.0; extra == "gpu"',
+        ),
+        extras=("analysis", "gpu"),
+        entry_points=(
+            "[voxrigor.plugins]\\n"
+            "demo.voice [analysis] = demo_voice.plugin:create_plugin\\n"
+            "other.plugin = other_plugin:create_plugin\\n"
+            "[console_scripts]\\n"
+            "demo-cli = demo_voice.cli:main\\n"
+        ),
+        files={
+            "demo_voice/__init__.py": "",
+            "demo_voice/plugin.py": (
+                "def create_plugin():\\n"
+                "    raise RuntimeError('must only run in worker')\\n"
+            ),
+            "host-editable.pth": str(tmp_path / "host-source"),
+            "__editable___demo_plugin_finder.py": "HOST_SOURCE = 'host-path'",
+        },
+        direct_url='{"url": "file:///host/source"}',
     )
-    (site_packages / "host-editable.pth").write_text(
-        str(tmp_path / "host-source"),
-        encoding="utf-8",
+    _write_test_distribution(
+        site_packages,
+        "helper-lib",
+        "2.1.0",
+        requirements=("leaf-lib>=1.0",),
+        files={"helper_lib/__init__.py": "VALUE = 'helper'"},
     )
-    (site_packages / "__editable___voxrigor_finder.py").write_text(
-        f"HOST_SOURCE = {str(tmp_path / 'host-source')!r}",
-        encoding="utf-8",
+    _write_test_distribution(
+        site_packages,
+        "leaf-lib",
+        "1.2.0",
+        files={"leaf_lib/__init__.py": "VALUE = 'leaf'"},
     )
-    (dist_info / "direct_url.json").write_text(
-        f'{{"url": "file://{tmp_path / "host-source"}"}}',
-        encoding="utf-8",
+    _write_test_distribution(
+        site_packages,
+        "optional-lib",
+        "1.0.1",
+        files={"optional_lib/__init__.py": "VALUE = 'optional'"},
     )
-
-    plugin_source = tmp_path / "plugin-source"
-    package = plugin_source / "demo_voice"
-    package.mkdir(parents=True)
-    (package / "__init__.py").write_text("", encoding="utf-8")
-    (package / "plugin.py").write_text(
-        "def create_plugin():\n    raise RuntimeError('must only run in worker')\n",
-        encoding="utf-8",
+    _write_test_distribution(
+        site_packages,
+        "gpu-lib",
+        "1.2.3",
+        files={"gpu_lib/__init__.py": "VALUE = 'not selected'"},
+    )
+    _write_test_distribution(
+        site_packages,
+        "unused-plugin",
+        "9.0.0",
+        entry_points="[voxrigor.plugins]\\nunrelated.plugin = unrelated.plugin:create_plugin\\n",
+        files={"unrelated/__init__.py": ""},
     )
 
     core_file = tmp_path / "src" / "voxrigor" / "plugin_worker" / "windows_staging.py"
     core_file.parent.mkdir(parents=True)
+    (core_file.parents[1] / "__init__.py").write_text("__version__ = '0.2.0'\\n", encoding="utf-8")
+    (core_file.parent / "__init__.py").write_text("", encoding="utf-8")
+    (core_file.parent / "worker_main.py").write_text("# worker entry point", encoding="utf-8")
     core_file.write_text("# staging source location", encoding="utf-8")
 
-    entry_point = importlib.metadata.EntryPoint(
-        name="demo.voice",
-        value="demo_voice.plugin:create_plugin",
-        group="voxrigor.plugins",
-    )
-    monkeypatch.setattr(
-        importlib.metadata,
-        "entry_points",
-        lambda **_kwargs: (entry_point,),
-    )
     monkeypatch.setattr(sys, "base_prefix", str(base_prefix))
-    monkeypatch.setattr(sys, "path", [str(plugin_source)])
+    monkeypatch.setattr(sys, "path", [str(site_packages)])
     windows_root = tmp_path / "Windows"
     windows_root.mkdir()
     monkeypatch.setenv("SYSTEMROOT", str(windows_root))
     monkeypatch.setattr(
-        "voxrigor.plugin_worker.windows_staging.site.getsitepackages", lambda: [str(site_packages)]
+        "voxrigor.plugin_worker.windows_staging.site.getsitepackages",
+        lambda: [str(site_packages)],
     )
     monkeypatch.setattr(
         "voxrigor.plugin_worker.windows_staging.__file__",
@@ -467,20 +571,33 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
     executable = staging.stage_python_runtime("demo.voice")
 
     staged_packages = runtime / "Lib" / "site-packages"
-    staged_entry_points = (
-        staged_packages / "demo_plugin-1.0.dist-info" / "entry_points.txt"
-    ).read_text(encoding="utf-8")
+    plugin_dist_info = staged_packages / "demo_plugin-1.0.0.dist-info"
+    staged_entry_points = (plugin_dist_info / "entry_points.txt").read_text(encoding="utf-8")
     assert executable == runtime / "python.exe"
     assert executable.read_bytes() == b"python executable placeholder"
     assert (runtime / "DLLs" / "_ssl.pyd").is_file()
     assert (staged_packages / "voxrigor" / "plugin_worker" / "windows_staging.py").is_file()
     assert (staged_packages / "demo_voice" / "plugin.py").is_file()
-    assert "demo.voice = demo_voice.plugin:create_plugin" in staged_entry_points
+    assert (staged_packages / "helper_lib" / "__init__.py").is_file()
+    assert (staged_packages / "leaf_lib" / "__init__.py").is_file()
+    assert (staged_packages / "optional_lib" / "__init__.py").is_file()
+    assert (staged_packages / "pydantic" / "METADATA").is_file() is False
+    assert (staged_packages / "gpu_lib").exists() is False
+    assert (staged_packages / "unused_plugin-9.0.0.dist-info").exists() is False
+    assert "demo.voice [analysis] = demo_voice.plugin:create_plugin" in staged_entry_points
     assert "other.plugin" not in staged_entry_points
+    assert "unrelated.plugin" not in staged_entry_points
     assert "demo-cli = demo_voice.cli:main" in staged_entry_points
     assert not (staged_packages / "host-editable.pth").exists()
-    assert not (staged_packages / "__editable___voxrigor_finder.py").exists()
-    assert not (staged_packages / "demo_plugin-1.0.dist-info" / "direct_url.json").exists()
+    assert not (staged_packages / "__editable___demo_plugin_finder.py").exists()
+    assert not (plugin_dist_info / "direct_url.json").exists()
+
+    with (plugin_dist_info / "RECORD").open("r", encoding="utf-8", newline="") as stream:
+        record_rows = list(csv.reader(stream))
+    record_paths = {row[0] for row in record_rows}
+    assert "demo_voice/plugin.py" in record_paths
+    assert "host-editable.pth" not in record_paths
+    assert "demo_plugin-1.0.0.dist-info/direct_url.json" not in record_paths
     assert staging.acl.directories[-2:] == [
         (runtime, "read_execute", True),
         (staged_packages, "read_execute", True),
