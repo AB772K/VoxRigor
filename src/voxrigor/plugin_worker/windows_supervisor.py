@@ -133,9 +133,7 @@ class WindowsWorkerProtocolSession:
 
     def __init__(self, process: WindowsAppContainerProcess) -> None:
         self.process = process
-        self._messages: queue.Queue[WorkerMessage | BaseException | None] = queue.Queue(
-            maxsize=1
-        )
+        self._messages: queue.Queue[WorkerMessage | BaseException | None] = queue.Queue(maxsize=1)
         self._stderr = bytearray()
         self._stderr_lock = threading.Lock()
         self._closing = threading.Event()
@@ -449,7 +447,9 @@ class WindowsWorkerProtocolSupervisor:
                 f"Windows isolation preflight failed ({type(exc).__name__})"
             ) from exc
         if not isinstance(readiness, IsolationReadiness):
-            raise IsolationBackendUnavailable("Windows preflight returned an invalid readiness record")
+            raise IsolationBackendUnavailable(
+                "Windows preflight returned an invalid readiness record"
+            )
         backend_id = getattr(self.backend, "backend_id", None)
         if readiness.backend_id != backend_id:
             raise IsolationBackendUnavailable("Windows preflight backend identity did not match")
@@ -459,7 +459,9 @@ class WindowsWorkerProtocolSupervisor:
             raise IsolationBackendUnavailable(
                 "Windows preflight reported unknown controls: " + ", ".join(sorted(unknown))
             )
-        missing = tuple(sorted((REQUIRED_ISOLATION_CONTROLS - enforced) | set(readiness.missing_controls)))
+        missing = tuple(
+            sorted((REQUIRED_ISOLATION_CONTROLS - enforced) | set(readiness.missing_controls))
+        )
         if not readiness.verified or missing:
             raise IsolationBackendUnavailable(
                 "Windows plugin execution remains disabled; required controls are unverified: "
@@ -592,7 +594,9 @@ class WindowsWorkerProtocolSupervisor:
                                     "Windows worker acknowledged host cancellation"
                                 )
                             if cancellation_reason == "wall_clock":
-                                raise TimeoutError("Windows worker acknowledged deadline cancellation")
+                                raise TimeoutError(
+                                    "Windows worker acknowledged deadline cancellation"
+                                )
                             raise WindowsWorkerProtocolError(
                                 "Windows worker cancelled without a host cancellation request"
                             )
@@ -735,8 +739,7 @@ class WindowsWorkerProtocolSupervisor:
                 staging.close()
             except BaseException as cleanup_error:
                 exc.add_note(
-                    "Windows staging cleanup also failed "
-                    f"({type(cleanup_error).__name__})."
+                    f"Windows staging cleanup also failed ({type(cleanup_error).__name__})."
                 )
             if isinstance(exc, WindowsWorkerExecutionCancelled):
                 final_status = "cancelled"
