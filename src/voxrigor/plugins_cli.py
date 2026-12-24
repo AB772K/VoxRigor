@@ -44,6 +44,12 @@ def _plugin_cli_error(error: Exception | str) -> NoReturn:
     raise typer.Exit(code=2)
 
 
+def _is_supported_linux() -> bool:
+    """Return whether the current host can run the native rootless-Podman backend."""
+
+    return sys.platform.startswith("linux") and os.name == "posix"
+
+
 def _sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -227,7 +233,7 @@ def run_plugin_isolated(
     It has no in-process or ordinary-subprocess fallback.
     """
 
-    if not sys.platform.startswith("linux") or os.name != "posix":
+    if not _is_supported_linux():
         _plugin_cli_error(
             "Isolated plugin execution is currently supported only on native Linux with rootless Podman."
         )
