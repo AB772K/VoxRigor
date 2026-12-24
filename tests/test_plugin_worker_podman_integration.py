@@ -290,6 +290,9 @@ def _remove_worker_container_during_execution(
             worker_future.result()
             raise AssertionError("Worker completed before the runtime-loss probe")
 
+        if not provenance_path.exists():
+            time.sleep(0.05)
+            continue
         provenance = load_worker_execution_provenance(provenance_path)
         completed = subprocess.run(
             [

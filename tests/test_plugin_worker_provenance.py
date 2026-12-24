@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -77,6 +78,48 @@ def test_provenance_initial_create_is_exclusive(tmp_path: Path) -> None:
 
     with pytest.raises(FileExistsError):
         write_worker_execution_provenance(path, record, create=True)
+
+
+def test_provenance_initial_create_publishes_only_complete_json(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "worker-provenance.json"
+    record = seal_worker_execution_provenance(_record())
+    original_link = os.link
+    link_started = threading.Event()
+    allow_publish = threading.Event()
+    errors: list[BaseException] = []
+
+    def pause_before_publish(
+        source: str | os.PathLike[str], destination: str | os.PathLike[str]
+    ) -> None:
+        temporary_record = load_worker_execution_provenance(Path(source))
+        assert temporary_record == record
+        link_started.set()
+        if not allow_publish.wait(timeout=5):
+            raise TimeoutError("test did not release atomic provenance publication")
+        original_link(source, destination)
+
+    monkeypatch.setattr(os, "link", pause_before_publish)
+
+    def create_record() -> None:
+        try:
+            write_worker_execution_provenance(path, record, create=True)
+        except BaseException as exc:
+            errors.append(exc)
+
+    writer = threading.Thread(target=create_record)
+    writer.start()
+    assert link_started.wait(timeout=5)
+    assert not path.exists()
+    allow_publish.set()
+    writer.join(timeout=5)
+
+    assert not writer.is_alive()
+    assert errors == []
+    assert load_worker_execution_provenance(path) == record
+    assert list(tmp_path.glob(".worker-provenance.json.*.create.tmp")) == []
 
 
 def test_provenance_read_rejects_tampered_payload(tmp_path: Path) -> None:
