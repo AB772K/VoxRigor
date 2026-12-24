@@ -12,6 +12,40 @@ from voxrigor.plugins import PluginMetadata, PluginPermission, PluginRegistratio
 from voxrigor.testing import TestArtifact, TestContext, TestOutcome
 
 
+def _fill_tmpfs_file_until_enospc(path: Path, limit_bytes: int) -> tuple[int, int]:
+    """Write until the bounded tmpfs returns ENOSPC, then close and remove the probe file."""
+
+    import errno
+
+    descriptor = os.open(
+        path,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+        0o600,
+    )
+    total_written = 0
+    denied_errno: int | None = None
+    chunk = b"v" * 65_536
+    try:
+        while total_written <= limit_bytes:
+            try:
+                written = os.write(descriptor, chunk)
+            except OSError as exc:
+                denied_errno = exc.errno
+                break
+            if written <= 0:
+                raise RuntimeError("The tmpfs probe made no write progress")
+            total_written += written
+    finally:
+        try:
+            os.close(descriptor)
+        finally:
+            path.unlink(missing_ok=True)
+
+    if denied_errno != errno.ENOSPC:
+        raise RuntimeError("The tmpfs did not enforce its configured size ceiling")
+    return total_written, denied_errno
+
+
 class PluginContractDiagnostic:
     """A harmless diagnostic proving that the external wheel can register and run a test."""
 
@@ -279,6 +313,36 @@ class WorkerCPULimitProbe:
             pass
 
 
+class WorkerTemporaryQuotaProbe:
+    """Fill the worker's bounded /tmp tmpfs until the kernel returns ENOSPC."""
+
+    descriptor = TestDescriptor(
+        test_id="demo.voice.worker-temp-quota-probe",
+        version="0.1.0",
+        name="Worker temporary storage quota probe",
+        category="worker_resource_limits",
+        description="Verifies the bounded per-worker /tmp tmpfs rejects writes at its size ceiling.",
+    )
+
+    def execute(self, context: TestContext) -> TestOutcome:
+        expected_limit = int(context.project.name)
+        temporary_path = Path("/tmp") / f"voxrigor-temp-quota-{os.getpid()}.bin"
+        bytes_written, denied_errno = _fill_tmpfs_file_until_enospc(
+            temporary_path,
+            expected_limit,
+        )
+        return TestOutcome(
+            status=ResultStatus.INCONCLUSIVE,
+            measurements={
+                "tmpfs_quota_bytes": expected_limit,
+                "bytes_written_before_enospc": bytes_written,
+                "denied_errno": denied_errno,
+                "probe_file_removed": not temporary_path.exists(),
+            },
+            limitations=("Bounded temporary-storage probe only; the test file was deleted before returning.",),
+        )
+
+
 class DemoVoicePlugin:
     """Example external plugin exposing diagnostics and a boundary probe, with no permissions."""
 
@@ -302,6 +366,7 @@ class DemoVoicePlugin:
         context.register(WorkerOpenFileLimitProbe())
         context.register(WorkerProcessLimitProbe())
         context.register(WorkerCPULimitProbe())
+        context.register(WorkerTemporaryQuotaProbe())
 
 
 def create_plugin() -> DemoVoicePlugin:
@@ -345,6 +410,38 @@ class ArtifactExportProbe:
         )
 
 
+class ArtifactOutputQuotaProbe:
+    """Fill the granted /output tmpfs until the host-selected quota returns ENOSPC."""
+
+    descriptor = TestDescriptor(
+        test_id="demo.artifacts.output-quota-probe",
+        version="0.1.0",
+        name="Artifact output quota probe",
+        category="worker_artifacts",
+        description="Verifies the bounded writable /output tmpfs rejects data beyond the granted output quota.",
+    )
+
+    def execute(self, context: TestContext) -> TestOutcome:
+        if context.output_dir is None:
+            raise RuntimeError("The host did not grant an output directory")
+        expected_limit = int(context.project.name)
+        probe_path = context.output_dir / f"output-quota-{os.getpid()}.bin"
+        bytes_written, denied_errno = _fill_tmpfs_file_until_enospc(
+            probe_path,
+            expected_limit,
+        )
+        return TestOutcome(
+            status=ResultStatus.INCONCLUSIVE,
+            measurements={
+                "output_quota_bytes": expected_limit,
+                "bytes_written_before_enospc": bytes_written,
+                "denied_errno": denied_errno,
+                "probe_file_removed": not probe_path.exists(),
+            },
+            limitations=("Bounded output-storage probe only; no artifact was published.",),
+        )
+
+
 class DemoArtifactPlugin:
     """Separate plugin identity requiring explicit filesystem.write permission."""
 
@@ -360,6 +457,7 @@ class DemoArtifactPlugin:
 
     def register(self, context: PluginRegistrationContext) -> None:
         context.register(ArtifactExportProbe())
+        context.register(ArtifactOutputQuotaProbe())
 
 
 def create_artifact_plugin() -> DemoArtifactPlugin:
