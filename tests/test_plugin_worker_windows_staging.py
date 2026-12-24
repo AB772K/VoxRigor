@@ -633,27 +633,20 @@ def test_native_appcontainer_acl_allows_only_staged_inputs_and_output(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    class _EntryPoint:
-        name = "demo.voice"
-        module = "demo_voice.plugin"
-
-    plugin_source = tmp_path / "plugin-source"
-    plugin_package = plugin_source / "demo_voice"
-    plugin_package.mkdir(parents=True)
-    (plugin_package / "__init__.py").write_text("", encoding="utf-8")
-    (plugin_package / "plugin.py").write_text(
-        "PLUGIN_RUNTIME_MARKER = 'acl-probe'\n",
-        encoding="utf-8",
-    )
     metadata_root = tmp_path / "site-packages"
-    distribution_metadata = metadata_root / "demo_voice_plugin-1.0.dist-info"
-    distribution_metadata.mkdir(parents=True)
-    (distribution_metadata / "entry_points.txt").write_text(
-        "[voxrigor.plugins]\ndemo.voice = demo_voice.plugin:create_plugin\n",
-        encoding="utf-8",
+    metadata_root.mkdir()
+    _write_core_test_distributions(metadata_root)
+    _write_test_distribution(
+        metadata_root,
+        "demo-voice-plugin",
+        "1.0.0",
+        entry_points="[voxrigor.plugins]\\ndemo.voice = demo_voice.plugin:create_plugin\\n",
+        files={
+            "demo_voice/__init__.py": "",
+            "demo_voice/plugin.py": "PLUGIN_RUNTIME_MARKER = 'acl-probe'\\n",
+        },
     )
-    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_kwargs: [_EntryPoint()])
-    monkeypatch.setattr(sys, "path", [str(plugin_source)])
+    monkeypatch.setattr(sys, "path", [str(metadata_root)])
     monkeypatch.setattr(
         "voxrigor.plugin_worker.windows_staging.site.getsitepackages",
         lambda: [str(metadata_root)],
@@ -1212,10 +1205,21 @@ def test_stage_python_runtime_rejects_closed_layout_and_missing_entry_point(
         staging.stage_python_runtime("demo.voice")
 
     staging._closed = False
+    base_prefix = tmp_path / "python"
+    (base_prefix / "Lib").mkdir(parents=True)
+    (base_prefix / "DLLs").mkdir()
+    (base_prefix / "python.exe").write_bytes(b"python")
+    site_packages = base_prefix / "Lib" / "site-packages"
+    site_packages.mkdir()
+    _write_core_test_distributions(site_packages)
     staging.runtime = tmp_path / "runtime"
     staging.runtime.mkdir()
-    monkeypatch.setattr(importlib.metadata, "entry_points", lambda **_kwargs: ())
-    with pytest.raises(WindowsStagingError, match="exactly one installed entry point"):
+    monkeypatch.setattr(sys, "base_prefix", str(base_prefix))
+    monkeypatch.setattr(
+        "voxrigor.plugin_worker.windows_staging.site.getsitepackages",
+        lambda: [str(site_packages)],
+    )
+    with pytest.raises(WindowsStagingError, match="exactly one installed distribution entry point"):
         staging.stage_python_runtime("missing.plugin")
 
 
