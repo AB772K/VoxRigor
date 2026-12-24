@@ -8,7 +8,9 @@ controls remain mandatory blockers for enabling Windows plugin execution.
 
 from __future__ import annotations
 
+import base64
 import configparser
+import csv
 import ctypes
 import hashlib
 import importlib.metadata
@@ -553,7 +555,7 @@ class WindowsAppContainerStaging:
 
             try:
                 requirements = distribution.requires or ()
-                installed_version = Version(distribution.version)
+                Version(distribution.version)
             except InvalidVersion as exc:
                 raise WindowsStagingError(
                     f"Distribution {name!r} has an invalid installed version"
@@ -628,6 +630,7 @@ class WindowsAppContainerStaging:
                 not relative_text
                 or relative.is_absolute()
                 or "\\" in relative_text
+                or relative.as_posix() != relative_text
                 or any(part in {"", ".", ".."} for part in relative.parts)
             ):
                 raise WindowsStagingError(
@@ -675,6 +678,87 @@ class WindowsAppContainerStaging:
             copied += 1
 
         return copied
+
+    @classmethod
+    def _rewrite_distribution_record(
+        cls,
+        distribution: Distribution,
+        destination: Path,
+        site_package_roots: tuple[Path, ...],
+    ) -> None:
+        """Rewrite RECORD so it describes only staged files and their staged bytes."""
+
+        package_files = distribution.files
+        name = cls._distribution_name(distribution)
+        if package_files is None:
+            raise WindowsStagingError(
+                f"Distribution {name!r} has no installed file manifest"
+            )
+        record_path: Path | None = None
+        for package_file in package_files:
+            relative = PurePosixPath(str(package_file))
+            if relative.name == "RECORD" and relative.parent.suffix == ".dist-info":
+                source_record = Path(distribution.locate_file(package_file))
+                resolved = source_record.resolve(strict=True)
+                matching_roots = [
+                    root.resolve()
+                    for root in site_package_roots
+                    if resolved.is_relative_to(root.resolve())
+                ]
+                if matching_roots:
+                    root = max(matching_roots, key=lambda item: len(str(item)))
+                    record_path = destination / resolved.relative_to(root)
+                    break
+        if record_path is None or not record_path.is_file():
+            raise WindowsStagingError(
+                f"Distribution {name!r} has no staged RECORD file"
+            )
+
+        try:
+            rows = list(csv.reader(record_path.open("r", encoding="utf-8", newline="")))
+        except (OSError, UnicodeError, csv.Error) as exc:
+            raise WindowsStagingError(
+                f"Could not read staged RECORD for distribution {name!r}"
+            ) from exc
+
+        rewritten: dict[str, tuple[str, str]] = {}
+        for row in rows:
+            if not row:
+                continue
+            relative_text = row[0]
+            relative = PurePosixPath(relative_text)
+            if (
+                not relative_text
+                or relative.is_absolute()
+                or "\\" in relative_text
+                or relative.as_posix() != relative_text
+                or any(part in {"", ".", ".."} for part in relative.parts)
+            ):
+                raise WindowsStagingError(
+                    f"Distribution {name!r} has an unsafe path in RECORD"
+                )
+            staged_file = destination / Path(*relative.parts)
+            if not staged_file.is_file() or staged_file.is_symlink():
+                continue
+            if staged_file == record_path:
+                rewritten[relative_text] = ("", "")
+                continue
+            digest = hashlib.sha256(staged_file.read_bytes()).digest()
+            encoded = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+            rewritten[relative_text] = (f"sha256={encoded}", str(staged_file.stat().st_size))
+
+        record_relative = record_path.relative_to(destination).as_posix()
+        rewritten[record_relative] = ("", "")
+        try:
+            with record_path.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.writer(stream, lineterminator="\\n")
+                for relative_text in sorted(rewritten):
+                    digest, size = rewritten[relative_text]
+                    writer.writerow((relative_text, digest, size))
+        except OSError as exc:
+            raise WindowsStagingError(
+                f"Could not rewrite staged RECORD for distribution {name!r}"
+            ) from exc
 
     @staticmethod
     def _module_is_staged(module_name: str, site_packages: Path) -> bool:
@@ -750,10 +834,7 @@ class WindowsAppContainerStaging:
             site_package_roots,
         )
         for distribution in closure:
-            allow_external = self._distribution_name(distribution) in {
-                "voxrigor",
-                plugin_distribution_name,
-            }
+            allow_external = self._distribution_name(distribution) == "voxrigor"
             self._copy_distribution_files(
                 distribution,
                 staged_site_packages,
@@ -761,20 +842,17 @@ class WindowsAppContainerStaging:
                 allow_external_files=allow_external,
             )
 
-        # Editable VoxRigor installs may not list source files in RECORD. Copy
-        # the trusted in-tree framework package explicitly when needed.
+        # Editable VoxRigor installs may not list source files in RECORD. Always
+        # copy the trusted in-tree framework source; matching installed files
+        # must be byte-identical or staging fails closed.
         core_source = Path(__file__).resolve().parents[1]
-        core_worker_entry = staged_site_packages / "voxrigor" / "plugin_worker" / "worker_main.py"
-        if not core_worker_entry.is_file():
-            self._copy_tree_without_links(core_source, staged_site_packages / "voxrigor")
+        self._copy_tree_without_links(core_source, staged_site_packages / "voxrigor")
 
-        # An editable selected plugin may keep source outside site-packages.
-        # Copy only its declared top-level import package, without importing it.
-        if not self._module_is_staged(entry_point.module, staged_site_packages):
-            self._copy_package_source(entry_point.module, staged_site_packages)
+        # Plugin code must be present in its selected distribution's installed
+        # RECORD manifest. Do not search arbitrary host sys.path entries for it.
         if not self._module_is_staged(entry_point.module, staged_site_packages):
             raise WindowsStagingError(
-                "The selected plugin module is absent from the staged dependency closure"
+                "The selected plugin module is absent from its installed distribution files"
             )
 
         # Keep distribution metadata for the closure, but expose only the selected
@@ -799,6 +877,13 @@ class WindowsAppContainerStaging:
         if selected_entry_points != 1:
             raise WindowsStagingError(
                 "The staged runtime does not contain exactly one selected plugin entry point"
+            )
+
+        for distribution in closure:
+            self._rewrite_distribution_record(
+                distribution,
+                staged_site_packages,
+                site_package_roots,
             )
 
         self.acl.apply_directory(self.runtime, "read_execute", inherit=True)
