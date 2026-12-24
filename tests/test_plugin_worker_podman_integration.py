@@ -459,6 +459,90 @@ def test_real_rootless_worker_enforces_cgroup_process_limit_and_reaps_children(
     _assert_no_worker_containers_remain()
 
 
+def test_real_rootless_worker_enforces_temporary_tmpfs_quota_and_removes_probe_file(
+    tmp_path: Path,
+) -> None:
+    """The worker's bounded /tmp mount returns ENOSPC near its configured ceiling."""
+
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    expected_temporary_limit = 32 * 1024 * 1024
+    policy = IsolationPolicy(
+        wall_time_seconds=30,
+        cpu_time_seconds=30,
+        memory_bytes=134_217_728,
+        process_count=8,
+        open_file_count=64,
+    )
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.voice",
+        test_id="demo.voice.worker-temp-quota-probe",
+        project_name=str(expected_temporary_limit),
+        policy=policy,
+    )
+    provenance_path = tmp_path / "temporary-tmpfs-quota.json"
+
+    _description, result, artifacts = execute_isolated_plugin_test(
+        backend, spec, provenance_path=provenance_path
+    )
+
+    assert result.status.value == "inconclusive"
+    assert result.measurements["tmpfs_quota_bytes"] == expected_temporary_limit
+    assert expected_temporary_limit - 1_048_576 <= result.measurements[
+        "bytes_written_before_enospc"
+    ] <= expected_temporary_limit + 65_536
+    assert result.measurements["denied_errno"] == errno.ENOSPC
+    assert result.measurements["probe_file_removed"] is True
+    assert artifacts == ()
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "succeeded"
+    _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_enforces_writable_output_tmpfs_quota(
+    tmp_path: Path,
+) -> None:
+    """The explicitly granted /output mount returns ENOSPC and exports no probe file."""
+
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    expected_output_limit = 65_536
+    destination = tmp_path / "output-quota-artifacts"
+    policy = IsolationPolicy(
+        wall_time_seconds=30,
+        cpu_time_seconds=30,
+        memory_bytes=536_870_912,
+        process_count=8,
+        open_file_count=64,
+        output_bytes=expected_output_limit,
+    )
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.output-quota-probe",
+        project_name=str(expected_output_limit),
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        policy=policy,
+        artifact_directory=destination,
+    )
+    provenance_path = tmp_path / "output-tmpfs-quota.json"
+
+    _description, result, artifacts = execute_isolated_plugin_test(
+        backend, spec, provenance_path=provenance_path
+    )
+
+    assert result.status.value == "inconclusive"
+    assert result.measurements["output_quota_bytes"] == expected_output_limit
+    assert 0 < result.measurements["bytes_written_before_enospc"] <= (
+        expected_output_limit + 65_536
+    )
+    assert result.measurements["denied_errno"] == errno.ENOSPC
+    assert result.measurements["probe_file_removed"] is True
+    assert artifacts == ()
+    assert list(destination.iterdir()) == []
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "succeeded"
+    assert provenance.published_artifacts == ()
+    _assert_no_worker_containers_remain()
+
+
 def test_real_rootless_worker_cpu_time_limit_terminates_and_cleans_worker(
     tmp_path: Path,
 ) -> None:
