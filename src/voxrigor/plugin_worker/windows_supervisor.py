@@ -766,10 +766,13 @@ class WindowsWorkerProtocolSupervisor:
                 shutdown = session.receive(min(5.0, remaining()))
                 if not isinstance(shutdown, WorkerShutdownResponse):
                     raise WindowsWorkerProtocolError("Windows worker did not acknowledge shutdown")
-                exit_code = session.wait(min(5.0, remaining()))
-                if exit_code != 0:
+                process_exit_code = session.wait(min(5.0, remaining()))
+                exit_code = (
+                    process_exit_code if 0 <= process_exit_code <= 255 else None
+                )
+                if process_exit_code != 0:
                     raise WindowsWorkerExecutionError(
-                        f"Windows worker exited with status {exit_code}"
+                        f"Windows worker exited with status {process_exit_code}"
                     )
             finally:
                 session.close()
