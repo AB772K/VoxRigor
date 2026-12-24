@@ -431,9 +431,7 @@ def test_supervisor_rejects_unreconciled_results_and_artifacts(
     for name, response in (
         (
             "unreconciled",
-            _result(
-                "123e4567-e89b-42d3-a456-426614174000"
-            ).model_copy(
+            _result("123e4567-e89b-42d3-a456-426614174000").model_copy(
                 update={
                     "sample_accounting": WorkerSampleAccounting(
                         input=3,
@@ -680,10 +678,15 @@ def test_windows_spec_requires_grants_for_staged_inputs_and_unique_ids(
         backend=_CompleteBackend(),
         session_factory=lambda *_args: _FakeSession(),
     )
-    assert _spec(
-        permissions=(PluginPermission.AUDIO_READ,),
-        staged_inputs=(WindowsHostStagedInput(reference, path),),
-    ).staged_inputs[0].reference == reference
+    assert (
+        _spec(
+            permissions=(PluginPermission.AUDIO_READ,),
+            staged_inputs=(WindowsHostStagedInput(reference, path),),
+        )
+        .staged_inputs[0]
+        .reference
+        == reference
+    )
 
     staging = _FakeStaging()
     with pytest.raises(WindowsWorkerExecutionError, match="requires the 'audio.read' grant"):
