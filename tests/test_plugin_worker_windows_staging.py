@@ -485,7 +485,7 @@ def test_stage_python_runtime_copies_only_selected_plugin_dependency_closure(
         extras=("analysis", "gpu"),
         entry_points=(
             "[voxrigor.plugins]\n"
-            "demo.voice [analysis] = demo_voice.plugin:create_plugin\n"
+            "demo.voice = demo_voice.plugin:create_plugin [analysis]\n"
             "other.plugin = other_plugin:create_plugin\n"
             "[console_scripts]\n"
             "demo-cli = demo_voice.cli:main\n"
@@ -586,7 +586,7 @@ def test_stage_python_runtime_copies_only_selected_plugin_dependency_closure(
     assert (staged_packages / "gpu_lib").exists() is False
     assert (staged_packages / "gpu_lib-1.2.3.dist-info").exists() is False
     assert (staged_packages / "unused_plugin-9.0.0.dist-info").exists() is False
-    assert "demo.voice [analysis] = demo_voice.plugin:create_plugin" in staged_entry_points
+    assert "demo.voice = demo_voice.plugin:create_plugin [analysis]" in staged_entry_points
     assert "other.plugin" not in staged_entry_points
     assert "unrelated.plugin" not in staged_entry_points
     assert "demo-cli = demo_voice.cli:main" in staged_entry_points
@@ -610,6 +610,65 @@ def test_stage_python_runtime_copies_only_selected_plugin_dependency_closure(
     assert worker_environment["VOXRIGOR_WORKER_INPUTS_DIR"] == str(staging.inputs)
     assert worker_environment["VOXRIGOR_WORKER_OUTPUT_DIR"] == str(staging.output)
     assert worker_environment["SystemRoot"] == str(windows_root)
+
+
+@pytest.mark.parametrize(
+    ("requirement", "installed_version", "expected_error"),
+    [
+        ("missing-lib>=1.0", None, "found 0"),
+        ("direct-lib @ https://example.invalid/direct-lib.whl", None, "Direct-URL dependency"),
+        ("helper-lib>=2.0", "1.5.0", "does not satisfy"),
+    ],
+)
+def test_distribution_closure_rejects_unavailable_or_untrusted_dependencies(
+    tmp_path: Path,
+    requirement: str,
+    installed_version: str | None,
+    expected_error: str,
+) -> None:
+    site_packages = tmp_path / "site-packages"
+    site_packages.mkdir()
+    _write_test_distribution(site_packages, "voxrigor", "0.2.0")
+    _write_test_distribution(
+        site_packages,
+        "demo-plugin",
+        "1.0.0",
+        requirements=(requirement,),
+        entry_points="[voxrigor.plugins]\\ndemo.voice = demo_voice.plugin:create_plugin\\n",
+        files={"demo_voice/plugin.py": "def create_plugin(): pass\\n"},
+    )
+    if installed_version is not None:
+        _write_test_distribution(site_packages, "helper-lib", installed_version)
+
+    with pytest.raises(WindowsStagingError, match=expected_error):
+        WindowsAppContainerStaging._resolve_distribution_closure(
+            "demo.voice",
+            (site_packages,),
+        )
+
+
+def test_distribution_closure_rejects_ambiguous_installed_versions(
+    tmp_path: Path,
+) -> None:
+    site_packages = tmp_path / "site-packages"
+    site_packages.mkdir()
+    _write_test_distribution(site_packages, "voxrigor", "0.2.0")
+    _write_test_distribution(
+        site_packages,
+        "demo-plugin",
+        "1.0.0",
+        requirements=("helper-lib>=1.0",),
+        entry_points="[voxrigor.plugins]\\ndemo.voice = demo_voice.plugin:create_plugin\\n",
+        files={"demo_voice/plugin.py": "def create_plugin(): pass\\n"},
+    )
+    _write_test_distribution(site_packages, "helper-lib", "1.0.0")
+    _write_test_distribution(site_packages, "helper-lib", "2.0.0")
+
+    with pytest.raises(WindowsStagingError, match="found 2"):
+        WindowsAppContainerStaging._resolve_distribution_closure(
+            "demo.voice",
+            (site_packages,),
+        )
 
 
 def test_staging_close_is_idempotent(tmp_path: Path) -> None:
