@@ -183,16 +183,21 @@ def write_worker_execution_provenance(
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         if create:
-            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-            descriptor = os.open(path, flags, 0o600)
-            try:
-                with os.fdopen(descriptor, "wb") as handle:
-                    handle.write(payload)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-            except BaseException:
-                path.unlink(missing_ok=True)
-                raise
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".create.tmp",
+                delete=False,
+            ) as handle:
+                temporary_path = Path(handle.name)
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            # A hard link publishes the fully written inode atomically and
+            # fails when the destination already exists. Readers can never
+            # observe an empty or partially serialized reservation record.
+            os.link(temporary_path, path)
             return
 
         current = load_worker_execution_provenance(path)
