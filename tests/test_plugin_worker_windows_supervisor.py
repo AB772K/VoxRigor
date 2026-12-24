@@ -654,9 +654,7 @@ def test_supervisor_rejects_relative_staged_input_path_before_preflight(
             cast(WindowsAppContainerStaging, staging),
             _spec(
                 permissions=(PluginPermission.AUDIO_READ,),
-                staged_inputs=(
-                    WindowsHostStagedInput(reference, Path("relative-voice.wav")),
-                ),
+                staged_inputs=(WindowsHostStagedInput(reference, Path("relative-voice.wav")),),
             ),
             provenance_path=tmp_path / "relative-input.json",
         )
