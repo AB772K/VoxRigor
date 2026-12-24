@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
+from voxrigor.errors import WorkerExecutionError
 from voxrigor.models import ProjectManifest, ResultStatus, TestDescriptor
-from voxrigor.plugin_worker.protocol import WorkerExecuteResponse
 from voxrigor.plugins_cli import _build_isolated_run_report
 
 
@@ -52,7 +53,7 @@ def test_isolated_report_reuses_worker_run_id_and_maps_validated_result() -> Non
         (),
         worker_record,
         # The evidence record stores only the filename, not the absolute host path.
-        provenance_path=__import__("pathlib").Path("/private/audit/worker.json"),
+        provenance_path=Path("/private/audit/worker.json"),
     )
 
     assert report.run_id == worker_record.run_id
@@ -126,12 +127,12 @@ def test_isolated_report_rejects_unmatched_or_incomplete_provenance(
         limitations=(),
     )
 
-    with pytest.raises(Exception, match=error):
+    with pytest.raises(WorkerExecutionError, match=error):
         _build_isolated_run_report(
             manifest,
             description,
             result,
             (),
             SimpleNamespace(**record),
-            __import__("pathlib").Path("/tmp/worker.json"),
+            Path("/tmp/worker.json"),
         )
