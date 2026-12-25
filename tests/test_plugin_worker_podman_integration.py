@@ -681,3 +681,59 @@ def test_real_rootless_worker_discards_artifacts_when_process_does_not_exit_afte
     assert list(destination.iterdir()) == []
     assert list(destination.glob(".voxrigor-artifacts-*")) == []
     _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_classifies_container_loss_during_artifact_export(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Container removal after a valid result must be classified and publish nothing."""
+
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    destination = tmp_path / "artifact-export-runtime-loss"
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Real rootless worker artifact-export runtime-loss probe",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        policy=IsolationPolicy(output_bytes=65_536),
+        artifact_directory=destination,
+    )
+    provenance_path = tmp_path / "artifact-export-runtime-loss.json"
+    original_stage = backend._stage_artifacts
+    removed_containers: list[str] = []
+
+    def remove_container_before_copy(
+        container_id: str,
+        selected_spec: WorkerExecutionSpec,
+        references: tuple[object, ...],
+    ) -> object:
+        removed = subprocess.run(
+            ["podman", "rm", "--force", "--volumes", container_id],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        assert removed.returncode == 0, removed.stderr
+        removed_containers.append(container_id)
+        return original_stage(container_id, selected_spec, references)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(backend, "_stage_artifacts", remove_container_before_copy)
+
+    with pytest.raises(WorkerRuntimeLostError, match="container disappeared"):
+        execute_isolated_plugin_test(
+            backend,
+            spec,
+            provenance_path=provenance_path,
+        )
+
+    assert removed_containers
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_type == "WorkerRuntimeLostError"
+    assert provenance.failure_stage == "artifact_export"
+    assert provenance.declared_artifacts
+    assert provenance.published_artifacts == ()
+    assert list(destination.iterdir()) == []
+    _assert_no_worker_containers_remain()

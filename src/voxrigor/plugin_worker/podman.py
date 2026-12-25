@@ -1331,6 +1331,23 @@ class RootlessPodmanBackend:
                         f"Could not copy declared worker artifact ({type(exc).__name__})"
                     ) from exc
                 if completed.returncode != 0:
+                    # A failed copy can mean either a missing artifact or a
+                    # disappeared container/runtime. Inspect the worker before
+                    # classifying it as an ordinary artifact-copy failure.
+                    try:
+                        state = self._inspect_worker_state(container_id)
+                    except WorkerRuntimeLostError:
+                        raise
+                    if state.oom_killed:
+                        raise WorkerExecutionOOMError(
+                            "The isolated worker was OOM-killed during artifact export.",
+                            exit_code=state.exit_code,
+                        )
+                    if state.exit_code is not None and state.exit_code != 0:
+                        raise WorkerExecutionCrashedError(
+                            "The isolated worker exited during artifact export.",
+                            exit_code=state.exit_code,
+                        )
                     detail = (completed.stderr or "").strip().replace("\n", " ")[:300]
                     suffix = f": {detail}" if detail else ""
                     raise WorkerExecutionError(

@@ -1429,6 +1429,17 @@ def test_host_artifact_export_rejects_failed_or_missing_podman_copy(
         return copy_result
 
     monkeypatch.setattr(podman_module.subprocess, "run", fake_copy)
+    monkeypatch.setattr(
+        backend,
+        "_inspect_worker_state",
+        lambda _container_id: podman_module._WorkerContainerState(
+            status="running",
+            running=True,
+            oom_killed=False,
+            exit_code=None,
+            error="",
+        ),
+    )
     with pytest.raises(WorkerExecutionError, match=message):
         backend._export_artifacts("container-id", _artifact_spec(destination), (reference,))
     assert list(destination.glob(".voxrigor-artifacts-*")) == []
@@ -2330,3 +2341,98 @@ def test_copy_staged_inputs_rejects_final_component_symlink_swap_at_open(
         )
 
     assert swapped is True
+
+
+def test_host_artifact_export_classifies_missing_container_after_copy_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    backend = _backend()
+    reference = _artifact_reference(b"artifact")
+    destination = tmp_path / "runtime-lost-exports"
+
+    monkeypatch.setattr(
+        podman_module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=125,
+            stdout="",
+            stderr="Error: no such container: worker",
+        ),
+    )
+
+    def missing_container(_container_id: str) -> object:
+        raise WorkerRuntimeLostError("The isolated worker container disappeared")
+
+    monkeypatch.setattr(backend, "_inspect_worker_state", missing_container)
+
+    with pytest.raises(WorkerRuntimeLostError, match="container disappeared"):
+        backend._export_artifacts(
+            "worker-container",
+            _artifact_spec(destination),
+            (reference,),
+        )
+
+    assert list(destination.glob(".voxrigor-artifacts-*")) == []
+    assert list(destination.glob("run-*")) == []
+
+
+@pytest.mark.parametrize(
+    ("container_state", "expected_error"),
+    [
+        (
+            podman_module._WorkerContainerState(
+                status="exited",
+                running=False,
+                oom_killed=True,
+                exit_code=137,
+                error="oom-killed",
+            ),
+            WorkerExecutionOOMError,
+        ),
+        (
+            podman_module._WorkerContainerState(
+                status="exited",
+                running=False,
+                oom_killed=False,
+                exit_code=23,
+                error="worker exited unexpectedly",
+            ),
+            WorkerExecutionCrashedError,
+        ),
+    ],
+)
+def test_host_artifact_export_preserves_oom_and_crash_classification(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    container_state: podman_module._WorkerContainerState,
+    expected_error: type[WorkerExecutionError],
+) -> None:
+    backend = _backend()
+    destination = tmp_path / "failed-worker-exports"
+    reference = _artifact_reference(b"artifact")
+
+    monkeypatch.setattr(
+        podman_module.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            returncode=125,
+            stdout="",
+            stderr="container is not running",
+        ),
+    )
+    monkeypatch.setattr(
+        backend,
+        "_inspect_worker_state",
+        lambda _container_id: container_state,
+    )
+
+    with pytest.raises(expected_error):
+        backend._export_artifacts(
+            "worker-container",
+            _artifact_spec(destination),
+            (reference,),
+        )
+
+    assert list(destination.glob(".voxrigor-artifacts-*")) == []
+    assert list(destination.glob("run-*")) == []
