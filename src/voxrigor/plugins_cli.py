@@ -22,6 +22,7 @@ from voxrigor.models import (
     RunReport,
     RunSummary,
     SampleAccounting,
+    TestDescriptor,
     TestError,
     TestResult,
 )
@@ -874,7 +875,7 @@ def run_plugin_isolated_batch(
                 OSError,
                 ValueError,
                 TimeoutError,
-            ):
+            ) as worker_error:
                 if selected_provenance_path.is_symlink() or not selected_provenance_path.exists():
                     raise
                 failed_provenance = load_worker_execution_provenance(selected_provenance_path)
@@ -885,7 +886,7 @@ def run_plugin_isolated_batch(
                 ):
                     raise WorkerExecutionError(
                         f"Test {selected_test_id!r} failed without a matching terminal provenance record"
-                    )
+                    ) from worker_error
                 records.append(
                     _IsolatedBatchRecord(
                         test_id=selected_test_id,
