@@ -673,8 +673,11 @@ def test_open_staged_input_closes_descriptor_when_stream_wrapping_fails(
     opened: list[int] = []
     closed: list[int] = []
 
-    def tracked_open(path: object, flags: int, *args: object, **kwargs: object) -> int:
-        descriptor = original_open(path, flags, *args, **kwargs)
+    def tracked_open(
+        path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+        flags: int,
+    ) -> int:
+        descriptor = original_open(path, flags)
         opened.append(descriptor)
         return descriptor
 
