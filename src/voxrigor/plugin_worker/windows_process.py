@@ -233,6 +233,7 @@ def _appcontainer_environment(
         _WINDOWS_JOB_LIMITS_VERIFIED_ENV.casefold(),
     }
     worker_temp: str | None = None
+    worker_temp_supplied = False
     result: dict[str, str] = {}
     for key, value in environment.items():
         if not isinstance(key, str) or key.casefold() in reserved:
@@ -241,14 +242,18 @@ def _appcontainer_environment(
                 "are reserved AppContainer environment entries"
             )
         if key.casefold() == _WORKER_TEMP_DIRECTORY_ENV.casefold():
+            if worker_temp_supplied:
+                raise ValueError("the per-run worker temp directory must be supplied only once")
             if (
                 not isinstance(value, str)
                 or not value
                 or "\x00" in value
                 or not ntpath.isabs(value)
+                or not ntpath.splitdrive(value)[0]
             ):
-                raise ValueError("the per-run worker temp directory must be an absolute Windows path")
+                raise ValueError("the per-run worker temp directory must be a fully qualified Windows path")
             worker_temp = value
+            worker_temp_supplied = True
             continue
         result[key] = value
     local_data = profile.local_data_folder()
