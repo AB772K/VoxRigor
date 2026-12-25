@@ -826,14 +826,13 @@ def test_real_rootless_worker_batch_cli_runs_fresh_workers_and_links_child_prove
     """Exercise the real allow-list, CLI loop, separate workers and aggregate report."""
 
     image = os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
-    sentinel = tmp_path / "host-only-batch-sentinel.txt"
-    sentinel.write_text("must remain outside every batch worker", encoding="utf-8")
     provenance_paths = (
         tmp_path / "worker-one-provenance.json",
         tmp_path / "worker-two-provenance.json",
     )
     report_output = tmp_path / "isolated-batch-reports"
     plugin_config_path = tmp_path / "plugins.json"
+    manifest_path = tmp_path / "voxrigor.json"
     plugin_config_path.write_text(
         PluginConfig(
             enabled_plugins=[
@@ -846,43 +845,47 @@ def test_real_rootless_worker_batch_cli_runs_fresh_workers_and_links_child_prove
         encoding="utf-8",
     )
 
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.listen(1)
-        manifest_path = tmp_path / "voxrigor.json"
-        manifest_path.write_text(
-            ProjectManifest(name=f"{sentinel}|{listener.getsockname()[1]}").model_dump_json(),
-            encoding="utf-8",
-        )
+    with tempfile.NamedTemporaryFile(prefix="voxrigor-batch-", suffix=".txt") as sentinel:
+        sentinel.write(b"must remain outside every batch worker")
+        sentinel.flush()
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            manifest_path.write_text(
+                ProjectManifest(
+                    name=f"{sentinel.name}|{listener.getsockname()[1]}"
+                ).model_dump_json(),
+                encoding="utf-8",
+            )
 
-        result = CliRunner().invoke(
-            plugins_app,
-            [
-                "run-isolated-batch",
-                "--plugin-config",
-                str(plugin_config_path),
-                "--plugin-id",
-                "demo.voice",
-                "--test-id",
-                "demo.voice.sdk-diagnostic",
-                "--test-id",
-                "demo.voice.worker-boundary-probe",
-                "--provenance",
-                str(provenance_paths[0]),
-                "--provenance",
-                str(provenance_paths[1]),
-                "--project",
-                str(manifest_path),
-                "--output",
-                str(report_output),
-                "--worker-image",
-                image,
-                "--wall-time-seconds",
-                "30",
-                "--cpu-time-seconds",
-                "30",
-            ],
-        )
+            result = CliRunner().invoke(
+                plugins_app,
+                [
+                    "run-isolated-batch",
+                    "--plugin-config",
+                    str(plugin_config_path),
+                    "--plugin-id",
+                    "demo.voice",
+                    "--test-id",
+                    "demo.voice.sdk-diagnostic",
+                    "--test-id",
+                    "demo.voice.worker-boundary-probe",
+                    "--provenance",
+                    str(provenance_paths[0]),
+                    "--provenance",
+                    str(provenance_paths[1]),
+                    "--project",
+                    str(manifest_path),
+                    "--output",
+                    str(report_output),
+                    "--worker-image",
+                    image,
+                    "--wall-time-seconds",
+                    "30",
+                    "--cpu-time-seconds",
+                    "30",
+                ],
+            )
 
     assert result.exit_code == 0, result.output
     assert "Tests attempted: 2" in result.output
