@@ -312,6 +312,7 @@ def _build_isolated_batch_run_report(
         )
 
     report_run_id = uuid4()
+    selected_plugin_id = records[0].provenance.plugin_id
     test_results: list[TestResult] = []
     seen_tests: set[str] = set()
     seen_provenance_paths: set[Path] = set()
@@ -327,8 +328,13 @@ def _build_isolated_batch_run_report(
         seen_provenance_paths.add(normalized_path)
 
         worker_provenance = record.provenance
-        if worker_provenance.test_id != record.test_id:
-            raise WorkerExecutionError("Worker provenance test identity did not match the batch entry")
+        if (
+            worker_provenance.plugin_id != selected_plugin_id
+            or worker_provenance.test_id != record.test_id
+        ):
+            raise WorkerExecutionError(
+                "Worker provenance plugin/test identity did not match the batch entry"
+            )
         if (
             worker_provenance.finished_at is None
             or worker_provenance.record_sha256 is None
@@ -432,9 +438,8 @@ def _build_isolated_batch_run_report(
         project_name=manifest.name,
         started_at=min(record.provenance.started_at for record in records),
         finished_at=max(
-            record.provenance.finished_at
+            record.provenance.finished_at or record.provenance.started_at
             for record in records
-            if record.provenance.finished_at is not None
         ),
         provenance=build_provenance(manifest),
         summary=RunSummary(
@@ -874,7 +879,8 @@ def run_plugin_isolated_batch(
                     raise
                 failed_provenance = load_worker_execution_provenance(selected_provenance_path)
                 if (
-                    failed_provenance.test_id != selected_test_id
+                    failed_provenance.plugin_id != plugin_id
+                    or failed_provenance.test_id != selected_test_id
                     or failed_provenance.status not in {"failed", "cancelled", "timed_out"}
                 ):
                     raise WorkerExecutionError(
@@ -916,11 +922,11 @@ def run_plugin_isolated_batch(
     ) as exc:
         _plugin_cli_error(exc)
 
-    failed_attempts = sum(record.provenance.status != "succeeded" for record in records)
+    execution_errors = run_report.summary.execution_error
     typer.echo("Isolated plugin batch report created.")
     typer.echo(f"Plugin: {plugin_id}")
     typer.echo(f"Tests attempted: {len(records)}")
-    typer.echo(f"Worker attempts requiring recovery: {failed_attempts}")
+    typer.echo(f"Execution-error rows: {execution_errors}")
     for record, result_row in zip(records, run_report.results, strict=True):
         typer.echo(f"Test: {record.test_id} — {result_row.status.value}")
         typer.echo(f"Provenance: {record.provenance_path}")
@@ -933,7 +939,7 @@ def run_plugin_isolated_batch(
         "Security boundary: experimental Linux rootless Podman only; "
         "each test uses a fresh worker, no in-process fallback, and no production sandbox guarantee."
     )
-    if failed_attempts:
+    if execution_errors:
         typer.secho(
             "One or more isolated worker tests failed; see the aggregate report and per-test provenance.",
             fg=typer.colors.RED,
