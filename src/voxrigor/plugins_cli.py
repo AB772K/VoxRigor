@@ -7,8 +7,10 @@ import json
 import os
 import stat
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, NoReturn
+from uuid import uuid4
 
 import typer
 
@@ -53,6 +55,21 @@ from voxrigor.plugins import (
 )
 from voxrigor.provenance import build_provenance
 from voxrigor.reporting import write_report
+
+@dataclass(frozen=True)
+class _IsolatedBatchRecord:
+    """One completed isolated worker attempt in a multi-test CLI invocation."""
+
+    test_id: str
+    provenance_path: Path
+    provenance: WorkerExecutionProvenance
+    description: WorkerDescribeResponse | None = None
+    result: WorkerExecuteResponse | None = None
+    artifacts: tuple[ValidatedWorkerArtifact, ...] = ()
+
+
+MAX_ISOLATED_BATCH_TESTS = 16
+
 
 plugins_app = typer.Typer(
     name="plugins",
@@ -279,6 +296,156 @@ def _build_isolated_run_report(
             execution_error=counts[ResultStatus.EXECUTION_ERROR],
         ),
         results=[test_result],
+    )
+
+
+
+def _build_isolated_batch_run_report(
+    manifest: ProjectManifest,
+    records: list[_IsolatedBatchRecord],
+) -> RunReport:
+    """Build one parent report while preserving each independent worker run identity."""
+
+    if len(records) < 2 or len(records) > MAX_ISOLATED_BATCH_TESTS:
+        raise WorkerExecutionError(
+            f"An isolated batch must contain between 2 and {MAX_ISOLATED_BATCH_TESTS} tests"
+        )
+
+    report_run_id = uuid4()
+    test_results: list[TestResult] = []
+    seen_tests: set[str] = set()
+    seen_provenance_paths: set[Path] = set()
+
+    for record in records:
+        if record.test_id in seen_tests:
+            raise WorkerExecutionError("An isolated batch cannot contain duplicate test IDs")
+        seen_tests.add(record.test_id)
+
+        normalized_path = record.provenance_path.resolve(strict=False)
+        if normalized_path in seen_provenance_paths:
+            raise WorkerExecutionError("Every isolated test must use a unique provenance path")
+        seen_provenance_paths.add(normalized_path)
+
+        worker_provenance = record.provenance
+        if worker_provenance.test_id != record.test_id:
+            raise WorkerExecutionError("Worker provenance test identity did not match the batch entry")
+        if (
+            worker_provenance.finished_at is None
+            or worker_provenance.record_sha256 is None
+        ):
+            raise WorkerExecutionError("Every batch entry requires terminal, integrity-checked provenance")
+
+        if worker_provenance.status == "succeeded":
+            if record.description is None or record.result is None:
+                raise WorkerExecutionError(
+                    "A successful batch entry is missing its validated worker result"
+                )
+            single_report = _build_isolated_run_report(
+                manifest,
+                record.description,
+                record.result,
+                record.artifacts,
+                worker_provenance,
+                record.provenance_path,
+            )
+            single_result = single_report.results[0]
+            evidence = [dict(item) for item in single_result.evidence]
+            evidence[0]["worker_run_id"] = str(worker_provenance.run_id)
+            test_results.append(
+                TestResult(
+                    run_id=report_run_id,
+                    test=single_result.test,
+                    status=single_result.status,
+                    started_at=single_result.started_at,
+                    finished_at=single_result.finished_at,
+                    measurements=single_result.measurements,
+                    sample_accounting=single_result.sample_accounting,
+                    evidence=evidence,
+                    limitations=single_result.limitations,
+                    error=single_result.error,
+                )
+            )
+            continue
+
+        if worker_provenance.status not in {"failed", "cancelled", "timed_out"}:
+            raise WorkerExecutionError(
+                "A failed batch entry must have failed, cancelled or timed-out worker provenance"
+            )
+
+        # The plugin descriptor is untrusted and may never have been returned.
+        # This clearly labelled host-created row records the failed attempt without
+        # fabricating plugin metadata or claiming that a test result was produced.
+        placeholder = TestDescriptor(
+            test_id=record.test_id,
+            version="0.0.0",
+            name="Worker execution failed",
+            category="worker_failure",
+            description=(
+                "Host-created placeholder: the worker did not return a validated test descriptor. "
+                "See the linked host-generated provenance record."
+            ),
+        )
+        failure_type = worker_provenance.failure_type or "WorkerExecutionError"
+        failure_stage = worker_provenance.failure_stage or "unknown"
+        test_results.append(
+            TestResult(
+                run_id=report_run_id,
+                test=placeholder,
+                status=ResultStatus.EXECUTION_ERROR,
+                started_at=worker_provenance.started_at,
+                finished_at=worker_provenance.finished_at,
+                measurements={},
+                sample_accounting=SampleAccounting(),
+                evidence=[
+                    {
+                        "type": "worker_execution_provenance",
+                        "file_name": record.provenance_path.name,
+                        "record_sha256": worker_provenance.record_sha256,
+                        "worker_run_id": str(worker_provenance.run_id),
+                        "backend_id": worker_provenance.backend_id,
+                        "backend_verified": worker_provenance.backend_verified,
+                        "enforced_controls": list(worker_provenance.enforced_controls),
+                        "failure_stage": failure_stage,
+                        "failure_type": failure_type,
+                    }
+                ],
+                limitations=[
+                    "No validated plugin result was returned; this row records the host-observed worker failure."
+                ],
+                error=TestError(
+                    error_type=failure_type,
+                    message=(
+                        f"Isolated worker failed during {failure_stage}; "
+                        f"details are recorded in {record.provenance_path.name}."
+                    ),
+                ),
+            )
+        )
+
+    counts = {status: 0 for status in ResultStatus}
+    for item in test_results:
+        counts[item.status] += 1
+
+    return RunReport(
+        run_id=report_run_id,
+        project_id=manifest.project_id,
+        project_name=manifest.name,
+        started_at=min(record.provenance.started_at for record in records),
+        finished_at=max(
+            record.provenance.finished_at
+            for record in records
+            if record.provenance.finished_at is not None
+        ),
+        provenance=build_provenance(manifest),
+        summary=RunSummary(
+            total=len(test_results),
+            vulnerable=counts[ResultStatus.VULNERABLE],
+            no_issue_observed=counts[ResultStatus.NO_ISSUE_OBSERVED],
+            inconclusive=counts[ResultStatus.INCONCLUSIVE],
+            unsupported=counts[ResultStatus.UNSUPPORTED],
+            execution_error=counts[ResultStatus.EXECUTION_ERROR],
+        ),
+        results=test_results,
     )
 
 
