@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
-from voxrigor.models import ProjectManifest, ResultStatus
+from voxrigor.models import ProjectManifest
 from voxrigor.plugin_worker import podman as podman_module
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.podman import (
