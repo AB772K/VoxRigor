@@ -375,12 +375,30 @@ def test_appcontainer_environment_uses_private_per_run_temp_directory() -> None:
     assert windows_process._WORKER_TEMP_DIRECTORY_ENV not in environment
 
 
-def test_appcontainer_environment_rejects_relative_worker_temp_directory() -> None:
+@pytest.mark.parametrize(
+    "worker_temp",
+    [r"relative\temp", r"\rooted\temp", r"C:drive-relative\temp"],
+)
+def test_appcontainer_environment_rejects_not_fully_qualified_worker_temp_directory(
+    worker_temp: str,
+) -> None:
     profile = SimpleNamespace(local_data_folder=lambda: r"C:\Profile")
-    with pytest.raises(ValueError, match="absolute Windows path"):
+    with pytest.raises(ValueError, match="fully qualified Windows path"):
         windows_process._appcontainer_environment(
             cast(WindowsAppContainerProfile, profile),
-            {windows_process._WORKER_TEMP_DIRECTORY_ENV: r"relative\temp"},
+            {windows_process._WORKER_TEMP_DIRECTORY_ENV: worker_temp},
+        )
+
+
+def test_appcontainer_environment_rejects_duplicate_worker_temp_keys() -> None:
+    profile = SimpleNamespace(local_data_folder=lambda: r"C:\Profile")
+    with pytest.raises(ValueError, match="supplied only once"):
+        windows_process._appcontainer_environment(
+            cast(WindowsAppContainerProfile, profile),
+            {
+                windows_process._WORKER_TEMP_DIRECTORY_ENV: r"C:\Profile\run\temp",
+                "voxrigor_worker_temp_dir": r"C:\Profile\other\temp",
+            },
         )
 
 
