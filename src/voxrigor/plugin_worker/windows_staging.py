@@ -61,10 +61,18 @@ class WindowsStagingLayout:
 
         if self.python_executable is None or not self.python_executable.is_file():
             raise WindowsStagingError("The isolated Python runtime has not been staged")
+        try:
+            root_path = self.root.resolve(strict=True)
+            temp_path = self.temp.resolve(strict=True)
+        except OSError as exc:
+            raise WindowsStagingError(
+                "The per-run temporary directory must exist inside the private staging root"
+            ) from exc
         if (
             not self.temp.is_absolute()
-            or not self.temp.is_dir()
-            or not self.temp.is_relative_to(self.root)
+            or temp_path == root_path
+            or not temp_path.is_relative_to(root_path)
+            or not temp_path.is_dir()
         ):
             raise WindowsStagingError(
                 "The per-run temporary directory must exist inside the private staging root"
