@@ -1059,6 +1059,37 @@ def test_staged_layout_reports_missing_runtime_and_invalid_system_root(
         complete.worker_environment()
 
 
+def test_staged_layout_rejects_temp_symlink_that_escapes_private_root(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "run"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    temp_link = root / "temp"
+    try:
+        temp_link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("Creating a symlink is not permitted by this test runner")
+    executable = root / "python.exe"
+    executable.write_bytes(b"python")
+    system_root = tmp_path / "Windows"
+    system_root.mkdir()
+    monkeypatch.setenv("SYSTEMROOT", str(system_root))
+    layout = windows_staging.WindowsStagingLayout(
+        root=root,
+        runtime=root,
+        inputs=root,
+        output=root,
+        temp=temp_link,
+        python_executable=executable,
+    )
+
+    with pytest.raises(WindowsStagingError, match="inside the private staging root"):
+        layout.worker_environment()
+
+
 def test_staging_source_directory_rejects_missing_path(tmp_path: Path) -> None:
     with pytest.raises(WindowsStagingError, match="unavailable"):
         WindowsAppContainerStaging._assert_source_directory(tmp_path / "missing")
