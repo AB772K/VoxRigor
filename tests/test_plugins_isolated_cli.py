@@ -13,6 +13,7 @@ from typer.testing import CliRunner
 import voxrigor.plugins_cli as plugins_cli
 from voxrigor.models import ProjectManifest, ResultStatus, TestDescriptor
 from voxrigor.plugin_worker.protocol import WorkerExecuteResponse, WorkerSampleAccounting
+from voxrigor.plugin_worker.podman import WorkerExecutionError
 from voxrigor.plugins import (
     EnabledPluginConfig,
     PluginConfig,
@@ -131,6 +132,236 @@ def _arguments(tmp_path: Path, *, provenance: Path | None = None) -> list[str]:
         str(tmp_path / "voxrigor.json"),
     ]
 
+
+
+def _batch_arguments(tmp_path: Path, test_ids: list[str], provenance_paths: list[Path]) -> list[str]:
+    args = [
+        "run-isolated-batch",
+        "--plugin-config",
+        str(tmp_path / "plugins.json"),
+        "--plugin-id",
+        "demo.voice",
+        "--worker-image",
+        IMAGE,
+        "--project",
+        str(tmp_path / "voxrigor.json"),
+        "--output",
+        str(tmp_path / "batch-runs"),
+    ]
+    for test_id in test_ids:
+        args.extend(["--test-id", test_id])
+    for provenance_path in provenance_paths:
+        args.extend(["--provenance", str(provenance_path)])
+    return args
+
+
+def _install_batch_cli_fakes(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    failed_test_id: str | None = None,
+) -> dict[str, Any]:
+    calls: dict[str, Any] = {"provenance": {}, "specs": [], "worker_run_ids": []}
+    monkeypatch.setattr(plugins_cli, "_is_supported_linux", lambda: True)
+    monkeypatch.setattr(
+        plugins_cli,
+        "validate_plugin_config",
+        lambda _path: _config(PluginPermission.AUDIO_READ),
+    )
+    manifest = ProjectManifest(name="CLI isolated batch project")
+    calls["manifest"] = manifest
+    monkeypatch.setattr(plugins_cli, "load_manifest", lambda _path: manifest)
+
+    class FakeBackend:
+        def __init__(self, *, worker_image: str) -> None:
+            calls["worker_image"] = worker_image
+
+    def fake_execute(
+        _backend: object,
+        spec: object,
+        *,
+        provenance_path: Path,
+    ):
+        calls["specs"].append(spec)
+        worker_run_id = uuid4()
+        calls["worker_run_ids"].append(worker_run_id)
+        started = datetime.now(UTC)
+        if spec.test_id == failed_test_id:
+            provenance = SimpleNamespace(
+                run_id=worker_run_id,
+                started_at=started,
+                finished_at=started + timedelta(seconds=1),
+                status="failed",
+                failure_stage="plugin_execution",
+                failure_type="WorkerExecutionCrashedError",
+                plugin_id=spec.plugin_id,
+                test_id=spec.test_id,
+                record_sha256="f" * 64,
+                backend_id="podman-rootless-oci",
+                backend_verified=True,
+                enforced_controls=("no_network", "memory_limit", "cpu_limit"),
+            )
+            calls["provenance"][provenance_path] = provenance
+            raise WorkerExecutionError("Simulated worker crash for batch regression.")
+
+        descriptor = TestDescriptor(
+            test_id=spec.test_id,
+            version="0.1.0",
+            name=f"Demo isolated {spec.test_id.rsplit('.', 1)[-1]}",
+            category="plugin_example",
+            description="A fake descriptor for isolated batch report tests.",
+        )
+        description = SimpleNamespace(tests=(descriptor,))
+        result = WorkerExecuteResponse(
+            request_id=str(uuid4()),
+            plugin_id=spec.plugin_id,
+            test_id=spec.test_id,
+            status=ResultStatus.INCONCLUSIVE,
+            measurements={"test_id": spec.test_id, "ok": True},
+            limitations=("Fixture result; no real security target was tested.",),
+            sample_accounting=WorkerSampleAccounting(input=1, evaluated=1, excluded=0),
+        )
+        provenance = SimpleNamespace(
+            run_id=worker_run_id,
+            started_at=started,
+            finished_at=started + timedelta(seconds=2),
+            status="succeeded",
+            failure_stage=None,
+            failure_type=None,
+            plugin_id=spec.plugin_id,
+            test_id=spec.test_id,
+            result_status=ResultStatus.INCONCLUSIVE.value,
+            result_sha256=plugins_cli._worker_result_sha256(result),
+            record_sha256=(str(len(calls["specs"])) * 64)[:64],
+            backend_id="podman-rootless-oci",
+            backend_verified=True,
+            enforced_controls=("no_network", "memory_limit", "cpu_limit"),
+        )
+        calls["provenance"][provenance_path] = provenance
+        return description, result, ()
+
+    monkeypatch.setattr(plugins_cli, "RootlessPodmanBackend", FakeBackend)
+    monkeypatch.setattr(plugins_cli, "execute_isolated_plugin_test", fake_execute)
+    monkeypatch.setattr(
+        plugins_cli,
+        "load_worker_execution_provenance",
+        lambda path: calls["provenance"][path],
+    )
+    return calls
+
+
+def test_run_isolated_batch_creates_parent_report_with_distinct_worker_provenance(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = _install_batch_cli_fakes(monkeypatch)
+    test_ids = ["demo.voice.diagnostic", "demo.voice.second-check"]
+    provenance_paths = [tmp_path / "worker-one.json", tmp_path / "worker-two.json"]
+
+    result = runner.invoke(
+        plugins_cli.plugins_app,
+        _batch_arguments(tmp_path, test_ids, provenance_paths),
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "All isolated plugin tests completed." in result.output
+    assert calls["worker_image"] == IMAGE
+    assert [spec.test_id for spec in calls["specs"]] == test_ids
+    assert [spec.granted_permissions for spec in calls["specs"]] == [
+        (PluginPermission.AUDIO_READ,),
+        (PluginPermission.AUDIO_READ,),
+    ]
+
+    report_paths = list((tmp_path / "batch-runs").glob("*/report.json"))
+    assert len(report_paths) == 1
+    report = load_report(report_paths[0])
+    worker_run_ids = calls["worker_run_ids"]
+    assert report.run_id not in worker_run_ids
+    assert report.summary.total == 2
+    assert report.summary.inconclusive == 2
+    assert [item.test.test_id for item in report.results] == test_ids
+    assert all(item.run_id == report.run_id for item in report.results)
+    assert [
+        item.evidence[0]["worker_run_id"] for item in report.results
+    ] == [str(worker_id) for worker_id in worker_run_ids]
+    assert [
+        item.evidence[0]["file_name"] for item in report.results
+    ] == [path.name for path in provenance_paths]
+    assert (report_paths[0].parent / "report.html").is_file()
+
+
+def test_run_isolated_batch_records_worker_failure_and_continues(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failed_test_id = "demo.voice.crash-check"
+    calls = _install_batch_cli_fakes(monkeypatch, failed_test_id=failed_test_id)
+    test_ids = [
+        "demo.voice.first-check",
+        failed_test_id,
+        "demo.voice.final-check",
+    ]
+    provenance_paths = [
+        tmp_path / "first.json",
+        tmp_path / "failed.json",
+        tmp_path / "final.json",
+    ]
+
+    result = runner.invoke(
+        plugins_cli.plugins_app,
+        _batch_arguments(tmp_path, test_ids, provenance_paths),
+    )
+
+    assert result.exit_code == 1, result.output
+    assert "Isolated plugin batch report created." in result.output
+    assert "worker tests failed" in result.output.lower()
+    assert [spec.test_id for spec in calls["specs"]] == test_ids
+
+    report_paths = list((tmp_path / "batch-runs").glob("*/report.json"))
+    assert len(report_paths) == 1
+    report = load_report(report_paths[0])
+    assert report.summary.total == 3
+    assert report.summary.inconclusive == 2
+    assert report.summary.execution_error == 1
+    assert [item.test.test_id for item in report.results] == test_ids
+    failed_result = report.results[1]
+    assert failed_result.status is ResultStatus.EXECUTION_ERROR
+    assert failed_result.test.category == "worker_failure"
+    assert failed_result.error is not None
+    assert failed_result.error.error_type == "WorkerExecutionCrashedError"
+    assert failed_result.evidence[0]["worker_run_id"] == str(calls["worker_run_ids"][1])
+    assert failed_result.evidence[0]["failure_stage"] == "plugin_execution"
+    assert all(item.run_id == report.run_id for item in report.results)
+
+
+@pytest.mark.parametrize(
+    ("test_ids", "provenance_paths", "message"),
+    [
+        (
+            ["demo.voice.one", "demo.voice.two"],
+            [Path("one.json")],
+            "exactly one --provenance path",
+        ),
+        (
+            ["demo.voice.one", "demo.voice.one"],
+            [Path("one.json"), Path("two.json")],
+            "duplicate --test-id",
+        ),
+    ],
+)
+def test_run_isolated_batch_rejects_ambiguous_test_provenance_mapping(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    test_ids: list[str],
+    provenance_paths: list[Path],
+    message: str,
+) -> None:
+    _install_batch_cli_fakes(monkeypatch)
+    result = runner.invoke(
+        plugins_cli.plugins_app,
+        _batch_arguments(tmp_path, test_ids, provenance_paths),
+    )
+    assert result.exit_code == 2
+    assert message in result.output
 
 def test_run_isolated_stages_hashed_audio_and_uses_explicit_limits(
     tmp_path: Path,
