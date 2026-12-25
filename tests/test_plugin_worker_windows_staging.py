@@ -740,9 +740,14 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
             "else:\n"
             "    print('network-allowed')\n"
         )
+        temp_probe = staging.temp / "worker-temp-probe.txt"
         command = (
             str(python_executable),
             "-c",
+            "import tempfile; from pathlib import Path; "
+            "temp_root = Path(tempfile.gettempdir()); "
+            f"assert temp_root == Path({str(staging.temp)!r}); "
+            "(temp_root / 'worker-temp-probe.txt').write_text('temp-cleanup-check'); "
             "import voxrigor; "
             "from demo_voice.plugin import PLUGIN_RUNTIME_MARKER; "
             "print(PLUGIN_RUNTIME_MARKER); " + network_probe,
@@ -806,6 +811,10 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         assert "parent-exited" in child_stdout
         time.sleep(3.5)
         assert not child_marker.exists()
+        assert temp_probe.read_text(encoding="utf-8") == "temp-cleanup-check"
+        staging.close()
+        staging = None
+        assert not temp_probe.exists()
     finally:
         if process is not None:
             process.close()
