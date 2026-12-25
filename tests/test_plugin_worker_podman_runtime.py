@@ -625,9 +625,9 @@ def test_copy_staged_inputs_rejects_source_mutation_during_copy(
     assert calls == 2
 
 
-
-
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Named pipes are unavailable on this platform")
+@pytest.mark.skipif(
+    not hasattr(os, "mkfifo"), reason="Named pipes are unavailable on this platform"
+)
 def test_copy_staged_inputs_rejects_special_files_without_blocking(
     tmp_path: Path,
 ) -> None:
