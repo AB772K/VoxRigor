@@ -333,6 +333,7 @@ def test_appcontainer_environment_injects_profile_local_and_temp_paths() -> None
     assert environment["LOCALAPPDATA"] == r"C:\Users\Test\Packages\VoxRigor\AC"
     assert environment["TEMP"] == r"C:\Users\Test\Packages\VoxRigor\AC\Temp"
     assert environment["TMP"] == environment["TEMP"]
+    assert environment["TMPDIR"] == environment["TEMP"]
     assert environment["SystemRoot"] == r"C:\Windows"
     assert windows_process._WINDOWS_JOB_LIMITS_VERIFIED_ENV not in environment
 
@@ -345,6 +346,7 @@ def test_appcontainer_environment_injects_profile_local_and_temp_paths() -> None
         "TEMP",
         "tmp",
         "TMP",
+        "TMPDIR",
         windows_process._WINDOWS_JOB_LIMITS_VERIFIED_ENV,
     ],
 )
@@ -372,6 +374,7 @@ def test_appcontainer_environment_uses_private_per_run_temp_directory() -> None:
 
     assert environment["TEMP"] == private_temp
     assert environment["TMP"] == private_temp
+    assert environment["TMPDIR"] == private_temp
     assert windows_process._WORKER_TEMP_DIRECTORY_ENV not in environment
 
 
