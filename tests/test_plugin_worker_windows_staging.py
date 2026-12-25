@@ -780,10 +780,13 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
             "expected_temp = " + f"{str(staging.temp)!r}; "
             "print('TEMP=' + repr(os.environ.get('TEMP')) + "
             "' TMP=' + repr(os.environ.get('TMP')) + "
+            "' TMPDIR=' + repr(os.environ.get('TMPDIR')) + "
             "' internal=' + repr(os.environ.get('VOXRIGOR_WORKER_TEMP_DIR')), "
             "file=sys.stderr); "
             "assert os.environ.get('TEMP') == expected_temp; "
-            "assert os.environ.get('TMP') == expected_temp; "
+            "assert os.environ.get('TMP') == expected_temp or "
+            "os.environ.get('TMPDIR') == expected_temp; "
+            "assert os.environ.get('TMPDIR') == expected_temp; "
             "assert os.environ.get('VOXRIGOR_WORKER_TEMP_DIR') is None; "
             "temp_root = Path(tempfile.gettempdir()); "
             "assert temp_root == Path(expected_temp); "
@@ -819,6 +822,7 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         assert supplied_environment["VOXRIGOR_WORKER_TEMP_DIR"] == expected_temp
         assert launched_environment["TEMP"] == expected_temp
         assert launched_environment["TMP"] == expected_temp
+        assert launched_environment["TMPDIR"] == expected_temp
         assert "VOXRIGOR_WORKER_TEMP_DIR" not in launched_environment
 
         child_marker = staging.output / "child-survived.txt"
