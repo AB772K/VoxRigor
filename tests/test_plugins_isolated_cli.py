@@ -12,8 +12,8 @@ from typer.testing import CliRunner
 
 import voxrigor.plugins_cli as plugins_cli
 from voxrigor.models import ProjectManifest, ResultStatus, TestDescriptor
-from voxrigor.plugin_worker.protocol import WorkerExecuteResponse, WorkerSampleAccounting
 from voxrigor.plugin_worker.podman import WorkerExecutionError
+from voxrigor.plugin_worker.protocol import WorkerExecuteResponse, WorkerSampleAccounting
 from voxrigor.plugins import (
     EnabledPluginConfig,
     PluginConfig,
