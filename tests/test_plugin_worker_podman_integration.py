@@ -651,6 +651,91 @@ def test_real_rootless_worker_surfaces_cleanup_failure_and_preserves_failure_rec
     _assert_no_worker_containers_remain()
 
 
+def test_real_rootless_worker_recovers_from_host_interrupt_during_shutdown(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A host interrupt after artifact staging must discard it and stop the live worker."""
+
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    destination = tmp_path / "host-interruption-artifacts"
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Real rootless worker host-interruption recovery probe",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        policy=IsolationPolicy(output_bytes=65_536),
+        artifact_directory=destination,
+    )
+    provenance_path = tmp_path / "host-interruption-probe.json"
+    original_send = podman_module._WorkerSession.send
+    original_stage = backend._stage_artifacts
+    shutdown_container_ids: list[str] = []
+    staged_exports: list[podman_module._StagedArtifactExport] = []
+
+    def interrupt_before_shutdown_ack(
+        session: podman_module._WorkerSession,
+        message: object,
+    ) -> None:
+        if isinstance(message, podman_module.WorkerShutdownRequest):
+            assert session.container_id is not None
+            shutdown_container_ids.append(session.container_id)
+            raise KeyboardInterrupt("simulated host interruption during worker shutdown")
+        original_send(session, message)
+
+    def capture_staged_artifacts(
+        container_id: str,
+        selected_spec: WorkerExecutionSpec,
+        references: tuple[object, ...],
+    ) -> podman_module._StagedArtifactExport | None:
+        staged = original_stage(container_id, selected_spec, references)  # type: ignore[arg-type]
+        assert staged is not None
+        staged_exports.append(staged)
+        return staged
+
+    monkeypatch.setattr(
+        podman_module._WorkerSession,
+        "send",
+        interrupt_before_shutdown_ack,
+    )
+    monkeypatch.setattr(backend, "_stage_artifacts", capture_staged_artifacts)
+
+    try:
+        with pytest.raises(KeyboardInterrupt, match="host interruption"):
+            execute_isolated_plugin_test(
+                backend,
+                spec,
+                provenance_path=provenance_path,
+            )
+
+        assert len(staged_exports) == 1
+        assert len(shutdown_container_ids) == 1
+        staged = staged_exports[0]
+        assert not staged.stage_root.exists()
+        assert not staged.final_root.exists()
+        assert list(destination.glob("run-*")) == []
+        assert list(destination.glob(".voxrigor-artifacts-*")) == []
+
+        provenance = load_worker_execution_provenance(provenance_path)
+        assert provenance.status == "failed"
+        assert provenance.failure_type == "KeyboardInterrupt"
+        assert provenance.failure_stage == "worker_shutdown"
+        assert provenance.exit_code is None
+        assert len(provenance.declared_artifacts) == 1
+        assert provenance.published_artifacts == ()
+        _assert_no_worker_containers_remain()
+    finally:
+        # Preserve the runner even if the recovery assertion itself fails.
+        for container_id in shutdown_container_ids:
+            subprocess.run(
+                ["podman", "rm", "--force", "--volumes", container_id],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=10,
+            )
+
+
 def test_real_rootless_worker_discards_artifacts_when_process_does_not_exit_after_shutdown_ack(
     tmp_path: Path,
 ) -> None:
