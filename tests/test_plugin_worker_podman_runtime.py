@@ -2321,9 +2321,7 @@ def test_copy_staged_inputs_rejects_final_component_symlink_swap_at_open(
     monkeypatch.setattr(
         podman_module.os,
         "supports_dir_fd",
-        {replace_with_symlink_then_open, *(
-            operation for operation in original_supports_dir_fd if operation is not os.open
-        )},
+        set(original_supports_dir_fd) | {replace_with_symlink_then_open},
     )
 
     with pytest.raises(WorkerExecutionError, match="without following links"):
