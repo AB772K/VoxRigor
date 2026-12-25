@@ -515,8 +515,6 @@ def test_preflight_removes_probe_container_even_when_probe_fails(
     assert removed == ["probe-id"]
 
 
-
-
 def test_copy_staged_inputs_publishes_verified_read_only_files(tmp_path: Path) -> None:
     source = tmp_path / "sample.wav"
     source.write_bytes(b"verified staged input")
@@ -625,6 +623,28 @@ def test_copy_staged_inputs_rejects_source_mutation_during_copy(
             (HostStagedInput(reference=reference, source_path=source),)
         )
     assert calls == 2
+
+
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="Named pipes are unavailable on this platform")
+def test_copy_staged_inputs_rejects_special_files_without_blocking(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "not-a-regular-file"
+    os.mkfifo(source)
+    reference = StagedInputReference(
+        input_id="input-special-file",
+        sha256=hashlib.sha256(b"").hexdigest(),
+        size_bytes=0,
+        media_kind="audio",
+        display_name="not-a-regular-file",
+    )
+
+    with pytest.raises(WorkerExecutionError, match="regular file"):
+        RootlessPodmanBackend._copy_staged_inputs(
+            (HostStagedInput(reference=reference, source_path=source),)
+        )
 
 
 def test_copy_staged_inputs_rejects_symlinks_and_size_mismatches(
