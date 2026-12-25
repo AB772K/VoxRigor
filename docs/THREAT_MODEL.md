@@ -1,6 +1,6 @@
 # VoxRigor Threat Model
 
-**Status:** Draft 0.1 — Phase 0  
+**Status:** Draft 0.2 — Phase 0 baseline with Phase 7 plugin-security addendum (2026-12-25)  
 **Method:** Asset, trust-boundary and abuse-case analysis; STRIDE is used as a prompt, not as a certification.
 
 ## 1. Security objectives
@@ -50,7 +50,7 @@ VoxRigor must protect the operator's environment and the confidentiality/integri
 | TM-02 | Test loops cause lockouts, account damage or service load | Availability/account impact | Disposable test accounts; request caps; rate limits; bounded concurrency/timeouts; non-destructive default profile |
 | TM-03 | Audio or metadata parser is given malformed/oversized data | Crash/resource exhaustion | Size/duration limits; strict format validation; streaming where feasible; isolated parser tests |
 | TM-04 | Malicious model checkpoint is loaded | Code execution or memory corruption | Trusted source allowlist, hash verification, supported-format policy, patched framework versions, no automatic remote checkpoint loading |
-| TM-05 | Plugin executes arbitrary code | Host compromise/data theft | Current 0.1 loader remains in-process and must be treated as trusted code with host-user privileges; require explicit allow-list; isolated-worker design is documented but not implemented; no sandbox or permission-enforcement claim until OS backends pass adversarial tests |
+| TM-05 | Plugin executes arbitrary code | Host compromise/data theft | The normal `voxrigor run --plugin-config` path remains trusted in-process code; the separate `voxrigor plugins run-isolated` path is experimental, Linux/rootless-Podman-only and fail-closed on unverified preflight; explicit operator allow-list, pinned worker image digest, host-side validation and bounded controls; Windows execution remains unsupported; no production-sandbox claim |
 | TM-06 | Dataset split leaks speakers/source utterances | Invalid research results | Split provenance, group overlap checks, duplicate/source hash checks, explicit limitation when metadata absent |
 | TM-07 | Report leaks voice, identity or API secret | Privacy/security breach | Local-only default; redaction; no raw audio embedding; controlled evidence directory; retention configuration |
 | TM-08 | Metric or score direction is interpreted incorrectly | False security conclusion | Typed metric metadata; explicit positive class/score direction; reference fixtures; protocol-specific metric profile |
@@ -101,7 +101,7 @@ A checkbox or CLI acknowledgement is not legal authorization. The operator remai
 
 ## 8. Model and plugin supply-chain rules
 
-A model card and a package license do not prove that a particular checkpoint is safe to deserialize. The framework must not accept arbitrary remote checkpoints by URL. Model adapters must declare code source, checkpoint source, checkpoint hash, license, framework versions and preprocessing requirements. A plugin running inside the main Python process is trusted code with that process's permissions; Python entry points do not create a sandbox. The current Phase 7 `--plugin-config` path still imports and executes plugin code in-process. The proposed OS-isolated worker boundary is documented in `PLUGIN_WORKER_ISOLATION_DESIGN.md` but has not been implemented or validated.
+A model card and a package license do not prove that a particular checkpoint is safe to deserialize. The framework must not accept arbitrary remote checkpoints by URL. Model adapters must declare code source, checkpoint source, checkpoint hash, license, framework versions and preprocessing requirements. A plugin running inside the main Python process is trusted code with that process's permissions; Python entry points do not create a sandbox. The normal `voxrigor run --plugin-config` path still imports and executes plugin code in-process. The separate `voxrigor plugins run-isolated` command runs one selected plugin test in an experimental Linux rootless-Podman worker after verified preflight, with no in-process fallback; it does not change the normal command or enable Windows execution. This worker is not a production sandbox guarantee.
 
 A January 2026 PyTorch security advisory documented a checkpoint-loading vulnerability affecting versions up to 2.9.1 even with `weights_only=True`; this illustrates why that flag alone cannot be treated as a universal boundary. Release policy must check current upstream advisories and patched versions at implementation time.
 
@@ -115,3 +115,15 @@ A January 2026 PyTorch security advisory documented a checkpoint-loading vulnera
 - A statistically stable result may still fail to generalize to a deployment population.
 
 Residual risks must be listed in every relevant report and project release notes.
+
+
+### Publisher-signature decision for experimental plugin API 0.1
+
+Cryptographic publisher signatures are **not a Phase 7.0.1 requirement** under the current operator-managed distribution model. This decision is limited to the experimental plugin API 0.1:
+
+- VoxRigor has no public plugin catalog, remote plugin installer, automatic package-update channel or unattended plugin deployment.
+- An operator installs and reviews plugin distributions out of band, explicitly enables plugin IDs in the separate allow-list, and selects an immutable digest-pinned worker image for isolated execution.
+- The image digest identifies the exact image contents selected by the operator; it does not authenticate the publisher or prove that the image is trustworthy. The operator remains the trust root for package and image selection.
+- Host-generated provenance records include content digests and a SHA-256 integrity check. That digest can be recomputed by an actor who can rewrite the record; it is not a publisher signature, trusted timestamp, non-repudiation mechanism or external attestation.
+
+This is a scope deferral, not a claim that signatures have no security value. Re-open the requirement before introducing a plugin catalog, remote or unattended installation, automatic updates, multi-tenant plugin execution, or a stable plugin API/release. Any such feature must define publisher identity, signing-key lifecycle, revocation, verification failure behavior and a signed provenance format before it is enabled.
