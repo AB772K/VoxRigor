@@ -230,6 +230,7 @@ def _appcontainer_environment(
         "localappdata",
         "temp",
         "tmp",
+        "tmpdir",
         _WINDOWS_JOB_LIMITS_VERIFIED_ENV.casefold(),
     }
     worker_temp: str | None = None
@@ -238,7 +239,7 @@ def _appcontainer_environment(
     for key, value in environment.items():
         if not isinstance(key, str) or key.casefold() in reserved:
             raise ValueError(
-                "LOCALAPPDATA, TEMP, TMP and the Job Object verification marker "
+                "LOCALAPPDATA, TEMP, TMP, TMPDIR and the Job Object verification marker "
                 "are reserved AppContainer environment entries"
             )
         if key.casefold() == _WORKER_TEMP_DIRECTORY_ENV.casefold():
@@ -265,6 +266,10 @@ def _appcontainer_environment(
             "LOCALAPPDATA": local_data,
             "TEMP": temporary,
             "TMP": temporary,
+            # CPython checks TMPDIR before TEMP/TMP. Windows may rewrite TEMP/TMP
+            # for AppContainer processes, so keep its standard-library temp lookup
+            # anchored to the host-created per-run directory.
+            "TMPDIR": temporary,
         }
     )
     if job_limits_verified:
