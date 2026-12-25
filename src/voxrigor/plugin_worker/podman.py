@@ -1659,7 +1659,9 @@ def execute_isolated_plugin_test(
                     description.request_id != str(describe_id)
                     or description.metadata.plugin_id != spec.plugin_id
                 ):
-                    raise WorkerExecutionError("Worker description response did not match the request")
+                    raise WorkerExecutionError(
+                        "Worker description response did not match the request"
+                    )
                 if description.metadata.api_version != hello.plugin_api_version:
                     raise WorkerExecutionError("Worker and plugin API versions did not match")
                 if set(description.metadata.required_permissions) != set(spec.granted_permissions):
@@ -1667,7 +1669,9 @@ def execute_isolated_plugin_test(
                         "Worker plugin permissions did not match the host grants"
                     )
                 if spec.test_id not in {item.test_id for item in description.tests}:
-                    raise WorkerExecutionError("Selected test is not registered by the isolated plugin")
+                    raise WorkerExecutionError(
+                        "Selected test is not registered by the isolated plugin"
+                    )
                 provenance = _persist_worker_provenance(
                     provenance_path,
                     provenance,
