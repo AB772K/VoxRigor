@@ -134,7 +134,9 @@ def _arguments(tmp_path: Path, *, provenance: Path | None = None) -> list[str]:
 
 
 
-def _batch_arguments(tmp_path: Path, test_ids: list[str], provenance_paths: list[Path]) -> list[str]:
+def _batch_arguments(
+    tmp_path: Path, test_ids: list[str], provenance_paths: list[Path]
+) -> list[str]:
     args = [
         "run-isolated-batch",
         "--plugin-config",
@@ -280,12 +282,12 @@ def test_run_isolated_batch_creates_parent_report_with_distinct_worker_provenanc
     assert report.summary.inconclusive == 2
     assert [item.test.test_id for item in report.results] == test_ids
     assert all(item.run_id == report.run_id for item in report.results)
-    assert [
-        item.evidence[0]["worker_run_id"] for item in report.results
-    ] == [str(worker_id) for worker_id in worker_run_ids]
-    assert [
-        item.evidence[0]["file_name"] for item in report.results
-    ] == [path.name for path in provenance_paths]
+    assert [item.evidence[0]["worker_run_id"] for item in report.results] == [
+        str(worker_id) for worker_id in worker_run_ids
+    ]
+    assert [item.evidence[0]["file_name"] for item in report.results] == [
+        path.name for path in provenance_paths
+    ]
     assert (report_paths[0].parent / "report.html").is_file()
 
 
@@ -362,6 +364,7 @@ def test_run_isolated_batch_rejects_ambiguous_test_provenance_mapping(
     )
     assert result.exit_code == 2
     assert message in result.output
+
 
 def test_run_isolated_stages_hashed_audio_and_uses_explicit_limits(
     tmp_path: Path,
