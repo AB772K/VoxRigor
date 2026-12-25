@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import socket
+import threading
 import time
 from pathlib import Path
 
@@ -412,6 +413,49 @@ class ArtifactExportProbe:
         )
 
 
+class ArtifactShutdownHangProbe:
+    """Return a valid artifact but keep the worker process alive after shutdown ack."""
+
+    descriptor = TestDescriptor(
+        test_id="demo.artifacts.shutdown-hang-probe",
+        version="0.1.0",
+        name="Artifact shutdown hang probe",
+        category="worker_failure_recovery",
+        description="Exercises forced cleanup when shutdown is acknowledged but the worker does not exit.",
+    )
+
+    def execute(self, context: TestContext) -> TestOutcome:
+        if context.output_dir is None:
+            raise RuntimeError("The host did not grant an output directory")
+        relative_path = "evidence/shutdown-hang.json"
+        destination = context.output_dir / relative_path
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(
+            '{"artifact":"shutdown-timeout","declared":true}\\n',
+            encoding="utf-8",
+        )
+        # The worker main thread can acknowledge shutdown and return, but Python
+        # will not terminate while this non-daemon thread remains alive.
+        threading.Thread(
+            target=time.sleep,
+            args=(60,),
+            name="voxrigor-shutdown-hang-probe",
+            daemon=False,
+        ).start()
+        return TestOutcome(
+            status=ResultStatus.INCONCLUSIVE,
+            measurements={"artifact_declared": True, "shutdown_thread_started": True},
+            limitations=("Worker shutdown-exit timeout probe only.",),
+            artifacts=(
+                TestArtifact(
+                    relative_path=relative_path,
+                    display_name="shutdown-hang.json",
+                    media_type="application/json",
+                ),
+            ),
+        )
+
+
 class ArtifactOutputQuotaProbe:
     """Fill the granted /output tmpfs until the host-selected quota returns ENOSPC."""
 
@@ -459,6 +503,7 @@ class DemoArtifactPlugin:
 
     def register(self, context: PluginRegistrationContext) -> None:
         context.register(ArtifactExportProbe())
+        context.register(ArtifactShutdownHangProbe())
         context.register(ArtifactOutputQuotaProbe())
 
 

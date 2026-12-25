@@ -642,3 +642,42 @@ def test_real_rootless_worker_surfaces_cleanup_failure_and_preserves_failure_rec
             assert cleaned.returncode == 0, cleaned.stderr
 
     _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_discards_artifacts_when_process_does_not_exit_after_shutdown_ack(
+    tmp_path: Path,
+) -> None:
+    """A valid result cannot publish artifacts while its acknowledged worker remains alive."""
+
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    destination = tmp_path / "shutdown-exit-timeout-artifacts"
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.shutdown-hang-probe",
+        project_name="Real rootless worker shutdown-exit timeout recovery probe",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        policy=IsolationPolicy(
+            wall_time_seconds=30,
+            cpu_time_seconds=30,
+            output_bytes=65_536,
+        ),
+        artifact_directory=destination,
+    )
+    provenance_path = tmp_path / "shutdown-exit-timeout-probe.json"
+
+    with pytest.raises(TimeoutError, match="shutdown acknowledgement"):
+        execute_isolated_plugin_test(
+            backend,
+            spec,
+            provenance_path=provenance_path,
+        )
+
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "timed_out"
+    assert provenance.failure_type == "TimeoutError"
+    assert provenance.failure_stage == "worker_shutdown"
+    assert provenance.declared_artifacts
+    assert provenance.published_artifacts == ()
+    assert list(destination.iterdir()) == []
+    assert list(destination.glob(".voxrigor-artifacts-*")) == []
+    _assert_no_worker_containers_remain()
