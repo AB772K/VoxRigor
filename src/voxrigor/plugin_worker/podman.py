@@ -1524,7 +1524,6 @@ def execute_isolated_plugin_test(
     exit_code: int | None = None
     artifacts: tuple[ValidatedWorkerArtifact, ...] = ()
     staged_export: _StagedArtifactExport | None = None
-    artifact_cleanup_succeeded = True
 
     try:
         backend._validate_spec_permissions(spec)
@@ -1794,7 +1793,6 @@ def execute_isolated_plugin_test(
                 try:
                     backend._discard_staged_artifacts(staged_export)
                 except BaseException as cleanup_error:
-                    artifact_cleanup_succeeded = False
                     run_error.add_note(
                         "Worker artifact rollback could not be confirmed "
                         f"({type(cleanup_error).__name__}); inspect the run destination."
@@ -1830,7 +1828,7 @@ def execute_isolated_plugin_test(
                 failure_stage=stage,
                 failure_type=type(exc).__name__,
                 exit_code=recorded_exit_code,
-                **({"published_artifacts": ()} if artifact_cleanup_succeeded else {}),
+                published_artifacts=tuple(item.reference for item in artifacts),
             )
         except BaseException as provenance_exc:
             exc.add_note(
