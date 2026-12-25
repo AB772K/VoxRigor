@@ -11,9 +11,9 @@ from voxrigor.models import ProjectManifest, ResultStatus, TestDescriptor
 from voxrigor.plugin_worker.podman import WorkerExecutionError
 from voxrigor.plugin_worker.protocol import WorkerExecuteResponse, WorkerSampleAccounting
 from voxrigor.plugins_cli import (
-    _IsolatedBatchRecord,
     _build_isolated_batch_run_report,
     _build_isolated_run_report,
+    _IsolatedBatchRecord,
     _worker_result_sha256,
 )
 
