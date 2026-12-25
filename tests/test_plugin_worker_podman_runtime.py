@@ -2167,3 +2167,108 @@ def test_execute_isolated_plugin_test_discards_staged_artifacts_on_shutdown_fail
     assert provenance.exit_code == expected_exit_code
     assert len(provenance.declared_artifacts) == 1
     assert provenance.published_artifacts == ()
+
+
+def test_execute_isolated_plugin_test_discards_artifacts_on_host_interrupt_during_shutdown(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    backend = _backend()
+    destination = tmp_path / "interrupt-exports"
+    reference = _artifact_reference(b"validated artifact")
+    stage_root = destination / ".voxrigor-artifacts-private"
+    final_root = destination / "run-host-interrupt"
+    artifact_path = stage_root / "evidence" / "report.json"
+    artifact_path.parent.mkdir(parents=True)
+    artifact_path.write_bytes(b"validated artifact")
+    staged_export = podman_module._StagedArtifactExport(
+        stage_root=stage_root,
+        final_root=final_root,
+        artifacts=(podman_module.ValidatedWorkerArtifact(reference, artifact_path),),
+    )
+
+    class InterruptedShutdownSession(_FakeSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.container_id = "test-container"
+
+        def send(self, message: object) -> None:
+            if isinstance(message, WorkerDescribeRequest):
+                self.sent.append(message)
+                self.responses.append(
+                    WorkerDescribeResponse(
+                        request_id=message.request_id,
+                        metadata=PluginMetadata(
+                            plugin_id=message.plugin_id,
+                            name="Demo artifact plugin",
+                            version="0.1.0",
+                            api_version=PLUGIN_API_VERSION,
+                            publisher="VoxRigor worker tests",
+                            description="Metadata used by host-interruption recovery regression.",
+                            required_permissions=[PluginPermission.FILESYSTEM_WRITE],
+                        ),
+                        tests=[
+                            Descriptor(
+                                test_id=f"{message.plugin_id}.write-export",
+                                version="0.1.0",
+                                name="Write artifact",
+                                category="worker_test",
+                                description="Produces an artifact before host interruption.",
+                            )
+                        ],
+                    )
+                )
+                return
+            if isinstance(message, WorkerExecuteRequest):
+                self.sent.append(message)
+                self.responses.append(
+                    WorkerExecuteResponse(
+                        request_id=message.request_id,
+                        plugin_id=message.plugin_id,
+                        test_id=message.test_id,
+                        status=ResultStatus.NO_ISSUE_OBSERVED,
+                        measurements={"passed": True},
+                        sample_accounting=WorkerSampleAccounting(),
+                        artifacts=(reference,),
+                    )
+                )
+                return
+            if isinstance(message, WorkerShutdownRequest):
+                self.sent.append(message)
+                raise KeyboardInterrupt()
+            super().send(message)
+
+    fake = InterruptedShutdownSession()
+    monkeypatch.setattr(
+        podman_module,
+        "verify_isolation_backend",
+        lambda *_args: IsolationReadiness(
+            backend_id=backend.backend_id,
+            runtime_version="test",
+            verified=True,
+            enforced_controls=tuple(sorted(REQUIRED_ISOLATION_CONTROLS)),
+        ),
+    )
+    monkeypatch.setattr(backend, "launch", lambda _spec: fake)
+    monkeypatch.setattr(backend, "_stage_artifacts", lambda *_args: staged_export)
+
+    provenance_path = tmp_path / "host-interrupt.json"
+    with pytest.raises(KeyboardInterrupt):
+        execute_isolated_plugin_test(
+            backend,
+            _artifact_spec(destination),
+            provenance_path=provenance_path,
+        )
+
+    assert fake.closed is True
+    assert any(isinstance(item, WorkerShutdownRequest) for item in fake.sent)
+    assert not stage_root.exists()
+    assert not final_root.exists()
+    assert list(destination.iterdir()) == []
+
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_stage == "worker_shutdown"
+    assert provenance.failure_type == "KeyboardInterrupt"
+    assert len(provenance.declared_artifacts) == 1
+    assert provenance.published_artifacts == ()
