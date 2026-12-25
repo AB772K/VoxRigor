@@ -647,6 +647,55 @@ def test_copy_staged_inputs_rejects_special_files_without_blocking(
         )
 
 
+
+
+def test_open_staged_input_uses_fallback_when_dir_fd_support_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"fallback input")
+    monkeypatch.setattr(podman_module.os, "supports_dir_fd", set(), raising=False)
+
+    with RootlessPodmanBackend._open_staged_input(source) as stream:
+        assert stream.read() == b"fallback input"
+
+
+def test_open_staged_input_closes_descriptor_when_stream_wrapping_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"descriptor cleanup")
+    monkeypatch.setattr(podman_module.os, "supports_dir_fd", set(), raising=False)
+    original_open = os.open
+    original_close = os.close
+    opened: list[int] = []
+    closed: list[int] = []
+
+    def tracked_open(path: object, flags: int, *args: object, **kwargs: object) -> int:
+        descriptor = original_open(path, flags, *args, **kwargs)
+        opened.append(descriptor)
+        return descriptor
+
+    def tracked_close(descriptor: int) -> None:
+        closed.append(descriptor)
+        original_close(descriptor)
+
+    def reject_fdopen(_descriptor: int, _mode: str) -> object:
+        raise ValueError("simulated stream wrapper failure")
+
+    monkeypatch.setattr(podman_module.os, "open", tracked_open)
+    monkeypatch.setattr(podman_module.os, "close", tracked_close)
+    monkeypatch.setattr(podman_module.os, "fdopen", reject_fdopen)
+
+    with pytest.raises(ValueError, match="stream wrapper failure"):
+        RootlessPodmanBackend._open_staged_input(source)
+
+    assert len(opened) == 1
+    assert closed == opened
+
+
 def test_copy_staged_inputs_rejects_symlinks_and_size_mismatches(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
