@@ -290,7 +290,14 @@ def _remove_worker_container_during_execution(
             worker_future.result()
             raise AssertionError("Worker completed before the runtime-loss probe")
 
-        provenance = load_worker_execution_provenance(provenance_path)
+        # The worker future may not yet have reserved its provenance file.
+        # Wait for exclusive creation rather than racing the host's preflight.
+        if provenance_path.is_file():
+            provenance = load_worker_execution_provenance(provenance_path)
+        else:
+            time.sleep(0.2)
+            continue
+
         completed = subprocess.run(
             [
                 "podman",
