@@ -515,6 +515,118 @@ def test_preflight_removes_probe_container_even_when_probe_fails(
     assert removed == ["probe-id"]
 
 
+
+
+def test_copy_staged_inputs_publishes_verified_read_only_files(tmp_path: Path) -> None:
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"verified staged input")
+    payload = source.read_bytes()
+    reference = StagedInputReference(
+        input_id="input-audio-verified",
+        sha256=hashlib.sha256(payload).hexdigest(),
+        size_bytes=len(payload),
+        media_kind="audio",
+        display_name="sample.wav",
+    )
+
+    directory, mounts = RootlessPodmanBackend._copy_staged_inputs(
+        (HostStagedInput(reference=reference, source_path=source),)
+    )
+    try:
+        assert len(mounts) == 1
+        mounted_reference, staged_path = mounts[0]
+        assert mounted_reference == reference
+        assert staged_path.read_bytes() == payload
+        assert staged_path.stat().st_mode & 0o777 == 0o444
+        assert Path(directory.name).stat().st_mode & 0o777 == 0o555
+    finally:
+        directory.cleanup()
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"),
+    reason="Descriptor-relative no-follow open is available only on supported POSIX hosts",
+)
+def test_open_staged_input_rejects_symlinked_path_components(tmp_path: Path) -> None:
+    real_directory = tmp_path / "real"
+    real_directory.mkdir()
+    source = real_directory / "sample.wav"
+    source.write_bytes(b"input")
+    linked_directory = tmp_path / "linked"
+    linked_directory.symlink_to(real_directory, target_is_directory=True)
+
+    with pytest.raises(OSError):
+        RootlessPodmanBackend._open_staged_input(linked_directory / "sample.wav")
+
+    linked_file = tmp_path / "linked-file.wav"
+    linked_file.symlink_to(source)
+    with pytest.raises(OSError):
+        RootlessPodmanBackend._open_staged_input(linked_file)
+
+
+def test_copy_staged_inputs_fails_closed_if_final_open_detects_symlink_swap(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"abc")
+    reference = StagedInputReference(
+        input_id="input-audio-race",
+        sha256=hashlib.sha256(b"abc").hexdigest(),
+        size_bytes=3,
+        media_kind="audio",
+        display_name="sample.wav",
+    )
+
+    def reject_open(_path: Path) -> object:
+        raise OSError("Too many levels of symbolic links")
+
+    monkeypatch.setattr(RootlessPodmanBackend, "_open_staged_input", staticmethod(reject_open))
+    with pytest.raises(WorkerExecutionError, match="without following links"):
+        RootlessPodmanBackend._copy_staged_inputs(
+            (HostStagedInput(reference=reference, source_path=source),)
+        )
+
+
+def test_copy_staged_inputs_rejects_source_mutation_during_copy(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"abc")
+    reference = StagedInputReference(
+        input_id="input-audio-mutated",
+        sha256=hashlib.sha256(b"abc").hexdigest(),
+        size_bytes=3,
+        media_kind="audio",
+        display_name="sample.wav",
+    )
+    original_fstat = os.fstat
+    calls = 0
+
+    def changed_fstat(descriptor: int) -> object:
+        nonlocal calls
+        metadata = original_fstat(descriptor)
+        calls += 1
+        if calls == 2:
+            return SimpleNamespace(
+                st_mode=metadata.st_mode,
+                st_dev=metadata.st_dev,
+                st_ino=metadata.st_ino,
+                st_size=metadata.st_size,
+                st_mtime_ns=metadata.st_mtime_ns + 1,
+                st_ctime_ns=metadata.st_ctime_ns,
+            )
+        return metadata
+
+    monkeypatch.setattr(podman_module.os, "fstat", changed_fstat)
+    with pytest.raises(WorkerExecutionError, match="changed while it was being copied"):
+        RootlessPodmanBackend._copy_staged_inputs(
+            (HostStagedInput(reference=reference, source_path=source),)
+        )
+    assert calls == 2
+
+
 def test_copy_staged_inputs_rejects_symlinks_and_size_mismatches(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
