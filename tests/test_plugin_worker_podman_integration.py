@@ -10,6 +10,7 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -21,8 +22,8 @@ from voxrigor.plugin_worker.podman import (
     WorkerCleanupError,
     WorkerExecutionCancelled,
     WorkerExecutionCrashedError,
-    WorkerExecutionOOMError,
     WorkerExecutionError,
+    WorkerExecutionOOMError,
     WorkerExecutionSpec,
     WorkerRuntimeLostError,
     execute_isolated_plugin_test,
@@ -646,8 +647,6 @@ def test_real_rootless_worker_surfaces_cleanup_failure_and_preserves_failure_rec
     _assert_no_worker_containers_remain()
 
 
-
-
 def test_real_rootless_worker_discards_partial_artifact_copy_on_podman_cp_failure(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -672,7 +671,11 @@ def test_real_rootless_worker_discards_partial_artifact_copy_on_podman_cp_failur
     partial_destinations: list[Path] = []
     copy_attempts: list[list[str]] = []
 
-    def fail_after_partial_copy(command: object, *args: object, **kwargs: object) -> object:
+    def fail_after_partial_copy(
+        command: list[str] | str,
+        *args: Any,
+        **kwargs: Any,
+    ) -> subprocess.CompletedProcess[Any]:
         if (
             isinstance(command, list)
             and len(command) >= 2
