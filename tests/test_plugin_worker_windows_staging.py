@@ -462,6 +462,8 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
     staging.output = staging.root / "output"
     staging.inputs.mkdir()
     staging.output.mkdir()
+    staging.temp = staging.root / "temp"
+    staging.temp.mkdir()
     staging.acl = _FakeAcl()
 
     executable = staging.stage_python_runtime("demo.voice")
@@ -490,6 +492,8 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
     assert worker_environment["PYTHONNOUSERSITE"] == "1"
     assert worker_environment["VOXRIGOR_WORKER_INPUTS_DIR"] == str(staging.inputs)
     assert worker_environment["VOXRIGOR_WORKER_OUTPUT_DIR"] == str(staging.output)
+    assert worker_environment["VOXRIGOR_WORKER_TEMP_DIR"] == str(staging.temp)
+    assert staging.temp == staging.root / "temp"
     assert worker_environment["SystemRoot"] == str(windows_root)
 
 
@@ -1024,17 +1028,21 @@ def test_staged_layout_reports_missing_runtime_and_invalid_system_root(
         runtime=tmp_path / "runtime",
         inputs=tmp_path / "inputs",
         output=tmp_path / "output",
+        temp=tmp_path / "temp",
     )
     with pytest.raises(WindowsStagingError, match="has not been staged"):
         layout.worker_environment()
 
     executable = tmp_path / "python.exe"
     executable.write_bytes(b"python")
+    temp_directory = tmp_path / "temp"
+    temp_directory.mkdir()
     complete = windows_staging.WindowsStagingLayout(
         root=tmp_path,
         runtime=tmp_path,
         inputs=tmp_path / "inputs",
         output=tmp_path / "output",
+        temp=temp_directory,
         python_executable=executable,
     )
     monkeypatch.delenv("SYSTEMROOT", raising=False)
