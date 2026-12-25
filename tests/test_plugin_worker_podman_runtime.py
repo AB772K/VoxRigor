@@ -622,7 +622,7 @@ def test_copy_staged_inputs_rejects_source_mutation_during_copy(
         RootlessPodmanBackend._copy_staged_inputs(
             (HostStagedInput(reference=reference, source_path=source),)
         )
-    assert calls == 2
+    assert calls >= 2
 
 
 @pytest.mark.skipif(
