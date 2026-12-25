@@ -251,7 +251,9 @@ def _appcontainer_environment(
                 or not ntpath.isabs(value)
                 or not ntpath.splitdrive(value)[0]
             ):
-                raise ValueError("the per-run worker temp directory must be a fully qualified Windows path")
+                raise ValueError(
+                    "the per-run worker temp directory must be a fully qualified Windows path"
+                )
             worker_temp = value
             worker_temp_supplied = True
             continue
