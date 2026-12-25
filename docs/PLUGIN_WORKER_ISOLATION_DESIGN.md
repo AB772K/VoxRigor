@@ -60,7 +60,7 @@ ISOLATED WORKER
 
 The host owns operator consent, allow-list evaluation, package discovery, capability decisions, path resolution, input staging, worker creation, time/resource enforcement, report/provenance writing and result validation. No live `TestRegistry`, Python callback, host file handle, database connection, authentication token, model object or arbitrary Python object crosses into the worker.
 
-Before launch, the host resolves all paths, rejects symlinks/path escapes, verifies package/distribution hashes where available, prepares read-only input mounts, creates a fresh bounded output directory and constructs a minimal environment. It passes only the worker executable, plugin distribution reference, validated allow-list entry, protocol version and staged-file manifest.
+Before launch, the host resolves all paths, rejects symlinks/path escapes, verifies package/distribution hashes where available, prepares read-only input mounts, creates a fresh bounded output directory and constructs a minimal environment. For staged inputs, POSIX hosts use descriptor-relative directory traversal with `O_NOFOLLOW` when supported and `O_NONBLOCK` for the file open so a named pipe cannot hang the host; the opened descriptor must identify a regular file with the declared size, and the host checks device/inode/size/timestamps before and after copying as well as the declared SHA-256. This prevents a path swap to a symlink from redirecting the host-side copy, rejects special files without blocking and rejects a source modified during staging. It passes only the worker executable, plugin distribution reference, validated allow-list entry, protocol version and staged-file manifest.
 
 ### Worker responsibilities
 

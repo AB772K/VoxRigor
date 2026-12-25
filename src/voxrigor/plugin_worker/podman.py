@@ -1096,6 +1096,47 @@ class RootlessPodmanBackend:
         )
 
     @staticmethod
+    def _open_staged_input(path: Path) -> BinaryIO:
+        """Open a resolved input without following a final or traversed symlink."""
+
+        no_follow = getattr(os, "O_NOFOLLOW", 0)
+        close_on_exec = getattr(os, "O_CLOEXEC", 0)
+        non_blocking = getattr(os, "O_NONBLOCK", 0)
+        directory_flag = getattr(os, "O_DIRECTORY", 0)
+        file_flags = os.O_RDONLY | close_on_exec | non_blocking | no_follow
+
+        # On POSIX platforms with dir_fd support, walk from the filesystem root
+        # using O_NOFOLLOW for every directory component. This closes the gap
+        # between the earlier path validation and opening the selected file.
+        if (
+            no_follow
+            and directory_flag
+            and os.name == "posix"
+            and os.open in getattr(os, "supports_dir_fd", set())
+        ):
+            directory_flags = os.O_RDONLY | directory_flag | close_on_exec | no_follow
+            current_fd = os.open(path.anchor, directory_flags)
+            try:
+                for component in path.parts[1:-1]:
+                    next_fd = os.open(component, directory_flags, dir_fd=current_fd)
+                    os.close(current_fd)
+                    current_fd = next_fd
+                descriptor = os.open(path.name, file_flags, dir_fd=current_fd)
+            finally:
+                os.close(current_fd)
+        else:
+            # The isolated backend is Linux-only. This fallback keeps portable
+            # unit tests usable on other hosts; actual Windows execution remains
+            # disabled by backend preflight.
+            descriptor = os.open(path, file_flags)
+
+        try:
+            return os.fdopen(descriptor, "rb")
+        except BaseException:
+            os.close(descriptor)
+            raise
+
+    @staticmethod
     def _copy_staged_inputs(
         inputs: tuple[HostStagedInput, ...],
     ) -> tuple[tempfile.TemporaryDirectory[str], tuple[tuple[StagedInputReference, Path], ...]]:
@@ -1116,18 +1157,47 @@ class RootlessPodmanBackend:
                     if component.is_symlink():
                         raise WorkerExecutionError("Symlinked staged input paths are not permitted")
                 resolved = absolute.resolve(strict=True)
-                if not resolved.is_file():
-                    raise WorkerExecutionError("Staged input must be a regular file")
-                if resolved.stat().st_size != reference.size_bytes:
-                    raise WorkerExecutionError("Staged input size differs from declared metadata")
                 destination = root / reference.input_id
                 digest = hashlib.sha256()
                 copied = 0
-                with resolved.open("rb") as source_stream, destination.open("xb") as target_stream:
-                    while block := source_stream.read(1024 * 1024):
-                        digest.update(block)
-                        target_stream.write(block)
-                        copied += len(block)
+                try:
+                    source_stream = RootlessPodmanBackend._open_staged_input(resolved)
+                except OSError as exc:
+                    raise WorkerExecutionError(
+                        "Could not safely open staged input without following links"
+                    ) from exc
+
+                with source_stream as source_handle:
+                    before = os.fstat(source_handle.fileno())
+                    if not stat.S_ISREG(before.st_mode):
+                        raise WorkerExecutionError("Staged input must be a regular file")
+                    if before.st_size != reference.size_bytes:
+                        raise WorkerExecutionError(
+                            "Staged input size differs from declared metadata"
+                        )
+                    with destination.open("xb") as target_stream:
+                        while block := source_handle.read(1024 * 1024):
+                            digest.update(block)
+                            target_stream.write(block)
+                            copied += len(block)
+                    after = os.fstat(source_handle.fileno())
+
+                before_state = (
+                    before.st_dev,
+                    before.st_ino,
+                    before.st_size,
+                    before.st_mtime_ns,
+                    before.st_ctime_ns,
+                )
+                after_state = (
+                    after.st_dev,
+                    after.st_ino,
+                    after.st_size,
+                    after.st_mtime_ns,
+                    after.st_ctime_ns,
+                )
+                if before_state != after_state:
+                    raise WorkerExecutionError("Staged input changed while it was being copied")
                 if copied != reference.size_bytes or digest.hexdigest() != reference.sha256:
                     raise WorkerExecutionError(
                         "Staged input did not match its declared hash and size"

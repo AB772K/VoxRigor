@@ -515,6 +515,188 @@ def test_preflight_removes_probe_container_even_when_probe_fails(
     assert removed == ["probe-id"]
 
 
+def test_copy_staged_inputs_publishes_verified_read_only_files(tmp_path: Path) -> None:
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"verified staged input")
+    payload = source.read_bytes()
+    reference = StagedInputReference(
+        input_id="input-audio-verified",
+        sha256=hashlib.sha256(payload).hexdigest(),
+        size_bytes=len(payload),
+        media_kind="audio",
+        display_name="sample.wav",
+    )
+
+    directory, mounts = RootlessPodmanBackend._copy_staged_inputs(
+        (HostStagedInput(reference=reference, source_path=source),)
+    )
+    try:
+        assert len(mounts) == 1
+        mounted_reference, staged_path = mounts[0]
+        assert mounted_reference == reference
+        assert staged_path.read_bytes() == payload
+        assert staged_path.stat().st_mode & 0o777 == 0o444
+        assert Path(directory.name).stat().st_mode & 0o777 == 0o555
+    finally:
+        directory.cleanup()
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"),
+    reason="Descriptor-relative no-follow open is available only on supported POSIX hosts",
+)
+def test_open_staged_input_rejects_symlinked_path_components(tmp_path: Path) -> None:
+    real_directory = tmp_path / "real"
+    real_directory.mkdir()
+    source = real_directory / "sample.wav"
+    source.write_bytes(b"input")
+    linked_directory = tmp_path / "linked"
+    linked_directory.symlink_to(real_directory, target_is_directory=True)
+
+    with pytest.raises(OSError):
+        RootlessPodmanBackend._open_staged_input(linked_directory / "sample.wav")
+
+    linked_file = tmp_path / "linked-file.wav"
+    linked_file.symlink_to(source)
+    with pytest.raises(OSError):
+        RootlessPodmanBackend._open_staged_input(linked_file)
+
+
+def test_copy_staged_inputs_fails_closed_if_final_open_detects_symlink_swap(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"abc")
+    reference = StagedInputReference(
+        input_id="input-audio-race",
+        sha256=hashlib.sha256(b"abc").hexdigest(),
+        size_bytes=3,
+        media_kind="audio",
+        display_name="sample.wav",
+    )
+
+    def reject_open(_path: Path) -> object:
+        raise OSError("Too many levels of symbolic links")
+
+    monkeypatch.setattr(RootlessPodmanBackend, "_open_staged_input", staticmethod(reject_open))
+    with pytest.raises(WorkerExecutionError, match="without following links"):
+        RootlessPodmanBackend._copy_staged_inputs(
+            (HostStagedInput(reference=reference, source_path=source),)
+        )
+
+
+def test_copy_staged_inputs_rejects_source_mutation_during_copy(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"abc")
+    reference = StagedInputReference(
+        input_id="input-audio-mutated",
+        sha256=hashlib.sha256(b"abc").hexdigest(),
+        size_bytes=3,
+        media_kind="audio",
+        display_name="sample.wav",
+    )
+    original_fstat = os.fstat
+    calls = 0
+
+    def changed_fstat(descriptor: int) -> object:
+        nonlocal calls
+        metadata = original_fstat(descriptor)
+        calls += 1
+        if calls == 2:
+            return SimpleNamespace(
+                st_mode=metadata.st_mode,
+                st_dev=metadata.st_dev,
+                st_ino=metadata.st_ino,
+                st_size=metadata.st_size,
+                st_mtime_ns=metadata.st_mtime_ns + 1,
+                st_ctime_ns=metadata.st_ctime_ns,
+            )
+        return metadata
+
+    monkeypatch.setattr(podman_module.os, "fstat", changed_fstat)
+    with pytest.raises(WorkerExecutionError, match="changed while it was being copied"):
+        RootlessPodmanBackend._copy_staged_inputs(
+            (HostStagedInput(reference=reference, source_path=source),)
+        )
+    assert calls >= 2
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "mkfifo"), reason="Named pipes are unavailable on this platform"
+)
+def test_copy_staged_inputs_rejects_special_files_without_blocking(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "not-a-regular-file"
+    os.mkfifo(source)
+    reference = StagedInputReference(
+        input_id="input-special-file",
+        sha256=hashlib.sha256(b"").hexdigest(),
+        size_bytes=0,
+        media_kind="audio",
+        display_name="not-a-regular-file",
+    )
+
+    with pytest.raises(WorkerExecutionError, match="regular file"):
+        RootlessPodmanBackend._copy_staged_inputs(
+            (HostStagedInput(reference=reference, source_path=source),)
+        )
+
+
+def test_open_staged_input_uses_fallback_when_dir_fd_support_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"fallback input")
+    monkeypatch.setattr(podman_module.os, "supports_dir_fd", set(), raising=False)
+
+    with RootlessPodmanBackend._open_staged_input(source) as stream:
+        assert stream.read() == b"fallback input"
+
+
+def test_open_staged_input_closes_descriptor_when_stream_wrapping_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"descriptor cleanup")
+    monkeypatch.setattr(podman_module.os, "supports_dir_fd", set(), raising=False)
+    original_open = os.open
+    original_close = os.close
+    opened: list[int] = []
+    closed: list[int] = []
+
+    def tracked_open(
+        path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+        flags: int,
+    ) -> int:
+        descriptor = original_open(path, flags)
+        opened.append(descriptor)
+        return descriptor
+
+    def tracked_close(descriptor: int) -> None:
+        closed.append(descriptor)
+        original_close(descriptor)
+
+    def reject_fdopen(_descriptor: int, _mode: str) -> object:
+        raise ValueError("simulated stream wrapper failure")
+
+    monkeypatch.setattr(podman_module.os, "open", tracked_open)
+    monkeypatch.setattr(podman_module.os, "close", tracked_close)
+    monkeypatch.setattr(podman_module.os, "fdopen", reject_fdopen)
+
+    with pytest.raises(ValueError, match="stream wrapper failure"):
+        RootlessPodmanBackend._open_staged_input(source)
+
+    assert len(opened) == 1
+    assert closed == opened
+
+
 def test_copy_staged_inputs_rejects_symlinks_and_size_mismatches(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
