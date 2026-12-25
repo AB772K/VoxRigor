@@ -244,7 +244,7 @@ def _appcontainer_environment(
             if (
                 not isinstance(value, str)
                 or not value
-                or "\\x00" in value
+                or "\x00" in value
                 or not ntpath.isabs(value)
             ):
                 raise ValueError("the per-run worker temp directory must be an absolute Windows path")
