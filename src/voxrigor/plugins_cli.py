@@ -678,3 +678,266 @@ def run_plugin_isolated(
         "Security boundary: experimental Linux rootless Podman only; "
         "no in-process fallback and no production sandbox guarantee."
     )
+
+
+@plugins_app.command("run-isolated-batch")
+def run_plugin_isolated_batch(
+    plugin_config: Annotated[
+        Path,
+        typer.Option(
+            "--plugin-config",
+            help="Explicit plugin allow-list; validation does not import plugin code.",
+        ),
+    ],
+    plugin_id: Annotated[str, typer.Option("--plugin-id", help="Enabled plugin identifier.")],
+    test_ids: Annotated[
+        list[str],
+        typer.Option(
+            "--test-id",
+            help="Namespaced test identifier; repeat for each test in the batch (2–16 tests).",
+        ),
+    ],
+    provenance_paths: Annotated[
+        list[Path],
+        typer.Option(
+            "--provenance",
+            help="New absolute provenance path; repeat once per --test-id, in the same order.",
+        ),
+    ],
+    manifest_path: Annotated[
+        Path,
+        typer.Option("--project", help="Project manifest used for the recorded project name."),
+    ] = Path("voxrigor.json"),
+    report_output: Annotated[
+        Path,
+        typer.Option(
+            "--output", help="Directory in which to write the aggregate JSON/HTML run report."
+        ),
+    ] = Path("runs"),
+    worker_image: Annotated[
+        str | None,
+        typer.Option(
+            "--worker-image",
+            help="Immutable Podman image digest; defaults to VOXRIGOR_PODMAN_WORKER_IMAGE.",
+        ),
+    ] = None,
+    input_files: Annotated[
+        list[Path] | None,
+        typer.Option("--input-file", help="Approved input file; repeat for multiple files."),
+    ] = None,
+    input_kind: Annotated[
+        str,
+        typer.Option(
+            "--input-kind", help="Permission class for every supplied input: audio, file or model."
+        ),
+    ] = "audio",
+    artifact_directory: Annotated[
+        Path | None,
+        typer.Option(
+            "--artifact-directory", help="Explicit host destination; requires filesystem.write."
+        ),
+    ] = None,
+    wall_time_seconds: Annotated[int, typer.Option("--wall-time-seconds", min=1, max=3600)] = 300,
+    cpu_time_seconds: Annotated[int, typer.Option("--cpu-time-seconds", min=1, max=3600)] = 300,
+    memory_mib: Annotated[int, typer.Option("--memory-mib", min=128, max=8192)] = 1024,
+    process_count: Annotated[int, typer.Option("--process-count", min=1, max=64)] = 8,
+    open_file_count: Annotated[int, typer.Option("--open-file-count", min=16, max=1024)] = 128,
+    output_mib: Annotated[int, typer.Option("--output-mib", min=4, max=512)] = 64,
+) -> None:
+    """Run 2–16 selected tests sequentially in fresh experimental Linux rootless-Podman workers.
+
+    Each selected test gets an independent worker, provenance file and artifact
+    transaction. A parent report links the individual worker run IDs. The command
+    never imports third-party plugin code into the CLI process and has no
+    in-process or ordinary-subprocess fallback. Worker failures are recorded as
+    host-created execution_error rows and do not prevent later selected tests
+    from being attempted.
+    """
+
+    if not _is_supported_linux():
+        _plugin_cli_error(
+            "Isolated plugin execution is currently supported only on native Linux with rootless Podman."
+        )
+    if not 2 <= len(test_ids) <= MAX_ISOLATED_BATCH_TESTS:
+        _plugin_cli_error(
+            f"Select between 2 and {MAX_ISOLATED_BATCH_TESTS} test IDs for an isolated batch."
+        )
+    if len(provenance_paths) != len(test_ids):
+        _plugin_cli_error(
+            "Supply exactly one --provenance path for each --test-id, in the same order."
+        )
+    if len(set(test_ids)) != len(test_ids):
+        _plugin_cli_error("An isolated batch cannot contain duplicate --test-id values.")
+    for selected_test_id in test_ids:
+        if not selected_test_id.startswith(f"{plugin_id}."):
+            _plugin_cli_error(
+                f"Every --test-id must begin with '{plugin_id}.'."
+            )
+
+    normalized_provenance_paths: set[Path] = set()
+    for provenance_path in provenance_paths:
+        if not provenance_path.is_absolute():
+            _plugin_cli_error("Every --provenance path must be absolute.")
+        if provenance_path.exists() or provenance_path.is_symlink():
+            _plugin_cli_error(
+                f"Provenance path must be new and unused: {provenance_path}"
+            )
+        normalized_path = provenance_path.resolve(strict=False)
+        if normalized_path in normalized_provenance_paths:
+            _plugin_cli_error("Every batch test must use a distinct --provenance path.")
+        normalized_provenance_paths.add(normalized_path)
+
+    selected_image = worker_image or os.environ.get("VOXRIGOR_PODMAN_WORKER_IMAGE")
+    if not selected_image:
+        _plugin_cli_error(
+            "Supply --worker-image with an immutable image digest or set VOXRIGOR_PODMAN_WORKER_IMAGE."
+        )
+
+    try:
+        config = validate_plugin_config(plugin_config)
+        enabled = next(
+            (item for item in config.enabled_plugins if item.plugin_id == plugin_id),
+            None,
+        )
+        if enabled is None:
+            raise PluginLoadError(
+                f"Plugin {plugin_id!r} is not enabled in the supplied plugin allow-list."
+            )
+
+        grants = tuple(enabled.granted_permissions)
+        grant_set = set(grants)
+        if PluginPermission.NETWORK_LOOPBACK in grant_set:
+            raise PodmanBackendError(
+                "network.loopback is not supported by the initial rootless-Podman worker."
+            )
+        if artifact_directory is not None and PluginPermission.FILESYSTEM_WRITE not in grant_set:
+            raise PodmanBackendError(
+                "--artifact-directory requires the explicit filesystem.write grant."
+            )
+        if artifact_directory is None and PluginPermission.FILESYSTEM_WRITE in grant_set:
+            raise PodmanBackendError(
+                "filesystem.write requires --artifact-directory as an explicit host destination."
+            )
+
+        supplied_inputs = list(input_files or [])
+        staged_inputs = _build_staged_inputs(supplied_inputs, media_kind=input_kind)
+        required_input_grant = {
+            "audio": PluginPermission.AUDIO_READ,
+            "file": PluginPermission.FILESYSTEM_READ,
+            "model": PluginPermission.MODEL_LOAD,
+        }[input_kind]
+        if staged_inputs and required_input_grant not in grant_set:
+            raise PodmanBackendError(
+                f"--input-kind {input_kind!r} requires the {required_input_grant.value!r} grant."
+            )
+
+        manifest = load_manifest(manifest_path)
+        policy = IsolationPolicy(
+            wall_time_seconds=wall_time_seconds,
+            cpu_time_seconds=cpu_time_seconds,
+            memory_bytes=memory_mib * 1024 * 1024,
+            process_count=process_count,
+            open_file_count=open_file_count,
+            output_bytes=output_mib * 1024 * 1024,
+        )
+        backend = RootlessPodmanBackend(worker_image=selected_image)
+        records: list[_IsolatedBatchRecord] = []
+
+        for selected_test_id, selected_provenance_path in zip(
+            test_ids,
+            provenance_paths,
+            strict=True,
+        ):
+            spec = WorkerExecutionSpec(
+                plugin_id=plugin_id,
+                test_id=selected_test_id,
+                project_name=manifest.name,
+                granted_permissions=grants,
+                staged_inputs=staged_inputs,
+                policy=policy,
+                artifact_directory=artifact_directory,
+            )
+            try:
+                description, result, artifacts = execute_isolated_plugin_test(
+                    backend,
+                    spec,
+                    provenance_path=selected_provenance_path,
+                )
+            except (
+                PodmanBackendError,
+                WorkerExecutionError,
+                OSError,
+                ValueError,
+                TimeoutError,
+            ):
+                if selected_provenance_path.is_symlink() or not selected_provenance_path.exists():
+                    raise
+                failed_provenance = load_worker_execution_provenance(selected_provenance_path)
+                if (
+                    failed_provenance.test_id != selected_test_id
+                    or failed_provenance.status not in {"failed", "cancelled", "timed_out"}
+                ):
+                    raise WorkerExecutionError(
+                        f"Test {selected_test_id!r} failed without a matching terminal provenance record"
+                    )
+                records.append(
+                    _IsolatedBatchRecord(
+                        test_id=selected_test_id,
+                        provenance_path=selected_provenance_path,
+                        provenance=failed_provenance,
+                    )
+                )
+                continue
+
+            worker_provenance = load_worker_execution_provenance(selected_provenance_path)
+            records.append(
+                _IsolatedBatchRecord(
+                    test_id=selected_test_id,
+                    provenance_path=selected_provenance_path,
+                    provenance=worker_provenance,
+                    description=description,
+                    result=result,
+                    artifacts=artifacts,
+                )
+            )
+
+        run_report = _build_isolated_batch_run_report(manifest, records)
+        report_directory = write_report(run_report, report_output)
+    except (
+        ManifestError,
+        PluginLoadError,
+        PodmanBackendError,
+        ReportError,
+        WorkerExecutionError,
+        WorkerProvenanceError,
+        OSError,
+        ValueError,
+        TimeoutError,
+    ) as exc:
+        _plugin_cli_error(exc)
+
+    failed_attempts = sum(record.provenance.status != "succeeded" for record in records)
+    typer.echo("Isolated plugin batch report created.")
+    typer.echo(f"Plugin: {plugin_id}")
+    typer.echo(f"Tests attempted: {len(records)}")
+    typer.echo(f"Worker attempts requiring recovery: {failed_attempts}")
+    for record, result_row in zip(records, run_report.results, strict=True):
+        typer.echo(f"Test: {record.test_id} — {result_row.status.value}")
+        typer.echo(f"Provenance: {record.provenance_path}")
+        for artifact in record.artifacts:
+            typer.echo(f"Artifact: {artifact.path} (sha256={artifact.reference.sha256})")
+    typer.echo(f"Run ID: {run_report.run_id}")
+    typer.echo(f"Report JSON: {report_directory / 'report.json'}")
+    typer.echo(f"Report HTML: {report_directory / 'report.html'}")
+    typer.echo(
+        "Security boundary: experimental Linux rootless Podman only; "
+        "each test uses a fresh worker, no in-process fallback, and no production sandbox guarantee."
+    )
+    if failed_attempts:
+        typer.secho(
+            "One or more isolated worker tests failed; see the aggregate report and per-test provenance.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    typer.secho("All isolated plugin tests completed.", fg=typer.colors.GREEN)
