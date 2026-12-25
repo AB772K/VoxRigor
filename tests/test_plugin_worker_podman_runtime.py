@@ -1783,6 +1783,7 @@ def test_execute_isolated_plugin_test_rolls_back_artifacts_when_provenance_commi
     monkeypatch.setattr(backend, "launch", lambda _spec: fake)
     monkeypatch.setattr(backend, "_stage_artifacts", lambda *_args: staged_export)
     if fail_rollback:
+
         def reject_rollback(_staged: object) -> None:
             raise WorkerCleanupError("simulated artifact rollback failure")
 
