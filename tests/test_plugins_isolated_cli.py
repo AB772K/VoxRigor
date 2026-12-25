@@ -202,6 +202,8 @@ def _install_batch_cli_fakes(
                 enforced_controls=("no_network", "memory_limit", "cpu_limit"),
             )
             calls["provenance"][provenance_path] = provenance
+            provenance_path.parent.mkdir(parents=True, exist_ok=True)
+            provenance_path.write_text("fixture provenance", encoding="utf-8")
             raise WorkerExecutionError("Simulated worker crash for batch regression.")
 
         descriptor = TestDescriptor(
