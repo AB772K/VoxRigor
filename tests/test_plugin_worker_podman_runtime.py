@@ -2272,3 +2272,59 @@ def test_execute_isolated_plugin_test_discards_artifacts_on_host_interrupt_durin
     assert provenance.failure_type == "KeyboardInterrupt"
     assert len(provenance.declared_artifacts) == 1
     assert provenance.published_artifacts == ()
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"),
+    reason="Descriptor-relative no-follow open is available only on supported POSIX hosts",
+)
+def test_copy_staged_inputs_rejects_final_component_symlink_swap_at_open(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "sample.wav"
+    source.write_bytes(b"expected")
+    outside = tmp_path / "outside-secret.wav"
+    outside.write_bytes(b"must never be staged")
+    reference = StagedInputReference(
+        input_id="input-audio-final-symlink-swap",
+        sha256=hashlib.sha256(b"expected").hexdigest(),
+        size_bytes=len(b"expected"),
+        media_kind="audio",
+        display_name="sample.wav",
+    )
+    original_open = os.open
+    swapped = False
+
+    def replace_with_symlink_then_open(
+        path: str | bytes | os.PathLike[str] | os.PathLike[bytes],
+        flags: int,
+        *,
+        dir_fd: int | None = None,
+    ) -> int:
+        nonlocal swapped
+        if dir_fd is not None and path == source.name and not swapped:
+            # This occurs after path-component checks and immediately before
+            # the final descriptor-relative open.
+            source.unlink()
+            source.symlink_to(outside)
+            swapped = True
+        if dir_fd is None:
+            return original_open(path, flags)
+        return original_open(path, flags, dir_fd=dir_fd)
+
+    monkeypatch.setattr(podman_module.os, "open", replace_with_symlink_then_open)
+    # The runtime capability set refers to the original built-in function;
+    # keep the patched wrapper marked as supporting descriptor-relative opens.
+    monkeypatch.setattr(
+        podman_module.os,
+        "supports_dir_fd",
+        {replace_with_symlink_then_open},
+    )
+
+    with pytest.raises(WorkerExecutionError, match="without following links"):
+        RootlessPodmanBackend._copy_staged_inputs(
+            (HostStagedInput(reference=reference, source_path=source),)
+        )
+
+    assert swapped is True
