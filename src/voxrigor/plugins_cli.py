@@ -301,7 +301,6 @@ def _build_isolated_run_report(
     )
 
 
-
 def _build_isolated_batch_run_report(
     manifest: ProjectManifest,
     records: list[_IsolatedBatchRecord],
@@ -337,11 +336,10 @@ def _build_isolated_batch_run_report(
             raise WorkerExecutionError(
                 "Worker provenance plugin/test identity did not match the batch entry"
             )
-        if (
-            worker_provenance.finished_at is None
-            or worker_provenance.record_sha256 is None
-        ):
-            raise WorkerExecutionError("Every batch entry requires terminal, integrity-checked provenance")
+        if worker_provenance.finished_at is None or worker_provenance.record_sha256 is None:
+            raise WorkerExecutionError(
+                "Every batch entry requires terminal, integrity-checked provenance"
+            )
 
         if worker_provenance.status == "succeeded":
             if record.description is None or record.result is None:
@@ -440,8 +438,7 @@ def _build_isolated_batch_run_report(
         project_name=manifest.name,
         started_at=min(record.provenance.started_at for record in records),
         finished_at=max(
-            record.provenance.finished_at or record.provenance.started_at
-            for record in records
+            record.provenance.finished_at or record.provenance.started_at for record in records
         ),
         provenance=build_provenance(manifest),
         summary=RunSummary(
@@ -777,18 +774,14 @@ def run_plugin_isolated_batch(
         _plugin_cli_error("An isolated batch cannot contain duplicate --test-id values.")
     for selected_test_id in test_ids:
         if not selected_test_id.startswith(f"{plugin_id}."):
-            _plugin_cli_error(
-                f"Every --test-id must begin with '{plugin_id}.'."
-            )
+            _plugin_cli_error(f"Every --test-id must begin with '{plugin_id}.'.")
 
     normalized_provenance_paths: set[Path] = set()
     for provenance_path in provenance_paths:
         if not provenance_path.is_absolute():
             _plugin_cli_error("Every --provenance path must be absolute.")
         if provenance_path.exists() or provenance_path.is_symlink():
-            _plugin_cli_error(
-                f"Provenance path must be new and unused: {provenance_path}"
-            )
+            _plugin_cli_error(f"Provenance path must be new and unused: {provenance_path}")
         normalized_path = provenance_path.resolve(strict=False)
         if normalized_path in normalized_provenance_paths:
             _plugin_cli_error("Every batch test must use a distinct --provenance path.")
