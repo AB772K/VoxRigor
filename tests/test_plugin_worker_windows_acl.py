@@ -153,11 +153,17 @@ def test_native_appcontainer_acl_grants_read_execute_but_denies_file_write() -> 
                 process_count=2,
             ),
         )
-        assert process.wait(timeout_seconds=10) == 0
+        read_exit_code = process.wait(timeout_seconds=10)
         assert process.stdout is not None
-        assert process.stdout.read() == b"host-staged-read-only"
+        read_stdout = process.stdout.read()
         assert process.stderr is not None
-        assert process.stderr.read() == b""
+        read_stderr = process.stderr.read()
+        assert read_exit_code == 0, (
+            "AppContainer could not read the staged file: "
+            f"exit={read_exit_code}, stdout={read_stdout!r}, stderr={read_stderr!r}"
+        )
+        assert read_stdout == b"host-staged-read-only"
+        assert read_stderr == b""
         process.close()
         process = None
 
