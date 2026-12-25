@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from voxrigor.plugin_worker import windows_staging
+from voxrigor.plugin_worker import windows_process, windows_staging
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.protocol import StagedInputReference
 from voxrigor.plugin_worker.windows_appcontainer import WindowsAppContainerProfile
@@ -462,6 +462,8 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
     staging.output = staging.root / "output"
     staging.inputs.mkdir()
     staging.output.mkdir()
+    staging.temp = staging.root / "temp"
+    staging.temp.mkdir()
     staging.acl = _FakeAcl()
 
     executable = staging.stage_python_runtime("demo.voice")
@@ -490,6 +492,8 @@ def test_stage_python_runtime_copies_selected_plugin_without_importing_it(
     assert worker_environment["PYTHONNOUSERSITE"] == "1"
     assert worker_environment["VOXRIGOR_WORKER_INPUTS_DIR"] == str(staging.inputs)
     assert worker_environment["VOXRIGOR_WORKER_OUTPUT_DIR"] == str(staging.output)
+    assert worker_environment["VOXRIGOR_WORKER_TEMP_DIR"] == str(staging.temp)
+    assert staging.temp == staging.root / "temp"
     assert worker_environment["SystemRoot"] == str(windows_root)
 
 
@@ -723,6 +727,38 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         staging = WindowsAppContainerStaging(profile)
         python_executable = staging.stage_python_runtime("demo.voice")
         environment = staging.layout.worker_environment()
+        expected_temp = str(staging.temp)
+        assert environment["VOXRIGOR_WORKER_TEMP_DIR"] == expected_temp
+        original_environment_builder = windows_process._appcontainer_environment
+        built_environments: list[tuple[dict[str, str], dict[str, str]]] = []
+
+        def capture_worker_environment(
+            selected_profile: WindowsAppContainerProfile,
+            supplied_environment: dict[str, str],
+            *,
+            job_limits_verified: bool = False,
+        ) -> dict[str, str]:
+            built = original_environment_builder(
+                selected_profile,
+                supplied_environment,
+                job_limits_verified=job_limits_verified,
+            )
+            if supplied_environment.get("VOXRIGOR_WORKER_TEMP_DIR") != expected_temp:
+                raise AssertionError(
+                    "the launcher did not receive the host's per-run temp directory"
+                )
+            if built.get("TEMP") != expected_temp or built.get("TMP") != expected_temp:
+                raise AssertionError(
+                    "the launcher did not map the per-run temp directory into TEMP/TMP"
+                )
+            built_environments.append((dict(supplied_environment), dict(built)))
+            return built
+
+        monkeypatch.setattr(
+            windows_process,
+            "_appcontainer_environment",
+            capture_worker_environment,
+        )
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
@@ -736,9 +772,22 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
             "else:\n"
             "    print('network-allowed')\n"
         )
+        temp_probe = staging.temp / "worker-temp-probe.txt"
         command = (
             str(python_executable),
             "-c",
+            "import os, sys, tempfile; from pathlib import Path; "
+            "expected_temp = " + f"{str(staging.temp)!r}; "
+            "print('TEMP=' + repr(os.environ.get('TEMP')) + "
+            "' TMP=' + repr(os.environ.get('TMP')) + "
+            "' TMPDIR=' + repr(os.environ.get('TMPDIR')) + "
+            "' internal=' + repr(os.environ.get('VOXRIGOR_WORKER_TEMP_DIR')), "
+            "file=sys.stderr); "
+            "assert os.environ.get('TMPDIR') == expected_temp; "
+            "assert os.environ.get('VOXRIGOR_WORKER_TEMP_DIR') is None; "
+            "temp_root = Path(tempfile.gettempdir()); "
+            "assert temp_root == Path(expected_temp); "
+            "(temp_root / 'worker-temp-probe.txt').write_text('temp-cleanup-check'); "
             "import voxrigor; "
             "from demo_voice.plugin import PLUGIN_RUNTIME_MARKER; "
             "print(PLUGIN_RUNTIME_MARKER); " + network_probe,
@@ -765,6 +814,13 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         )
         assert "plugin-runtime-ok" in stdout, stderr
         assert "network-denied" in stdout, stdout
+        assert built_environments, "the process launcher did not build a worker environment"
+        supplied_environment, launched_environment = built_environments[0]
+        assert supplied_environment["VOXRIGOR_WORKER_TEMP_DIR"] == expected_temp
+        assert launched_environment["TEMP"] == expected_temp
+        assert launched_environment["TMP"] == expected_temp
+        assert launched_environment["TMPDIR"] == expected_temp
+        assert "VOXRIGOR_WORKER_TEMP_DIR" not in launched_environment
 
         child_marker = staging.output / "child-survived.txt"
         child_code = (
@@ -802,6 +858,10 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         assert "parent-exited" in child_stdout
         time.sleep(3.5)
         assert not child_marker.exists()
+        assert temp_probe.read_text(encoding="utf-8") == "temp-cleanup-check"
+        staging.close()
+        staging = None
+        assert not temp_probe.exists()
     finally:
         if process is not None:
             process.close()
@@ -1024,22 +1084,57 @@ def test_staged_layout_reports_missing_runtime_and_invalid_system_root(
         runtime=tmp_path / "runtime",
         inputs=tmp_path / "inputs",
         output=tmp_path / "output",
+        temp=tmp_path / "temp",
     )
     with pytest.raises(WindowsStagingError, match="has not been staged"):
         layout.worker_environment()
 
     executable = tmp_path / "python.exe"
     executable.write_bytes(b"python")
+    temp_directory = tmp_path / "temp"
+    temp_directory.mkdir()
     complete = windows_staging.WindowsStagingLayout(
         root=tmp_path,
         runtime=tmp_path,
         inputs=tmp_path / "inputs",
         output=tmp_path / "output",
+        temp=temp_directory,
         python_executable=executable,
     )
     monkeypatch.delenv("SYSTEMROOT", raising=False)
     with pytest.raises(WindowsStagingError, match="system root"):
         complete.worker_environment()
+
+
+def test_staged_layout_rejects_temp_symlink_that_escapes_private_root(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "run"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    temp_link = root / "temp"
+    try:
+        temp_link.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("Creating a symlink is not permitted by this test runner")
+    executable = root / "python.exe"
+    executable.write_bytes(b"python")
+    system_root = tmp_path / "Windows"
+    system_root.mkdir()
+    monkeypatch.setenv("SYSTEMROOT", str(system_root))
+    layout = windows_staging.WindowsStagingLayout(
+        root=root,
+        runtime=root,
+        inputs=root,
+        output=root,
+        temp=temp_link,
+        python_executable=executable,
+    )
+
+    with pytest.raises(WindowsStagingError, match="inside the private staging root"):
+        layout.worker_environment()
 
 
 def test_staging_source_directory_rejects_missing_path(tmp_path: Path) -> None:

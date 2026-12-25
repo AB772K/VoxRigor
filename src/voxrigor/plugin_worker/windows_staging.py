@@ -53,6 +53,7 @@ class WindowsStagingLayout:
     runtime: Path
     inputs: Path
     output: Path
+    temp: Path
     python_executable: Path | None = None
 
     def worker_environment(self) -> dict[str, str]:
@@ -60,6 +61,22 @@ class WindowsStagingLayout:
 
         if self.python_executable is None or not self.python_executable.is_file():
             raise WindowsStagingError("The isolated Python runtime has not been staged")
+        try:
+            root_path = self.root.resolve(strict=True)
+            temp_path = self.temp.resolve(strict=True)
+        except OSError as exc:
+            raise WindowsStagingError(
+                "The per-run temporary directory must exist inside the private staging root"
+            ) from exc
+        if (
+            not self.temp.is_absolute()
+            or temp_path == root_path
+            or not temp_path.is_relative_to(root_path)
+            or not temp_path.is_dir()
+        ):
+            raise WindowsStagingError(
+                "The per-run temporary directory must exist inside the private staging root"
+            )
         system_root = os.environ.get("SYSTEMROOT")
         if not system_root or not Path(system_root).is_dir():
             raise WindowsStagingError("The Windows system root is not available")
@@ -72,6 +89,7 @@ class WindowsStagingLayout:
             "PYTHONDONTWRITEBYTECODE": "1",
             "VOXRIGOR_WORKER_INPUTS_DIR": str(self.inputs),
             "VOXRIGOR_WORKER_OUTPUT_DIR": str(self.output),
+            "VOXRIGOR_WORKER_TEMP_DIR": str(self.temp),
         }
 
 
@@ -262,19 +280,17 @@ class WindowsAppContainerStaging:
             profile_data.mkdir(parents=True, exist_ok=True)
             self.acl._assert_plain_path(profile_data, directory=True)
             self.acl.apply_directory(profile_data, "traverse")
-            self.temp_directory = profile_data / "Temp"
-            self.temp_directory.mkdir(exist_ok=True)
         except OSError as exc:
             raise WindowsStagingError(
-                "Could not prepare the OS-resolved AppContainer profile and temp directories"
+                "Could not prepare the OS-resolved AppContainer profile directory"
             ) from exc
-        self.acl.apply_directory(self.temp_directory, "modify", inherit=True)
 
         root = Path(tempfile.mkdtemp(prefix=f"VoxRigor-{uuid4().hex[:12]}-", dir=profile_data))
         self.root = root
         self.runtime = root / "runtime"
         self.inputs = root / "inputs"
         self.output = root / "output"
+        self.temp = root / "temp"
         self.python_executable: Path | None = None
         self._closed = False
 
@@ -282,11 +298,12 @@ class WindowsAppContainerStaging:
             # The worker may traverse the private root to reach known children,
             # but it cannot list the root or access arbitrary sibling paths.
             self.acl.apply_directory(self.root, "traverse")
-            for directory in (self.runtime, self.inputs, self.output):
+            for directory in (self.runtime, self.inputs, self.output, self.temp):
                 directory.mkdir()
             self.acl.apply_directory(self.runtime, "read_execute", inherit=True)
             self.acl.apply_directory(self.inputs, "read_execute", inherit=True)
             self.acl.apply_directory(self.output, "modify", inherit=True)
+            self.acl.apply_directory(self.temp, "modify", inherit=True)
         except BaseException:
             shutil.rmtree(root, ignore_errors=True)
             raise
@@ -300,6 +317,7 @@ class WindowsAppContainerStaging:
             runtime=self.runtime,
             inputs=self.inputs,
             output=self.output,
+            temp=self.temp,
             python_executable=self.python_executable,
         )
 
