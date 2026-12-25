@@ -1101,8 +1101,9 @@ class RootlessPodmanBackend:
 
         no_follow = getattr(os, "O_NOFOLLOW", 0)
         close_on_exec = getattr(os, "O_CLOEXEC", 0)
+        non_blocking = getattr(os, "O_NONBLOCK", 0)
         directory_flag = getattr(os, "O_DIRECTORY", 0)
-        file_flags = os.O_RDONLY | close_on_exec | no_follow
+        file_flags = os.O_RDONLY | close_on_exec | non_blocking | no_follow
 
         # On POSIX platforms with dir_fd support, walk from the filesystem root
         # using O_NOFOLLOW for every directory component. This closes the gap
