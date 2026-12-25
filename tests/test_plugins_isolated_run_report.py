@@ -219,9 +219,9 @@ def test_isolated_batch_report_uses_parent_run_id_and_links_each_worker_record()
     assert report.summary.inconclusive == 2
     assert report.summary.execution_error == 1
     assert [item.run_id for item in report.results] == [report.run_id] * 3
-    assert [
-        item.evidence[0]["worker_run_id"] for item in report.results
-    ] == [str(item) for item in [*worker_run_ids, failed_run_id]]
+    assert [item.evidence[0]["worker_run_id"] for item in report.results] == [
+        str(item) for item in [*worker_run_ids, failed_run_id]
+    ]
     assert report.results[0].test.test_id == "demo.voice.first-check"
     assert report.results[1].test.test_id == "demo.voice.second-check"
     assert report.results[2].status is ResultStatus.EXECUTION_ERROR
