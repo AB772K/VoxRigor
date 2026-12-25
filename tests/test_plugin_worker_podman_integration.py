@@ -585,10 +585,13 @@ def test_real_rootless_worker_surfaces_cleanup_failure_and_preserves_failure_rec
     """A failed Podman removal must fail the run, retain provenance and be recoverable."""
 
     backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    destination = tmp_path / "cleanup-failure-artifacts"
     spec = WorkerExecutionSpec(
-        plugin_id="demo.voice",
-        test_id="demo.voice.sdk-diagnostic",
-        project_name="Real rootless worker cleanup-failure recovery probe",
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Real rootless worker cleanup-failure artifact-publication probe",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        artifact_directory=destination,
     )
     provenance_path = tmp_path / "cleanup-failure-probe.json"
     # Run the real runtime preflight before injecting the worker-removal failure.
@@ -615,6 +618,10 @@ def test_real_rootless_worker_surfaces_cleanup_failure_and_preserves_failure_rec
         assert provenance.failure_type == "WorkerCleanupError"
         assert provenance.failure_stage == "worker_shutdown"
         assert provenance.exit_code == 0
+        assert len(provenance.declared_artifacts) == 1
+        assert provenance.published_artifacts == ()
+        assert list(destination.glob("run-*")) == []
+        assert list(destination.glob(".voxrigor-artifacts-*")) == []
     finally:
         # The injected failure intentionally blocks the backend cleanup call.
         # Remove the probe container directly so the CI runner is not polluted.

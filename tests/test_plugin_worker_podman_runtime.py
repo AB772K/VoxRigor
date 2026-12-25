@@ -1586,3 +1586,108 @@ def test_worker_session_can_retry_after_transient_cleanup_failure(
     # A fully cleaned session remains idempotently closed.
     session.close()
     assert removal_attempts == ["worker-container", "worker-container"]
+
+
+def test_execute_isolated_plugin_test_does_not_publish_artifacts_when_session_cleanup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    backend = _backend()
+    reference = _artifact_reference(b"validated artifact")
+
+    class ArtifactSessionWithCleanupFailure(_FakeSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.container_id = "test-container"
+
+        def send(self, message: object) -> None:
+            if isinstance(message, WorkerDescribeRequest):
+                self.sent.append(message)
+                self.responses.append(
+                    WorkerDescribeResponse(
+                        request_id=message.request_id,
+                        metadata=PluginMetadata(
+                            plugin_id=message.plugin_id,
+                            name="Demo artifact plugin",
+                            version="0.1.0",
+                            api_version=PLUGIN_API_VERSION,
+                            publisher="VoxRigor worker tests",
+                            description="Metadata used by the artifact cleanup regression.",
+                            required_permissions=[PluginPermission.FILESYSTEM_WRITE],
+                        ),
+                        tests=[
+                            Descriptor(
+                                test_id=f"{message.plugin_id}.write-export",
+                                version="0.1.0",
+                                name="Write artifact",
+                                category="worker_test",
+                                description="Produces a declared artifact for cleanup testing.",
+                            )
+                        ],
+                    )
+                )
+                return
+            if isinstance(message, WorkerExecuteRequest):
+                self.sent.append(message)
+                self.responses.append(
+                    WorkerExecuteResponse(
+                        request_id=message.request_id,
+                        plugin_id=message.plugin_id,
+                        test_id=message.test_id,
+                        status=ResultStatus.NO_ISSUE_OBSERVED,
+                        measurements={"passed": True},
+                        sample_accounting=WorkerSampleAccounting(),
+                        artifacts=(reference,),
+                    )
+                )
+                return
+            super().send(message)
+
+        def __exit__(self, *_args: object) -> None:
+            self.closed = True
+            raise WorkerCleanupError("Could not confirm removal of the worker container")
+
+    fake = ArtifactSessionWithCleanupFailure()
+    staged_export = object()
+    discarded: list[object] = []
+
+    monkeypatch.setattr(
+        podman_module,
+        "verify_isolation_backend",
+        lambda *_args: IsolationReadiness(
+            backend_id=backend.backend_id,
+            runtime_version="test",
+            verified=True,
+            enforced_controls=tuple(sorted(REQUIRED_ISOLATION_CONTROLS)),
+        ),
+    )
+    monkeypatch.setattr(backend, "launch", lambda _spec: fake)
+    monkeypatch.setattr(backend, "_stage_artifacts", lambda *_args: staged_export)
+    monkeypatch.setattr(
+        backend,
+        "_publish_staged_artifacts",
+        lambda *_args: pytest.fail("artifacts must not publish before confirmed worker cleanup"),
+    )
+    monkeypatch.setattr(
+        backend,
+        "_discard_staged_artifacts",
+        lambda staged: discarded.append(staged),
+    )
+
+    destination = tmp_path / "exports"
+    provenance_path = tmp_path / "cleanup-before-artifact-publication.json"
+    with pytest.raises(WorkerCleanupError, match="Could not confirm removal"):
+        execute_isolated_plugin_test(
+            backend,
+            _artifact_spec(destination),
+            provenance_path=provenance_path,
+        )
+
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_stage == "worker_shutdown"
+    assert provenance.failure_type == "WorkerCleanupError"
+    assert len(provenance.declared_artifacts) == 1
+    assert provenance.published_artifacts == ()
+    assert discarded == [staged_export]
+    assert fake.closed is True
