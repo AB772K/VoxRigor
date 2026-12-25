@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from typer.testing import CliRunner
 
+from voxrigor.models import ProjectManifest, ResultStatus
 from voxrigor.plugin_worker import podman as podman_module
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.podman import (
@@ -29,7 +31,9 @@ from voxrigor.plugin_worker.podman import (
     execute_isolated_plugin_test,
 )
 from voxrigor.plugin_worker.provenance import load_worker_execution_provenance
-from voxrigor.plugins import PluginPermission
+from voxrigor.plugins import EnabledPluginConfig, PluginConfig, PluginPermission
+from voxrigor.plugins_cli import plugins_app
+from voxrigor.reporting import load_report
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("VOXRIGOR_PODMAN_WORKER_IMAGE"),
@@ -813,4 +817,105 @@ def test_real_rootless_worker_discards_partial_artifact_copy_on_podman_cp_failur
     assert provenance.failure_type == "WorkerExecutionError"
     assert len(provenance.declared_artifacts) == 1
     assert provenance.published_artifacts == ()
+    _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_batch_cli_runs_fresh_workers_and_links_child_provenance(
+    tmp_path: Path,
+) -> None:
+    """Exercise the real allow-list, CLI loop, separate workers and aggregate report."""
+
+    image = os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"]
+    sentinel = tmp_path / "host-only-batch-sentinel.txt"
+    sentinel.write_text("must remain outside every batch worker", encoding="utf-8")
+    provenance_paths = (
+        tmp_path / "worker-one-provenance.json",
+        tmp_path / "worker-two-provenance.json",
+    )
+    report_output = tmp_path / "isolated-batch-reports"
+    plugin_config_path = tmp_path / "plugins.json"
+    plugin_config_path.write_text(
+        PluginConfig(
+            enabled_plugins=[
+                EnabledPluginConfig(
+                    plugin_id="demo.voice",
+                    granted_permissions=[],
+                )
+            ]
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        manifest_path = tmp_path / "voxrigor.json"
+        manifest_path.write_text(
+            ProjectManifest(name=f"{sentinel}|{listener.getsockname()[1]}").model_dump_json(),
+            encoding="utf-8",
+        )
+
+        result = CliRunner().invoke(
+            plugins_app,
+            [
+                "run-isolated-batch",
+                "--plugin-config",
+                str(plugin_config_path),
+                "--plugin-id",
+                "demo.voice",
+                "--test-id",
+                "demo.voice.sdk-diagnostic",
+                "--test-id",
+                "demo.voice.worker-boundary-probe",
+                "--provenance",
+                str(provenance_paths[0]),
+                "--provenance",
+                str(provenance_paths[1]),
+                "--project",
+                str(manifest_path),
+                "--output",
+                str(report_output),
+                "--worker-image",
+                image,
+                "--wall-time-seconds",
+                "30",
+                "--cpu-time-seconds",
+                "30",
+            ],
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "Tests attempted: 2" in result.output
+    assert "Execution-error rows: 0" in result.output
+    report_paths = list(report_output.glob("*/report.json"))
+    assert len(report_paths) == 1
+    report = load_report(report_paths[0])
+    assert report.summary.total == 2
+    assert report.summary.inconclusive == 2
+    assert [item.test.test_id for item in report.results] == [
+        "demo.voice.sdk-diagnostic",
+        "demo.voice.worker-boundary-probe",
+    ]
+    assert all(item.run_id == report.run_id for item in report.results)
+
+    child_provenance = [
+        load_worker_execution_provenance(path) for path in provenance_paths
+    ]
+    child_run_ids = [record.run_id for record in child_provenance]
+    assert len(set(child_run_ids)) == 2
+    assert report.run_id not in child_run_ids
+    assert all(record.status == "succeeded" for record in child_provenance)
+    assert all(
+        report_row.evidence[0]["worker_run_id"] == str(record.run_id)
+        for report_row, record in zip(report.results, child_provenance, strict=True)
+    )
+    assert all(
+        report_row.evidence[0]["file_name"] == path.name
+        for report_row, path in zip(report.results, provenance_paths, strict=True)
+    )
+
+    boundary_measurements = report.results[1].measurements
+    assert boundary_measurements["host_sentinel_readable"] is False
+    assert boundary_measurements["host_loopback_reachable"] is False
+    assert (report_paths[0].parent / "report.html").is_file()
     _assert_no_worker_containers_remain()
