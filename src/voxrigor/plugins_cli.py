@@ -57,6 +57,7 @@ from voxrigor.plugins import (
 from voxrigor.provenance import build_provenance
 from voxrigor.reporting import write_report
 
+
 @dataclass(frozen=True)
 class _IsolatedBatchRecord:
     """One completed isolated worker attempt in a multi-test CLI invocation."""
