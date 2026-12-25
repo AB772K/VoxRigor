@@ -1335,10 +1335,36 @@ class RootlessPodmanBackend:
 
     @staticmethod
     def _discard_staged_artifacts(staged_export: _StagedArtifactExport | None) -> None:
-        """Remove unpublished artifact staging after a failed or cancelled execution."""
+        """Remove both staged and published artifacts when a run cannot be committed."""
 
-        if staged_export is not None:
-            shutil.rmtree(staged_export.stage_root, ignore_errors=True)
+        if staged_export is None:
+            return
+        cleanup_errors: list[BaseException] = []
+        for root in (staged_export.stage_root, staged_export.final_root):
+            try:
+                metadata = root.lstat()
+            except FileNotFoundError:
+                continue
+            except BaseException as exc:
+                cleanup_errors.append(exc)
+                continue
+
+            try:
+                if stat.S_ISDIR(metadata.st_mode) and not stat.S_ISLNK(metadata.st_mode):
+                    shutil.rmtree(root)
+                else:
+                    # Unlink only the unexpected directory entry; never follow it.
+                    root.unlink()
+            except BaseException as exc:
+                cleanup_errors.append(exc)
+
+        if cleanup_errors:
+            failure = WorkerCleanupError(
+                "Could not remove private or published worker artifact data after run failure"
+            )
+            for error in cleanup_errors[1:]:
+                failure.add_note(f"Additional artifact cleanup failure: {type(error).__name__}")
+            raise failure from cleanup_errors[0]
 
     def _export_artifacts(
         self,
@@ -1497,6 +1523,7 @@ def execute_isolated_plugin_test(
     stage = "permission_validation"
     exit_code: int | None = None
     artifacts: tuple[ValidatedWorkerArtifact, ...] = ()
+    staged_export: _StagedArtifactExport | None = None
 
     try:
         backend._validate_spec_permissions(spec)
@@ -1609,7 +1636,6 @@ def execute_isolated_plugin_test(
                     )
                 return response
 
-        staged_export: _StagedArtifactExport | None = None
         try:
             stage = "worker_launch"
             with backend.launch(spec) as session:
@@ -1747,25 +1773,36 @@ def execute_isolated_plugin_test(
             # The context manager has now confirmed container removal, process
             # termination and reader-thread shutdown. Only now expose staged files.
             artifacts = backend._publish_staged_artifacts(staged_export)
-            staged_export = None
             provenance = _persist_worker_provenance(
                 provenance_path,
                 provenance,
                 exit_code=exit_code,
                 published_artifacts=tuple(item.reference for item in artifacts),
             )
-        finally:
-            backend._discard_staged_artifacts(staged_export)
-        provenance = _persist_worker_provenance(
-            provenance_path,
-            provenance,
-            finished_at=datetime.now(UTC),
-            status="succeeded",
-            failure_stage=None,
-            failure_type=None,
-            exit_code=0,
-        )
-        return description, result, artifacts
+            provenance = _persist_worker_provenance(
+                provenance_path,
+                provenance,
+                finished_at=datetime.now(UTC),
+                status="succeeded",
+                failure_stage=None,
+                failure_type=None,
+                exit_code=0,
+            )
+        except BaseException as run_error:
+            if staged_export is not None:
+                try:
+                    backend._discard_staged_artifacts(staged_export)
+                except BaseException as cleanup_error:
+                    run_error.add_note(
+                        "Worker artifact rollback could not be confirmed "
+                        f"({type(cleanup_error).__name__}); inspect the run destination."
+                    )
+                else:
+                    artifacts = ()
+            raise
+        else:
+            staged_export = None
+            return description, result, artifacts
 
     except BaseException as exc:
         if isinstance(exc, WorkerExecutionCancelled):
@@ -1791,6 +1828,7 @@ def execute_isolated_plugin_test(
                 failure_stage=stage,
                 failure_type=type(exc).__name__,
                 exit_code=recorded_exit_code,
+                published_artifacts=tuple(item.reference for item in artifacts),
             )
         except BaseException as provenance_exc:
             exc.add_note(

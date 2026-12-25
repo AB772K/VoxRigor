@@ -1691,3 +1691,147 @@ def test_execute_isolated_plugin_test_does_not_publish_artifacts_when_session_cl
     assert provenance.published_artifacts == ()
     assert discarded == [staged_export]
     assert fake.closed is True
+
+
+@pytest.mark.parametrize(
+    ("failure_point", "fail_rollback"),
+    [
+        ("publication_record", False),
+        ("success_record", False),
+        ("publication_record", True),
+    ],
+)
+def test_execute_isolated_plugin_test_rolls_back_artifacts_when_provenance_commit_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failure_point: str,
+    fail_rollback: bool,
+) -> None:
+    backend = _backend()
+    destination = tmp_path / "exports"
+    reference = _artifact_reference(b"validated artifact")
+    stage_root = destination / ".voxrigor-artifacts-private"
+    final_root = destination / "run-provenance-failure"
+    artifact_path = stage_root / "evidence" / "report.json"
+    artifact_path.parent.mkdir(parents=True)
+    artifact_path.write_bytes(b"validated artifact")
+    staged_export = podman_module._StagedArtifactExport(
+        stage_root=stage_root,
+        final_root=final_root,
+        artifacts=(podman_module.ValidatedWorkerArtifact(reference, artifact_path),),
+    )
+
+    class ArtifactSession(_FakeSession):
+        def __init__(self) -> None:
+            super().__init__()
+            self.container_id = "test-container"
+
+        def send(self, message: object) -> None:
+            if isinstance(message, WorkerDescribeRequest):
+                self.sent.append(message)
+                self.responses.append(
+                    WorkerDescribeResponse(
+                        request_id=message.request_id,
+                        metadata=PluginMetadata(
+                            plugin_id=message.plugin_id,
+                            name="Demo artifact plugin",
+                            version="0.1.0",
+                            api_version=PLUGIN_API_VERSION,
+                            publisher="VoxRigor worker tests",
+                            description="Metadata used by provenance rollback regression.",
+                            required_permissions=[PluginPermission.FILESYSTEM_WRITE],
+                        ),
+                        tests=[
+                            Descriptor(
+                                test_id=f"{message.plugin_id}.write-export",
+                                version="0.1.0",
+                                name="Write artifact",
+                                category="worker_test",
+                                description="Produces an artifact for provenance rollback testing.",
+                            )
+                        ],
+                    )
+                )
+                return
+            if isinstance(message, WorkerExecuteRequest):
+                self.sent.append(message)
+                self.responses.append(
+                    WorkerExecuteResponse(
+                        request_id=message.request_id,
+                        plugin_id=message.plugin_id,
+                        test_id=message.test_id,
+                        status=ResultStatus.NO_ISSUE_OBSERVED,
+                        measurements={"passed": True},
+                        sample_accounting=WorkerSampleAccounting(),
+                        artifacts=(reference,),
+                    )
+                )
+                return
+            super().send(message)
+
+    fake = ArtifactSession()
+    monkeypatch.setattr(
+        podman_module,
+        "verify_isolation_backend",
+        lambda *_args: IsolationReadiness(
+            backend_id=backend.backend_id,
+            runtime_version="test",
+            verified=True,
+            enforced_controls=tuple(sorted(REQUIRED_ISOLATION_CONTROLS)),
+        ),
+    )
+    monkeypatch.setattr(backend, "launch", lambda _spec: fake)
+    monkeypatch.setattr(backend, "_stage_artifacts", lambda *_args: staged_export)
+    if fail_rollback:
+
+        def reject_rollback(_staged: object) -> None:
+            raise WorkerCleanupError("simulated artifact rollback failure")
+
+        monkeypatch.setattr(backend, "_discard_staged_artifacts", reject_rollback)
+
+    original_persist = podman_module._persist_worker_provenance
+    injected = False
+
+    def fail_once(
+        path: Path,
+        provenance: podman_module.WorkerExecutionProvenance,
+        **updates: object,
+    ) -> podman_module.WorkerExecutionProvenance:
+        nonlocal injected
+        should_fail = (
+            failure_point == "publication_record" and bool(updates.get("published_artifacts"))
+        ) or (failure_point == "success_record" and updates.get("status") == "succeeded")
+        if should_fail and not injected:
+            injected = True
+            raise RuntimeError(f"simulated {failure_point} persistence failure")
+        return original_persist(path, provenance, **updates)
+
+    monkeypatch.setattr(podman_module, "_persist_worker_provenance", fail_once)
+    provenance_path = tmp_path / f"{failure_point}-rollback.json"
+
+    with pytest.raises(RuntimeError, match=f"simulated {failure_point}") as captured:
+        execute_isolated_plugin_test(
+            backend,
+            _artifact_spec(destination),
+            provenance_path=provenance_path,
+        )
+
+    assert injected is True
+    assert fake.closed is True
+    assert not stage_root.exists()
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_stage == "worker_shutdown"
+    assert provenance.failure_type == "RuntimeError"
+    assert len(provenance.declared_artifacts) == 1
+    if fail_rollback:
+        assert final_root.is_dir()
+        assert len(provenance.published_artifacts) == 1
+        assert any(
+            "artifact rollback could not be confirmed" in note.lower()
+            for note in captured.value.__notes__
+        )
+    else:
+        assert not final_root.exists()
+        assert list(destination.iterdir()) == []
+        assert provenance.published_artifacts == ()
