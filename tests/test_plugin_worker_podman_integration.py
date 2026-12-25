@@ -10,9 +10,11 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from voxrigor.plugin_worker import podman as podman_module
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.podman import (
     PodmanBackendError,
@@ -20,6 +22,7 @@ from voxrigor.plugin_worker.podman import (
     WorkerCleanupError,
     WorkerExecutionCancelled,
     WorkerExecutionCrashedError,
+    WorkerExecutionError,
     WorkerExecutionOOMError,
     WorkerExecutionSpec,
     WorkerRuntimeLostError,
@@ -736,4 +739,78 @@ def test_real_rootless_worker_classifies_container_loss_during_artifact_export(
     assert provenance.declared_artifacts
     assert provenance.published_artifacts == ()
     assert list(destination.iterdir()) == []
+    _assert_no_worker_containers_remain()
+
+
+def test_real_rootless_worker_discards_partial_artifact_copy_on_podman_cp_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """A partial host copy is not retained or published when the Podman copy fails."""
+
+    backend = RootlessPodmanBackend(worker_image=os.environ["VOXRIGOR_PODMAN_WORKER_IMAGE"])
+    destination = tmp_path / "partial-artifact-copy-failure"
+    spec = WorkerExecutionSpec(
+        plugin_id="demo.artifacts",
+        test_id="demo.artifacts.write-export",
+        project_name="Real rootless partial artifact-copy failure recovery probe",
+        granted_permissions=(PluginPermission.FILESYSTEM_WRITE,),
+        artifact_directory=destination,
+    )
+    provenance_path = tmp_path / "partial-artifact-copy-failure.json"
+
+    # Verify the real runtime before intercepting only the artifact-copy command.
+    readiness = backend.preflight(spec.policy)
+    monkeypatch.setattr(backend, "preflight", lambda _policy: readiness)
+    original_run = podman_module.subprocess.run
+    partial_destinations: list[Path] = []
+    copy_attempts: list[list[str]] = []
+
+    def fail_after_partial_copy(
+        command: list[str] | str,
+        *args: Any,
+        **kwargs: Any,
+    ) -> subprocess.CompletedProcess[Any]:
+        if (
+            isinstance(command, list)
+            and len(command) >= 2
+            and command[0] == backend.binary
+            and command[1] == "cp"
+        ):
+            copy_attempts.append([str(part) for part in command])
+            completed = original_run(command, *args, **kwargs)
+            assert completed.returncode == 0, completed.stderr
+            partial_destination = Path(str(command[-1]))
+            assert partial_destination.is_file()
+            partial_destination.write_bytes(b"partial copy that must be removed")
+            partial_destinations.append(partial_destination)
+            return subprocess.CompletedProcess(
+                args=command,
+                returncode=1,
+                stdout=completed.stdout,
+                stderr="simulated failure after a partial host copy",
+            )
+        return original_run(command, *args, **kwargs)
+
+    monkeypatch.setattr(podman_module.subprocess, "run", fail_after_partial_copy)
+
+    with pytest.raises(WorkerExecutionError, match="could not copy a declared worker artifact"):
+        execute_isolated_plugin_test(
+            backend,
+            spec,
+            provenance_path=provenance_path,
+        )
+
+    assert len(copy_attempts) == 1
+    assert len(partial_destinations) == 1
+    assert not partial_destinations[0].exists()
+    assert list(destination.glob(".voxrigor-artifacts-*")) == []
+    assert list(destination.glob("run-*")) == []
+
+    provenance = load_worker_execution_provenance(provenance_path)
+    assert provenance.status == "failed"
+    assert provenance.failure_stage == "artifact_export"
+    assert provenance.failure_type == "WorkerExecutionError"
+    assert len(provenance.declared_artifacts) == 1
+    assert provenance.published_artifacts == ()
     _assert_no_worker_containers_remain()
