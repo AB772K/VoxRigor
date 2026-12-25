@@ -2209,6 +2209,13 @@ def test_copy_staged_inputs_rejects_final_component_symlink_swap_at_open(
         return original_open(path, flags, dir_fd=dir_fd)
 
     monkeypatch.setattr(podman_module.os, "open", replace_with_symlink_then_open)
+    # The runtime capability set refers to the original built-in function;
+    # keep the patched wrapper marked as supporting descriptor-relative opens.
+    monkeypatch.setattr(
+        podman_module.os,
+        "supports_dir_fd",
+        {replace_with_symlink_then_open},
+    )
 
     with pytest.raises(WorkerExecutionError, match="without following links"):
         RootlessPodmanBackend._copy_staged_inputs(
