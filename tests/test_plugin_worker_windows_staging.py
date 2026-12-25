@@ -744,9 +744,17 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         command = (
             str(python_executable),
             "-c",
-            "import tempfile; from pathlib import Path; "
+            "import os, sys, tempfile; from pathlib import Path; "
+            "expected_temp = " + f"{str(staging.temp)!r}; "
+            "print('TEMP=' + repr(os.environ.get('TEMP')) + "
+            "' TMP=' + repr(os.environ.get('TMP')) + "
+            "' internal=' + repr(os.environ.get('VOXRIGOR_WORKER_TEMP_DIR')), "
+            "file=sys.stderr); "
+            "assert os.environ.get('TEMP') == expected_temp; "
+            "assert os.environ.get('TMP') == expected_temp; "
+            "assert os.environ.get('VOXRIGOR_WORKER_TEMP_DIR') is None; "
             "temp_root = Path(tempfile.gettempdir()); "
-            f"assert temp_root == Path({str(staging.temp)!r}); "
+            "assert temp_root == Path(expected_temp); "
             "(temp_root / 'worker-temp-probe.txt').write_text('temp-cleanup-check'); "
             "import voxrigor; "
             "from demo_voice.plugin import PLUGIN_RUNTIME_MARKER; "
