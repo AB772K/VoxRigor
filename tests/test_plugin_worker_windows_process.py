@@ -359,13 +359,13 @@ def test_appcontainer_environment_rejects_caller_overrides(reserved: str) -> Non
 
 def test_appcontainer_environment_uses_private_per_run_temp_directory() -> None:
     profile = SimpleNamespace(
-        local_data_folder=lambda: r"C:\\Users\\Test\\Packages\\VoxRigor\\AC",
+        local_data_folder=lambda: r"C:\Users\Test\Packages\VoxRigor\AC",
     )
-    private_temp = r"C:\\Users\\Test\\Packages\\VoxRigor\\AC\\run-123\\temp"
+    private_temp = r"C:\Users\Test\Packages\VoxRigor\AC\run-123\temp"
     environment = windows_process._appcontainer_environment(
         cast(WindowsAppContainerProfile, profile),
         {
-            "SystemRoot": r"C:\\Windows",
+            "SystemRoot": r"C:\Windows",
             windows_process._WORKER_TEMP_DIRECTORY_ENV: private_temp,
         },
     )
@@ -376,11 +376,11 @@ def test_appcontainer_environment_uses_private_per_run_temp_directory() -> None:
 
 
 def test_appcontainer_environment_rejects_relative_worker_temp_directory() -> None:
-    profile = SimpleNamespace(local_data_folder=lambda: r"C:\\Profile")
+    profile = SimpleNamespace(local_data_folder=lambda: r"C:\Profile")
     with pytest.raises(ValueError, match="absolute Windows path"):
         windows_process._appcontainer_environment(
             cast(WindowsAppContainerProfile, profile),
-            {windows_process._WORKER_TEMP_DIRECTORY_ENV: r"relative\\temp"},
+            {windows_process._WORKER_TEMP_DIRECTORY_ENV: r"relative\temp"},
         )
 
 
