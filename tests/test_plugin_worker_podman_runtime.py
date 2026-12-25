@@ -1778,7 +1778,11 @@ def test_execute_isolated_plugin_test_rolls_back_artifacts_when_provenance_commi
     original_persist = podman_module._persist_worker_provenance
     injected = False
 
-    def fail_once(path: Path, provenance: object, **updates: object) -> object:
+    def fail_once(
+        path: Path,
+        provenance: podman_module.WorkerExecutionProvenance,
+        **updates: object,
+    ) -> podman_module.WorkerExecutionProvenance:
         nonlocal injected
         should_fail = (
             failure_point == "publication_record" and bool(updates.get("published_artifacts"))
