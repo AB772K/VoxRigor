@@ -23,6 +23,8 @@ The current Windows Job Object implementation can query and enforce the limits r
 
 **Decision:** keep `open_file_limit` in the missing-controls list. Do not mark it satisfied by periodic sampling.
 
+The reviewed Win32 Job Object limit structures and documented notification classes contain no general process-handle-count limit. Job notifications are not enforcement: Microsoft documents that processes continue running after a notification threshold is exceeded. The `USERProcessHandleQuota` registry value is for USER objects and is not a substitute for a general process handle-table ceiling. Do not add an undocumented `NtSetInformationProcess` call or a global registry tweak to the production backend.
+
 ## Per-run writable storage
 
 ### NTFS per-user quotas
@@ -48,6 +50,25 @@ The quota controller is volume-scoped. Setting volume quota state or per-user en
 A fixed-capacity VHD/VHDX can provide a separate filesystem with a finite virtual capacity. It is a possible storage-isolation boundary, but attaching a virtual disk with `AttachVirtualDisk` requires `SE_MANAGE_VOLUME_PRIVILEGE`. The current AppContainer worker and normal unprivileged host path do not have that privilege.
 
 **Decision:** consider a fixed-size per-run virtual disk only behind a separately reviewed privileged host service. The service would need to create/attach the disk, apply a restrictive descriptor, expose only the mounted run volume to the worker, verify its effective capacity and cleanup/detach it after the Job Object stops. A dynamic disk alone should not be treated as a reservation of host backing storage; host-volume exhaustion and cleanup need separate controls. None of this is implemented or accepted.
+
+## Candidate alternative: disposable Hyper-V Linux guest per run
+
+The native AppContainer route has no documented general process-handle ceiling and the current package SID cannot be used for a per-run NTFS owner quota. The next candidate is therefore not another Windows Job Object tweak. It is an optional Hyper-V-hosted Linux worker, with one fresh VM and one fixed-size disk per run.
+
+The guest would run the existing Linux rootless-Podman worker so that the project can reuse its tested Linux-side enforcement:
+
+- `RLIMIT_NOFILE` for the worker process's open file descriptors (the Linux equivalent of the policy's per-process open-file ceiling);
+- cgroup v2 process, CPU and memory limits;
+- separately size-limited `/tmp` and `/output` tmpfs mounts;
+- a fixed-size, non-differencing VHDX for the guest's persistent writable backing store.
+
+The VM also receives a bounded virtual-processor/CPU maximum and static memory. These are outer VM ceilings, not replacements for the inner worker cgroup limits. The host broker must reserve the full fixed-disk allocation before boot and enforce an aggregate reservation budget for concurrent VMs. A dynamic/differencing VHDX is not accepted as proof that the host has reserved the configured backing storage. The live test must force guest `ENOSPC` while confirming a separate host sentinel remains writable.
+
+The only proposed host/guest data path is one registered Hyper-V socket service (`AF_HYPERV` on Windows and `AF_VSOCK` in the Linux guest). The host registers it during an administrator-controlled setup step. Runtime connections must be tied to the exact run's VM ID and service ID; wildcard VMID listeners, virtual NICs, shared folders, guest file-copy services and general host command interfaces are prohibited. The channel is still a security-sensitive protocol endpoint and requires strict framing, caps, fuzzing and explicit VM-identity checks.
+
+This is an architecture candidate only. It requires Windows Pro/Enterprise or a supported Windows Server Hyper-V host, hardware virtualization/SLAT, administrator provisioning, a minimal reviewed broker and a dedicated self-hosted Windows runner. WSL 2 is explicitly rejected as the isolation boundary: Microsoft's own security model says WSL is not a sandbox and same-user distributions can share the managed utility VM. Windows Sandbox is also not selected because its documented configuration does not expose the required general handle-count or hard per-run disk quota controls.
+
+See [ADR-0001: Hyper-V-isolated Linux workers](decisions/ADR-0001-hyperv-linux-worker.md) for the proposed lifecycle, privileged broker boundary, alternatives and live proof-of-concept acceptance tests. Until those gates pass, the AppContainer backend remains disabled and fail-closed; this proposal does not satisfy the Windows acceptance criteria.
 
 ## Required gates before Windows execution can be enabled
 
