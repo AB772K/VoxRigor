@@ -743,6 +743,14 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
                 supplied_environment,
                 job_limits_verified=job_limits_verified,
             )
+            if supplied_environment.get("VOXRIGOR_WORKER_TEMP_DIR") != expected_temp:
+                raise AssertionError(
+                    "the launcher did not receive the host's per-run temp directory"
+                )
+            if built.get("TEMP") != expected_temp or built.get("TMP") != expected_temp:
+                raise AssertionError(
+                    "the launcher did not map the per-run temp directory into TEMP/TMP"
+                )
             built_environments.append((dict(supplied_environment), dict(built)))
             return built
 
