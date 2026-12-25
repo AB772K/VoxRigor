@@ -47,6 +47,7 @@ _STILL_ACTIVE = 259
 _MAX_ENVIRONMENT_BLOCK_CHARS = 32_767
 _MAX_COMMAND_LINE_CHARS = 32_767
 _WINDOWS_JOB_LIMITS_VERIFIED_ENV = "VOXRIGOR_WINDOWS_JOB_LIMITS_VERIFIED"
+_WORKER_TEMP_DIRECTORY_ENV = "VOXRIGOR_WORKER_TEMP_DIR"
 
 
 class WindowsAppContainerProcessError(RuntimeError):
@@ -231,15 +232,27 @@ def _appcontainer_environment(
         "tmp",
         _WINDOWS_JOB_LIMITS_VERIFIED_ENV.casefold(),
     }
-    for key in environment:
+    worker_temp: str | None = None
+    result: dict[str, str] = {}
+    for key, value in environment.items():
         if not isinstance(key, str) or key.casefold() in reserved:
             raise ValueError(
                 "LOCALAPPDATA, TEMP, TMP and the Job Object verification marker "
                 "are reserved AppContainer environment entries"
             )
+        if key.casefold() == _WORKER_TEMP_DIRECTORY_ENV.casefold():
+            if (
+                not isinstance(value, str)
+                or not value
+                or "\\x00" in value
+                or not ntpath.isabs(value)
+            ):
+                raise ValueError("the per-run worker temp directory must be an absolute Windows path")
+            worker_temp = value
+            continue
+        result[key] = value
     local_data = profile.local_data_folder()
-    temporary = ntpath.join(local_data, "Temp")
-    result = dict(environment)
+    temporary = worker_temp or ntpath.join(local_data, "Temp")
     result.update(
         {
             "LOCALAPPDATA": local_data,
