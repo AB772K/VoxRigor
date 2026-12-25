@@ -1609,110 +1609,110 @@ def execute_isolated_plugin_test(
                     )
                 return response
 
-        stage = "worker_launch"
-        with backend.launch(spec) as session:
-            container_id = getattr(session, "container_id", None)
-            if container_id is not None:
+        staged_export: _StagedArtifactExport | None = None
+        try:
+            stage = "worker_launch"
+            with backend.launch(spec) as session:
+                container_id = getattr(session, "container_id", None)
+                if container_id is not None:
+                    provenance = _persist_worker_provenance(
+                        provenance_path,
+                        provenance,
+                        worker_container_id_sha256=hashlib.sha256(
+                            container_id.encode("utf-8")
+                        ).hexdigest(),
+                    )
+
+                stage = "protocol_handshake"
+                hello = session.receive(remaining())
+                if not isinstance(hello, WorkerHello):
+                    raise WorkerExecutionError("Worker did not send the protocol hello frame")
                 provenance = _persist_worker_provenance(
                     provenance_path,
                     provenance,
-                    worker_container_id_sha256=hashlib.sha256(
-                        container_id.encode("utf-8")
-                    ).hexdigest(),
+                    worker_protocol_version=hello.protocol_version,
+                    worker_version=hello.worker_version,
+                    plugin_api_version=hello.plugin_api_version,
+                )
+                if hello.plugin_api_version != "0.1":
+                    raise WorkerExecutionError("Worker plugin API version is unsupported")
+
+                stage = "plugin_description"
+                session.send(
+                    WorkerDescribeRequest(
+                        request_id=str(describe_id),
+                        plugin_id=spec.plugin_id,
+                        granted_permissions=spec.granted_permissions,
+                        limits=limits,
+                    )
+                )
+                description_message = session.receive(remaining())
+                if isinstance(description_message, WorkerFailure):
+                    raise WorkerExecutionError(
+                        f"Worker rejected plugin description "
+                        f"({description_message.code}): {description_message.message}"
+                    )
+                if not isinstance(description_message, WorkerDescribeResponse):
+                    raise WorkerExecutionError("Worker returned an unexpected description response")
+                description = description_message
+                if (
+                    description.request_id != str(describe_id)
+                    or description.metadata.plugin_id != spec.plugin_id
+                ):
+                    raise WorkerExecutionError("Worker description response did not match the request")
+                if description.metadata.api_version != hello.plugin_api_version:
+                    raise WorkerExecutionError("Worker and plugin API versions did not match")
+                if set(description.metadata.required_permissions) != set(spec.granted_permissions):
+                    raise WorkerExecutionError(
+                        "Worker plugin permissions did not match the host grants"
+                    )
+                if spec.test_id not in {item.test_id for item in description.tests}:
+                    raise WorkerExecutionError("Selected test is not registered by the isolated plugin")
+                provenance = _persist_worker_provenance(
+                    provenance_path,
+                    provenance,
+                    plugin_name=description.metadata.name,
+                    plugin_version=description.metadata.version,
+                    plugin_publisher=description.metadata.publisher,
                 )
 
-            stage = "protocol_handshake"
-            hello = session.receive(remaining())
-            if not isinstance(hello, WorkerHello):
-                raise WorkerExecutionError("Worker did not send the protocol hello frame")
-            provenance = _persist_worker_provenance(
-                provenance_path,
-                provenance,
-                worker_protocol_version=hello.protocol_version,
-                worker_version=hello.worker_version,
-                plugin_api_version=hello.plugin_api_version,
-            )
-            if hello.plugin_api_version != "0.1":
-                raise WorkerExecutionError("Worker plugin API version is unsupported")
+                stage = "plugin_execution"
+                session.send(
+                    WorkerExecuteRequest(
+                        request_id=str(execute_id),
+                        plugin_id=spec.plugin_id,
+                        test_id=spec.test_id,
+                        project_name=spec.project_name,
+                        staged_inputs=input_references,
+                        limits=limits,
+                    )
+                )
+                result_message = receive_execution_result(session)
+                if isinstance(result_message, WorkerFailure):
+                    raise WorkerExecutionError(
+                        f"Worker test failed ({result_message.code}): {result_message.message}"
+                    )
+                if not isinstance(result_message, WorkerExecuteResponse):
+                    raise WorkerExecutionError("Worker returned an unexpected test result")
+                result = result_message
+                if (
+                    result.request_id != str(execute_id)
+                    or result.plugin_id != spec.plugin_id
+                    or result.test_id != spec.test_id
+                ):
+                    raise WorkerExecutionError(
+                        "Worker result identifiers did not match the execution request"
+                    )
+                if not result.sample_accounting.is_reconciled():
+                    raise WorkerExecutionError("Worker result sample accounting does not reconcile")
+                provenance = _persist_worker_provenance(
+                    provenance_path,
+                    provenance,
+                    result_status=result.status.value,
+                    result_sha256=_worker_result_sha256(result),
+                    declared_artifacts=tuple(result.artifacts),
+                )
 
-            stage = "plugin_description"
-            session.send(
-                WorkerDescribeRequest(
-                    request_id=str(describe_id),
-                    plugin_id=spec.plugin_id,
-                    granted_permissions=spec.granted_permissions,
-                    limits=limits,
-                )
-            )
-            description_message = session.receive(remaining())
-            if isinstance(description_message, WorkerFailure):
-                raise WorkerExecutionError(
-                    f"Worker rejected plugin description "
-                    f"({description_message.code}): {description_message.message}"
-                )
-            if not isinstance(description_message, WorkerDescribeResponse):
-                raise WorkerExecutionError("Worker returned an unexpected description response")
-            description = description_message
-            if (
-                description.request_id != str(describe_id)
-                or description.metadata.plugin_id != spec.plugin_id
-            ):
-                raise WorkerExecutionError("Worker description response did not match the request")
-            if description.metadata.api_version != hello.plugin_api_version:
-                raise WorkerExecutionError("Worker and plugin API versions did not match")
-            if set(description.metadata.required_permissions) != set(spec.granted_permissions):
-                raise WorkerExecutionError(
-                    "Worker plugin permissions did not match the host grants"
-                )
-            if spec.test_id not in {item.test_id for item in description.tests}:
-                raise WorkerExecutionError("Selected test is not registered by the isolated plugin")
-            provenance = _persist_worker_provenance(
-                provenance_path,
-                provenance,
-                plugin_name=description.metadata.name,
-                plugin_version=description.metadata.version,
-                plugin_publisher=description.metadata.publisher,
-            )
-
-            stage = "plugin_execution"
-            session.send(
-                WorkerExecuteRequest(
-                    request_id=str(execute_id),
-                    plugin_id=spec.plugin_id,
-                    test_id=spec.test_id,
-                    project_name=spec.project_name,
-                    staged_inputs=input_references,
-                    limits=limits,
-                )
-            )
-            result_message = receive_execution_result(session)
-            if isinstance(result_message, WorkerFailure):
-                raise WorkerExecutionError(
-                    f"Worker test failed ({result_message.code}): {result_message.message}"
-                )
-            if not isinstance(result_message, WorkerExecuteResponse):
-                raise WorkerExecutionError("Worker returned an unexpected test result")
-            result = result_message
-            if (
-                result.request_id != str(execute_id)
-                or result.plugin_id != spec.plugin_id
-                or result.test_id != spec.test_id
-            ):
-                raise WorkerExecutionError(
-                    "Worker result identifiers did not match the execution request"
-                )
-            if not result.sample_accounting.is_reconciled():
-                raise WorkerExecutionError("Worker result sample accounting does not reconcile")
-            provenance = _persist_worker_provenance(
-                provenance_path,
-                provenance,
-                result_status=result.status.value,
-                result_sha256=_worker_result_sha256(result),
-                declared_artifacts=tuple(result.artifacts),
-            )
-
-            staged_export: _StagedArtifactExport | None = None
-            try:
                 # Podman's /output mount is tmpfs. Copy and validate declared files
                 # before shutdown unmounts that filesystem, but keep them private in
                 # a staging directory until the worker exits successfully.
@@ -1740,17 +1740,20 @@ def execute_isolated_plugin_test(
                         process_exit_code=exit_code,
                     )
 
-                artifacts = backend._publish_staged_artifacts(staged_export)
-                staged_export = None
-                provenance = _persist_worker_provenance(
-                    provenance_path,
-                    provenance,
-                    exit_code=exit_code,
-                    published_artifacts=tuple(item.reference for item in artifacts),
-                )
-            finally:
-                backend._discard_staged_artifacts(staged_export)
 
+
+            # The context manager has now confirmed container removal, process
+            # termination and reader-thread shutdown. Only now expose staged files.
+            artifacts = backend._publish_staged_artifacts(staged_export)
+            staged_export = None
+            provenance = _persist_worker_provenance(
+                provenance_path,
+                provenance,
+                exit_code=exit_code,
+                published_artifacts=tuple(item.reference for item in artifacts),
+            )
+        finally:
+            backend._discard_staged_artifacts(staged_export)
         provenance = _persist_worker_provenance(
             provenance_path,
             provenance,
