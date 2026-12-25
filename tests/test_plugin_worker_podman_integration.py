@@ -10,9 +10,11 @@ import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 
+from voxrigor.plugin_worker import podman as podman_module
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.podman import (
     PodmanBackendError,
@@ -20,6 +22,7 @@ from voxrigor.plugin_worker.podman import (
     WorkerCleanupError,
     WorkerExecutionCancelled,
     WorkerExecutionCrashedError,
+    WorkerExecutionError,
     WorkerExecutionOOMError,
     WorkerExecutionSpec,
     WorkerRuntimeLostError,
