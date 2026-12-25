@@ -133,7 +133,6 @@ def _arguments(tmp_path: Path, *, provenance: Path | None = None) -> list[str]:
     ]
 
 
-
 def _batch_arguments(
     tmp_path: Path, test_ids: list[str], provenance_paths: list[Path]
 ) -> list[str]:
