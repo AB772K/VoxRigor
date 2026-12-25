@@ -245,6 +245,7 @@ def test_isolated_batch_report_rejects_missing_or_nonterminal_provenance() -> No
             status="started",
             failure_type=None,
             failure_stage=None,
+            plugin_id="demo.voice",
             test_id="demo.voice.unfinished",
         ),
     )
