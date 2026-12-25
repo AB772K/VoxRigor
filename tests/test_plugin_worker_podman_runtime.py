@@ -1693,11 +1693,19 @@ def test_execute_isolated_plugin_test_does_not_publish_artifacts_when_session_cl
     assert fake.closed is True
 
 
-@pytest.mark.parametrize("failure_point", ["publication_record", "success_record"])
+@pytest.mark.parametrize(
+    ("failure_point", "fail_rollback"),
+    [
+        ("publication_record", False),
+        ("success_record", False),
+        ("publication_record", True),
+    ],
+)
 def test_execute_isolated_plugin_test_rolls_back_artifacts_when_provenance_commit_fails(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     failure_point: str,
+    fail_rollback: bool,
 ) -> None:
     backend = _backend()
     destination = tmp_path / "exports"
@@ -1774,6 +1782,11 @@ def test_execute_isolated_plugin_test_rolls_back_artifacts_when_provenance_commi
     )
     monkeypatch.setattr(backend, "launch", lambda _spec: fake)
     monkeypatch.setattr(backend, "_stage_artifacts", lambda *_args: staged_export)
+    if fail_rollback:
+        def reject_rollback(_staged: object) -> None:
+            raise WorkerCleanupError("simulated artifact rollback failure")
+
+        monkeypatch.setattr(backend, "_discard_staged_artifacts", reject_rollback)
 
     original_persist = podman_module._persist_worker_provenance
     injected = False
@@ -1795,7 +1808,7 @@ def test_execute_isolated_plugin_test_rolls_back_artifacts_when_provenance_commi
     monkeypatch.setattr(podman_module, "_persist_worker_provenance", fail_once)
     provenance_path = tmp_path / f"{failure_point}-rollback.json"
 
-    with pytest.raises(RuntimeError, match=f"simulated {failure_point}"):
+    with pytest.raises(RuntimeError, match=f"simulated {failure_point}") as captured:
         execute_isolated_plugin_test(
             backend,
             _artifact_spec(destination),
@@ -1805,12 +1818,19 @@ def test_execute_isolated_plugin_test_rolls_back_artifacts_when_provenance_commi
     assert injected is True
     assert fake.closed is True
     assert not stage_root.exists()
-    assert not final_root.exists()
-    assert list(destination.iterdir()) == []
-
     provenance = load_worker_execution_provenance(provenance_path)
     assert provenance.status == "failed"
     assert provenance.failure_stage == "worker_shutdown"
     assert provenance.failure_type == "RuntimeError"
     assert len(provenance.declared_artifacts) == 1
-    assert provenance.published_artifacts == ()
+    if fail_rollback:
+        assert final_root.is_dir()
+        assert len(provenance.published_artifacts) == 1
+        assert any(
+            "artifact rollback could not be confirmed" in note.lower()
+            for note in captured.value.__notes__
+        )
+    else:
+        assert not final_root.exists()
+        assert list(destination.iterdir()) == []
+        assert provenance.published_artifacts == ()
