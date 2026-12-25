@@ -647,8 +647,6 @@ def test_copy_staged_inputs_rejects_special_files_without_blocking(
         )
 
 
-
-
 def test_open_staged_input_uses_fallback_when_dir_fd_support_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
