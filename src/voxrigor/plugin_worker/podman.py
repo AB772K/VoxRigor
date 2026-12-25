@@ -1714,8 +1714,8 @@ def execute_isolated_plugin_test(
                 )
 
                 # Podman's /output mount is tmpfs. Copy and validate declared files
-                # before shutdown unmounts that filesystem, but keep them private in
-                # a staging directory until the worker exits successfully.
+                # before shutdown unmounts that filesystem, but keep them private until
+                # host-confirmed container, process and reader-thread cleanup succeeds.
                 stage = "artifact_export"
                 if result.artifacts:
                     if container_id is None:
@@ -1739,8 +1739,6 @@ def execute_isolated_plugin_test(
                         "Isolated worker exited unexpectedly",
                         process_exit_code=exit_code,
                     )
-
-
 
             # The context manager has now confirmed container removal, process
             # termination and reader-thread shutdown. Only now expose staged files.
