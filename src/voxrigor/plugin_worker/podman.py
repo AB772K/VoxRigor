@@ -1343,7 +1343,7 @@ class RootlessPodmanBackend:
                             "The isolated worker was OOM-killed during artifact export.",
                             exit_code=state.exit_code,
                         )
-                    if state.exit_code not in (None, 0):
+                    if state.exit_code is not None and state.exit_code != 0:
                         raise WorkerExecutionCrashedError(
                             "The isolated worker exited during artifact export.",
                             exit_code=state.exit_code,
