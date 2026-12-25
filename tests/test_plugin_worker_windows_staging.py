@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from voxrigor.plugin_worker import windows_staging
+from voxrigor.plugin_worker import windows_process, windows_staging
 from voxrigor.plugin_worker.isolation import IsolationPolicy
 from voxrigor.plugin_worker.protocol import StagedInputReference
 from voxrigor.plugin_worker.windows_appcontainer import WindowsAppContainerProfile
@@ -727,6 +727,30 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         staging = WindowsAppContainerStaging(profile)
         python_executable = staging.stage_python_runtime("demo.voice")
         environment = staging.layout.worker_environment()
+        expected_temp = str(staging.temp)
+        assert environment["VOXRIGOR_WORKER_TEMP_DIR"] == expected_temp
+        original_environment_builder = windows_process._appcontainer_environment
+        built_environments: list[tuple[dict[str, str], dict[str, str]]] = []
+
+        def capture_worker_environment(
+            selected_profile: WindowsAppContainerProfile,
+            supplied_environment: dict[str, str],
+            *,
+            job_limits_verified: bool = False,
+        ) -> dict[str, str]:
+            built = original_environment_builder(
+                selected_profile,
+                supplied_environment,
+                job_limits_verified=job_limits_verified,
+            )
+            built_environments.append((dict(supplied_environment), dict(built)))
+            return built
+
+        monkeypatch.setattr(
+            windows_process,
+            "_appcontainer_environment",
+            capture_worker_environment,
+        )
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
@@ -782,6 +806,12 @@ def test_native_appcontainer_runs_copied_python_runtime_and_plugin_source(
         )
         assert "plugin-runtime-ok" in stdout, stderr
         assert "network-denied" in stdout, stdout
+        assert built_environments, "the process launcher did not build a worker environment"
+        supplied_environment, launched_environment = built_environments[0]
+        assert supplied_environment["VOXRIGOR_WORKER_TEMP_DIR"] == expected_temp
+        assert launched_environment["TEMP"] == expected_temp
+        assert launched_environment["TMP"] == expected_temp
+        assert "VOXRIGOR_WORKER_TEMP_DIR" not in launched_environment
 
         child_marker = staging.output / "child-survived.txt"
         child_code = (
