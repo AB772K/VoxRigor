@@ -1097,7 +1097,7 @@ class RootlessPodmanBackend:
 
     @staticmethod
     def _open_staged_input(path: Path) -> BinaryIO:
-        """Open a resolved input without following a final or traversed symlink."""
+        """Open the original absolute input path without following any symlink."""
 
         no_follow = getattr(os, "O_NOFOLLOW", 0)
         close_on_exec = getattr(os, "O_CLOEXEC", 0)
@@ -1156,12 +1156,11 @@ class RootlessPodmanBackend:
                 for component in (absolute, *absolute.parents):
                     if component.is_symlink():
                         raise WorkerExecutionError("Symlinked staged input paths are not permitted")
-                resolved = absolute.resolve(strict=True)
                 destination = root / reference.input_id
                 digest = hashlib.sha256()
                 copied = 0
                 try:
-                    source_stream = RootlessPodmanBackend._open_staged_input(resolved)
+                    source_stream = RootlessPodmanBackend._open_staged_input(absolute)
                 except OSError as exc:
                     raise WorkerExecutionError(
                         "Could not safely open staged input without following links"
