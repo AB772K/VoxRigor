@@ -119,7 +119,7 @@ Residual risks must be listed in every relevant report and project release notes
 
 ### Publisher-signature decision for experimental plugin API 0.1
 
-Cryptographic publisher signatures are **not a Phase 7.0.1 requirement** under the current operator-managed distribution model. This decision is limited to the experimental plugin API 0.1:
+Cryptographic publisher signatures are **not required for Phase 7's experimental plugin API 0.1** under the current operator-managed distribution model:
 
 - VoxRigor has no public plugin catalog, remote plugin installer, automatic package-update channel or unattended plugin deployment.
 - An operator installs and reviews plugin distributions out of band, explicitly enables plugin IDs in the separate allow-list, and selects an immutable digest-pinned worker image for isolated execution.
