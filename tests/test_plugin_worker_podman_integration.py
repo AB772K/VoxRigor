@@ -898,9 +898,7 @@ def test_real_rootless_worker_batch_cli_runs_fresh_workers_and_links_child_prove
     ]
     assert all(item.run_id == report.run_id for item in report.results)
 
-    child_provenance = [
-        load_worker_execution_provenance(path) for path in provenance_paths
-    ]
+    child_provenance = [load_worker_execution_provenance(path) for path in provenance_paths]
     child_run_ids = [record.run_id for record in child_provenance]
     assert len(set(child_run_ids)) == 2
     assert report.run_id not in child_run_ids
