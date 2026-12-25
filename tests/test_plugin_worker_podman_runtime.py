@@ -1601,6 +1601,32 @@ def test_execute_isolated_plugin_test_does_not_publish_artifacts_when_session_cl
             self.container_id = "test-container"
 
         def send(self, message: object) -> None:
+            if isinstance(message, WorkerDescribeRequest):
+                self.sent.append(message)
+                self.responses.append(
+                    WorkerDescribeResponse(
+                        request_id=message.request_id,
+                        metadata=PluginMetadata(
+                            plugin_id=message.plugin_id,
+                            name="Demo artifact plugin",
+                            version="0.1.0",
+                            api_version=PLUGIN_API_VERSION,
+                            publisher="VoxRigor worker tests",
+                            description="Metadata used by the artifact cleanup regression.",
+                            required_permissions=[PluginPermission.FILESYSTEM_WRITE],
+                        ),
+                        tests=[
+                            Descriptor(
+                                test_id=f"{message.plugin_id}.write-export",
+                                version="0.1.0",
+                                name="Write artifact",
+                                category="worker_test",
+                                description="Produces a declared artifact for cleanup testing.",
+                            )
+                        ],
+                    )
+                )
+                return
             if isinstance(message, WorkerExecuteRequest):
                 self.sent.append(message)
                 self.responses.append(
