@@ -49,3 +49,48 @@ A blocked result identifies one or more unmet required host prerequisites. Resol
 ## Explicit safety boundary
 
 The probe is read-only. It does not create VMs or disks and does not execute plugin code. A green workflow does not satisfy any of the two open Phase 7 Windows acceptance criteria. Those criteria remain open until the full backend and external adversarial acceptance suite pass on the dedicated Hyper-V host.
+
+## Candidate-host checks before runner registration
+
+Run these read-only commands in an elevated PowerShell window on the candidate host:
+
+```powershell
+Get-ComputerInfo |
+    Select-Object WindowsProductName, WindowsVersion, OsBuildNumber
+
+Get-CimInstance -ClassName Win32_Processor |
+    Select-Object Name, VirtualizationFirmwareEnabled,
+        SecondLevelAddressTranslationExtensions, VMMonitorModeExtensions
+
+Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All
+
+Get-Service -Name vmms -ErrorAction SilentlyContinue
+```
+
+Use the full host-preflight script as the authoritative eligibility check; the commands above are only a quick inventory. If the Hyper-V feature is not installed, a host administrator must decide whether to enable it and reboot. The workflow and probe do not make that change. Do not attempt to enable Hyper-V on an unsupported Windows edition.
+
+## Register the GitHub Actions runner
+
+1. Confirm the candidate is a dedicated supported Hyper-V host, not a shared build machine or an ordinary workstation used for unrelated workloads.
+2. In the repository, open **Settings → Actions → Runners → New self-hosted runner**.
+3. Select the host OS and architecture, then follow the exact download and configuration commands GitHub displays for this repository. Registration tokens are temporary credentials: do not paste them into issues, pull requests, chat messages, logs or evidence artifacts.
+4. During runner configuration, add the custom label `voxrigor-hyperv`. GitHub supplies the standard `self-hosted` and `windows` labels automatically. The host-preflight workflow requires all three labels.
+5. Run the runner as a dedicated, administrator-controlled service identity. The read-only probe checks that its process is elevated. Do not use the plugin worker identity for host administration; plugin code must never run under the runner's privileged host identity.
+6. Keep this runner isolated from untrusted pull-request workloads. A self-hosted runner is a host with access to its local resources; do not attach it to workflows that execute arbitrary contributor code.
+
+The runner must be online before the workflow is dispatched. If it does not appear as an available runner with all required labels, the job will remain queued or be unable to start; that is a runner-registration problem, not a host-preflight result.
+
+## Run and retrieve the host-preflight artifact
+
+1. Open **Actions → Hyper-V POC host preflight**.
+2. Select **Run workflow**, choose the `main` branch, and dispatch it.
+3. Open the resulting run and wait for the **Read-only Hyper-V host eligibility** job to finish. The workflow has a ten-minute job timeout.
+4. Download the artifact named `hyperv-host-preflight` from the run's **Artifacts** section. It contains `hyperv-host-preflight.json`, including required check IDs, observed values and the probe's limitations.
+5. Preserve the original JSON file. Share that artifact with the project reviewer; redact only machine-identifying details if necessary, and do not remove check IDs, pass/fail values or required evidence fields.
+
+A green result means only that the host is eligible for the next POC step. It does not complete a Windows acceptance criterion. A blocked result should be resolved by the host administrator and the exact same workflow rerun; do not edit the evidence JSON to turn a failed check into a pass.
+
+## What happens after a passing host preflight
+
+The preflight artifact is the input to the engineering POC, not the finish line. The next work is to boot and attest the pinned guest, implement the narrow VM/disk lifecycle broker and run-bound Hyper-V socket service, then execute the live storage, identity, network-denial, IPC-fuzzing, concurrency and failure-recovery tests listed in [issue #64](https://github.com/AB772K/VoxRigor/issues/64). Both Phase 7 Windows acceptance items remain open until those external probes pass and their evidence is reviewed.
+
