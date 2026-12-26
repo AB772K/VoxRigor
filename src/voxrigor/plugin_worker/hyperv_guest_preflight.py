@@ -144,9 +144,11 @@ def _vsock_socket_available() -> tuple[bool, str]:
         connection = socket.socket(family, socket.SOCK_STREAM)
     except OSError as exc:
         return False, type(exc).__name__
-    finally:
-        if connection is not None:
+    if connection is not None:
+        try:
             connection.close()
+        except OSError as exc:
+            return False, f"AF_VSOCK socket close failed: {type(exc).__name__}"
     return True, "AF_VSOCK stream socket created successfully"
 
 
