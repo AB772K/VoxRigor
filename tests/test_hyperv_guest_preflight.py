@@ -185,3 +185,218 @@ def test_kernel_config_gzip_source_is_supported(tmp_path: Path) -> None:
         proc=proc, sys=tmp_path / "sys", boot=tmp_path / "boot", lib=tmp_path / "lib"
     )
     assert probe._kernel_config(roots, "test-kernel") == "CONFIG_VSOCKETS=y\n"
+
+
+def test_rootless_flag_parser_handles_nested_values_and_rejects_strings() -> None:
+    assert probe._rootless_flag({"Host": [{"security": {"ROOTLESS": True}}]}) is True
+    assert probe._rootless_flag({"host": {"security": {"rootless": False}}}) is False
+    assert probe._rootless_flag({"host": {"security": {"rootless": "true"}}}) is None
+    assert probe._rootless_flag({"host": {"security": {}}}) is None
+
+
+def test_kernel_config_falls_back_after_corrupt_proc_config(tmp_path: Path) -> None:
+    proc = tmp_path / "proc"
+    boot = tmp_path / "boot"
+    lib = tmp_path / "lib"
+    proc.mkdir()
+    boot.mkdir()
+    lib.mkdir()
+    (proc / "config.gz").write_bytes(b"not-a-gzip-stream")
+    (boot / "config-test-kernel").write_text("CONFIG_VSOCKETS=y\n", encoding="utf-8")
+    roots = probe.ProbeRoots(proc=proc, sys=tmp_path / "sys", boot=boot, lib=lib)
+
+    assert probe._kernel_config(roots, "test-kernel") == "CONFIG_VSOCKETS=y\n"
+
+
+def test_kernel_config_returns_none_when_no_config_source_exists(tmp_path: Path) -> None:
+    roots = probe.ProbeRoots(
+        proc=tmp_path / "proc",
+        sys=tmp_path / "sys",
+        boot=tmp_path / "boot",
+        lib=tmp_path / "lib",
+    )
+
+    assert probe._kernel_config(roots, "missing-kernel") is None
+    assert probe._kernel_option_enabled(
+        None,
+        "VSOCKETS",
+        roots=roots,
+        module_name="vsock",
+    ) is False
+
+
+def test_module_loaded_uses_proc_modules_fallback(tmp_path: Path) -> None:
+    roots = _roots(tmp_path)
+    (roots.proc / "modules").write_text(
+        "other_module 123 0 - Live 0x0\nhv_sock 456 1 - Live 0x0\n",
+        encoding="utf-8",
+    )
+
+    assert probe._module_loaded(roots, "hv_sock") is True
+    assert probe._module_loaded(roots, "missing_module") is False
+
+
+def test_kernel_option_rejects_missing_or_disabled_configuration(tmp_path: Path) -> None:
+    roots = _roots(tmp_path)
+
+    assert probe._kernel_option_enabled(
+        "CONFIG_VSOCKETS=n\n",
+        "VSOCKETS",
+        roots=roots,
+        module_name="vsock",
+    ) is False
+    assert probe._kernel_option_enabled(
+        "CONFIG_OTHER=y\n",
+        "VSOCKETS",
+        roots=roots,
+        module_name="vsock",
+    ) is False
+
+
+def test_vsock_probe_fails_when_python_has_no_vsock_family(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delattr(probe.socket, "AF_VSOCK", raising=False)
+
+    passed, detail = probe._vsock_socket_available()
+
+    assert passed is False
+    assert "does not expose" in detail
+
+
+def test_vsock_probe_fails_when_socket_creation_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(probe.socket, "AF_VSOCK", 40, raising=False)
+
+    def reject_socket(*_args: object) -> FakeSocket:
+        raise OSError("unsupported")
+
+    monkeypatch.setattr(probe.socket, "socket", reject_socket)
+
+    passed, detail = probe._vsock_socket_available()
+
+    assert passed is False
+    assert detail == "OSError"
+
+
+def test_vsock_probe_reports_socket_close_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class UnclosableSocket:
+        def close(self) -> None:
+            raise OSError("close failed")
+
+    monkeypatch.setattr(probe.socket, "AF_VSOCK", 40, raising=False)
+    monkeypatch.setattr(probe.socket, "socket", lambda *_args: UnclosableSocket())
+
+    passed, detail = probe._vsock_socket_available()
+
+    assert passed is False
+    assert detail == "AF_VSOCK socket close failed: OSError"
+
+
+def test_guest_preflight_fails_closed_for_missing_host_guest_prerequisites(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    roots = _roots(tmp_path)
+    _install_success_environment(monkeypatch)
+    (roots.sys / "bus" / "vmbus" / "devices" / "vmbus0").rmdir()
+    (roots.sys / "fs" / "cgroup" / "cgroup.controllers").unlink()
+    (roots.proc / "sys" / "user" / "max_user_namespaces").write_text(
+        "not-a-number\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(probe.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(probe, "_vsock_socket_available", lambda: (False, "unavailable"))
+
+    evidence = probe.collect_guest_preflight(roots, command_runner=_rootless_podman)
+
+    assert evidence["result"] == "blocked"
+    checks = {item["id"]: item for item in evidence["checks"]}
+    assert checks["hyperv_vmbus_present"]["passed"] is False
+    assert checks["cgroup_v2_worker_controllers"]["passed"] is False
+    assert checks["user_namespaces_enabled"]["observed"] == "max_user_namespaces=0"
+    assert checks["rootless_podman_runtime"]["observed"] == "binary=missing; rootless=None"
+
+
+def test_guest_preflight_handles_podman_command_failure_and_invalid_json(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    roots = _roots(tmp_path)
+    _install_success_environment(monkeypatch)
+
+    failed_command = probe.collect_guest_preflight(
+        roots,
+        command_runner=lambda _args: (1, "", "podman daemon unavailable"),
+    )
+    failed_check = next(
+        item for item in failed_command["checks"] if item["id"] == "rootless_podman_runtime"
+    )
+    assert "Podman info failed" in failed_check["detail"]
+
+    invalid_json = probe.collect_guest_preflight(
+        roots,
+        command_runner=lambda _args: (0, "{invalid", ""),
+    )
+    invalid_check = next(
+        item for item in invalid_json["checks"] if item["id"] == "rootless_podman_runtime"
+    )
+    assert invalid_check["detail"] == "Podman info did not return valid JSON."
+
+
+def test_run_command_returns_output_and_classifies_launch_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        probe.subprocess,
+        "run",
+        lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout="ok", stderr=""),
+    )
+    assert probe._run_command(("podman", "info")) == (0, "ok", "")
+
+    def unavailable(*_args: object, **_kwargs: object) -> None:
+        raise FileNotFoundError("missing")
+
+    monkeypatch.setattr(probe.subprocess, "run", unavailable)
+    assert probe._run_command(("missing-command",)) == (127, "", "FileNotFoundError")
+
+    def timed_out(*_args: object, **_kwargs: object) -> None:
+        raise probe.subprocess.TimeoutExpired(cmd="podman", timeout=15)
+
+    monkeypatch.setattr(probe.subprocess, "run", timed_out)
+    assert probe._run_command(("podman", "info")) == (127, "", "TimeoutExpired")
+
+
+@pytest.mark.parametrize(
+    ("ready", "expected_status"),
+    [(True, 0), (False, 1)],
+)
+def test_guest_preflight_cli_writes_json_evidence_and_returns_readiness(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ready: bool,
+    expected_status: int,
+) -> None:
+    evidence = {
+        "schema_version": 1,
+        "probe": "voxrigor.hyperv-linux-guest-preflight",
+        "required_checks_passed": ready,
+        "result": "ready-for-worker-bootstrap" if ready else "blocked",
+    }
+    monkeypatch.setattr(probe, "collect_guest_preflight", lambda: evidence)
+    output_path = tmp_path / "evidence" / "guest.json"
+
+    status = probe.main(("--evidence-path", str(output_path)))
+
+    assert status == expected_status
+    assert json.loads(output_path.read_text(encoding="utf-8")) == evidence
+    assert json.loads(capsys.readouterr().out) == evidence
+
+
+def test_read_text_returns_none_for_unreadable_or_missing_path(tmp_path: Path) -> None:
+    assert probe._read_text(tmp_path / "does-not-exist") is None
