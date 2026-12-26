@@ -460,9 +460,7 @@ def test_guest_preflight_fails_closed_when_vmbus_directory_cannot_be_listed(
     evidence = probe.collect_guest_preflight(roots, command_runner=_rootless_podman)
 
     assert evidence["result"] == "blocked"
-    vmbus_check = next(
-        item for item in evidence["checks"] if item["id"] == "hyperv_vmbus_present"
-    )
+    vmbus_check = next(item for item in evidence["checks"] if item["id"] == "hyperv_vmbus_present")
     assert vmbus_check["observed"] == "device_count=0"
     assert vmbus_check["passed"] is False
 
