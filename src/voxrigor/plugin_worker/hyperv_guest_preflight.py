@@ -233,13 +233,9 @@ def collect_guest_preflight(
                     and podman_cgroup_version == "v2"
                     and podman_seccomp_enabled is True
                 ):
-                    podman_detail = (
-                        "Podman confirms rootless mode, cgroups v2 and seccomp enabled."
-                    )
+                    podman_detail = "Podman confirms rootless mode, cgroups v2 and seccomp enabled."
                 else:
-                    podman_detail = (
-                        "Podman did not confirm all required rootless, cgroup v2 and seccomp controls."
-                    )
+                    podman_detail = "Podman did not confirm all required rootless, cgroup v2 and seccomp controls."
         else:
             podman_detail = f"Podman info failed: {stderr[:120] or return_code}"
 
