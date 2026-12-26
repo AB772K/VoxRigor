@@ -10,8 +10,8 @@ host, authenticate a Hyper-V socket peer, or execute third-party plugin code.
 from __future__ import annotations
 
 import argparse
-import gzip
 import getpass
+import gzip
 import json
 import os
 import platform
@@ -20,10 +20,11 @@ import shutil
 import socket
 import subprocess
 import sys
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any
 
 
 @dataclass(frozen=True)
