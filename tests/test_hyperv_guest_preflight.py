@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 import json
-import socket
-import subprocess
 from pathlib import Path
-from typing import Sequence
+from typing import Sequence, cast
 
 import pytest
 
@@ -74,7 +72,8 @@ def test_guest_preflight_accepts_required_guest_controls(
 
     assert evidence["result"] == "ready-for-worker-bootstrap"
     assert evidence["required_checks_passed"] is True
-    checks = {item["id"]: item["passed"] for item in evidence["checks"]}  # type: ignore[index,union-attr]
+    check_records = cast(list[dict[str, str | bool]], evidence["checks"])
+    checks = {str(item["id"]): bool(item["passed"]) for item in check_records}
     assert len(checks) == 8
     assert all(checks.values())
 
@@ -92,11 +91,8 @@ def test_guest_preflight_fails_closed_when_required_controls_are_missing(
     evidence = probe.collect_guest_preflight(roots, command_runner=_rootless_podman)
 
     assert evidence["result"] == "blocked"
-    failed = {
-        item["id"]
-        for item in evidence["checks"]  # type: ignore[union-attr]
-        if not item["passed"]
-    }
+    check_records = cast(list[dict[str, str | bool]], evidence["checks"])
+    failed = {str(item["id"]) for item in check_records if not bool(item["passed"])}
     assert {
         "kernel_vsock_support",
         "kernel_hyperv_vsock_support",
@@ -118,10 +114,8 @@ def test_guest_preflight_rejects_podman_when_rootless_is_not_confirmed(
     evidence = probe.collect_guest_preflight(roots, command_runner=rootful_podman)
 
     assert evidence["result"] == "blocked"
-    rootless_check = next(
-        item for item in evidence["checks"]  # type: ignore[union-attr]
-        if item["id"] == "rootless_podman_runtime"
-    )
+    check_records = cast(list[dict[str, str | bool]], evidence["checks"])
+    rootless_check = next(item for item in check_records if item["id"] == "rootless_podman_runtime")
     assert rootless_check["passed"] is False
 
 
@@ -136,10 +130,8 @@ def test_guest_preflight_requires_the_kernel_vsock_socket_family(
     evidence = probe.collect_guest_preflight(roots, command_runner=_rootless_podman)
 
     assert evidence["result"] == "blocked"
-    socket_check = next(
-        item for item in evidence["checks"]  # type: ignore[union-attr]
-        if item["id"] == "af_vsock_socket_available"
-    )
+    check_records = cast(list[dict[str, str | bool]], evidence["checks"])
+    socket_check = next(item for item in check_records if item["id"] == "af_vsock_socket_available")
     assert socket_check["passed"] is False
 
 
