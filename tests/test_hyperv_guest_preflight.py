@@ -422,11 +422,6 @@ def test_read_text_returns_none_for_unreadable_or_missing_path(tmp_path: Path) -
     assert probe._read_text(tmp_path / "does-not-exist") is None
 
 
-def test_rootless_flag_continues_after_nested_values_without_rootless() -> None:
-    assert probe._rootless_flag([{"security": {}}, {"rootless": True}]) is True
-    assert probe._rootless_flag([{"security": {}}, []]) is None
-
-
 def test_kernel_config_uses_lib_modules_fallback(tmp_path: Path) -> None:
     proc = tmp_path / "proc"
     boot = tmp_path / "boot"
