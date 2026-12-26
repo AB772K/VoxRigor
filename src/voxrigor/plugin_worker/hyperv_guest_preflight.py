@@ -179,7 +179,9 @@ def collect_guest_preflight(
 
     vmbus_devices = selected_roots.sys / "bus" / "vmbus" / "devices"
     try:
-        vmbus_device_count = sum(1 for _ in vmbus_devices.iterdir()) if vmbus_devices.is_dir() else 0
+        vmbus_device_count = (
+            sum(1 for _ in vmbus_devices.iterdir()) if vmbus_devices.is_dir() else 0
+        )
     except OSError:
         vmbus_device_count = 0
 
@@ -204,9 +206,7 @@ def collect_guest_preflight(
     podman_rootless: bool | None = None
     podman_detail = "Podman executable was not found."
     if podman_binary is not None:
-        return_code, stdout, stderr = command_runner(
-            (podman_binary, "info", "--format", "json")
-        )
+        return_code, stdout, stderr = command_runner((podman_binary, "info", "--format", "json"))
         if return_code == 0:
             try:
                 podman_rootless = _rootless_flag(json.loads(stdout))
@@ -240,9 +240,7 @@ def collect_guest_preflight(
             id="kernel_hyperv_vsock_support",
             passed=hyperv_vsock_enabled,
             observed=(
-                "CONFIG_HYPERV_VSOCKETS=enabled"
-                if hyperv_vsock_enabled
-                else "missing-or-disabled"
+                "CONFIG_HYPERV_VSOCKETS=enabled" if hyperv_vsock_enabled else "missing-or-disabled"
             ),
             detail="CONFIG_HYPERV_VSOCKETS must be built in or hv_sock must be loaded.",
         ),
@@ -256,8 +254,10 @@ def collect_guest_preflight(
             id="cgroup_v2_worker_controllers",
             passed=cgroup_v2_ready,
             observed=(
-                "available=" + ",".join(sorted(available_controllers))
-                + "; missing=" + ",".join(missing_controllers)
+                "available="
+                + ",".join(sorted(available_controllers))
+                + "; missing="
+                + ",".join(missing_controllers)
             ),
             detail="The unified cgroup v2 hierarchy must expose cpu, memory and pids controllers.",
         ),
