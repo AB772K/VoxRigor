@@ -93,7 +93,11 @@ def _module_loaded(roots: ProbeRoots, module_name: str) -> bool:
     if (roots.sys / "module" / module_name).is_dir():
         return True
     modules = _read_text(roots.proc / "modules") or ""
-    return any(line.split(maxsplit=1)[0] == module_name for line in modules.splitlines() if line)
+    return any(
+        parts and parts[0] == module_name
+        for line in modules.splitlines()
+        if (parts := line.split())
+    )
 
 
 def _kernel_option_enabled(
