@@ -117,20 +117,20 @@ def _kernel_option_enabled(
     return value == "y" or _module_loaded(roots, module_name)
 
 
-def _rootless_flag(value: object) -> bool | None:
-    """Find Podman's boolean rootless flag without accepting string lookalikes."""
+def _podman_host_info(value: object) -> dict[str, Any] | None:
+    """Find Podman's host object without accepting unrelated nested security flags."""
 
     if isinstance(value, dict):
         for key, child in value.items():
-            if str(key).lower() == "rootless" and isinstance(child, bool):
+            if str(key).lower() == "host" and isinstance(child, dict):
                 return child
         for child in value.values():
-            found = _rootless_flag(child)
+            found = _podman_host_info(child)
             if found is not None:
                 return found
     elif isinstance(value, list):
         for child in value:
-            found = _rootless_flag(child)
+            found = _podman_host_info(child)
             if found is not None:
                 return found
     return None
@@ -204,20 +204,38 @@ def collect_guest_preflight(
 
     podman_binary = shutil.which("podman")
     podman_rootless: bool | None = None
+    podman_cgroup_version: str | None = None
+    podman_seccomp_enabled: bool | None = None
     podman_detail = "Podman executable was not found."
     if podman_binary is not None:
         return_code, stdout, stderr = command_runner((podman_binary, "info", "--format", "json"))
         if return_code == 0:
             try:
-                podman_rootless = _rootless_flag(json.loads(stdout))
+                podman_document = json.loads(stdout)
             except json.JSONDecodeError:
                 podman_detail = "Podman info did not return valid JSON."
             else:
-                podman_detail = (
-                    "Podman reports rootless mode."
-                    if podman_rootless is True
-                    else "Podman did not confirm rootless mode."
-                )
+                podman_host = _podman_host_info(podman_document)
+                if podman_host is not None:
+                    cgroup_version = podman_host.get("cgroupVersion")
+                    if isinstance(cgroup_version, str):
+                        podman_cgroup_version = cgroup_version
+                    security = podman_host.get("security")
+                    if isinstance(security, dict):
+                        rootless = security.get("rootless")
+                        seccomp_enabled = security.get("seccompEnabled")
+                        if isinstance(rootless, bool):
+                            podman_rootless = rootless
+                        if isinstance(seccomp_enabled, bool):
+                            podman_seccomp_enabled = seccomp_enabled
+                if (
+                    podman_rootless is True
+                    and podman_cgroup_version == "v2"
+                    and podman_seccomp_enabled is True
+                ):
+                    podman_detail = "Podman confirms rootless mode, cgroups v2 and seccomp enabled."
+                else:
+                    podman_detail = "Podman did not confirm all required rootless, cgroup v2 and seccomp controls."
         else:
             podman_detail = f"Podman info failed: {stderr[:120] or return_code}"
 
@@ -278,6 +296,18 @@ def collect_guest_preflight(
             passed=podman_binary is not None and podman_rootless is True,
             observed=f"binary={podman_binary or 'missing'}; rootless={podman_rootless}",
             detail=podman_detail,
+        ),
+        ProbeCheck(
+            id="rootless_podman_cgroup_v2",
+            passed=podman_cgroup_version == "v2",
+            observed=f"cgroup_version={podman_cgroup_version}",
+            detail="Podman must report cgroupVersion=v2 for worker resource enforcement.",
+        ),
+        ProbeCheck(
+            id="rootless_podman_seccomp",
+            passed=podman_seccomp_enabled is True,
+            observed=f"seccomp_enabled={podman_seccomp_enabled}",
+            detail="Podman must report seccomp enabled before worker bootstrap.",
         ),
     ]
 
