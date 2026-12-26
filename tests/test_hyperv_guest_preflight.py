@@ -409,3 +409,93 @@ def test_guest_preflight_cli_writes_json_evidence_and_returns_readiness(
 
 def test_read_text_returns_none_for_unreadable_or_missing_path(tmp_path: Path) -> None:
     assert probe._read_text(tmp_path / "does-not-exist") is None
+
+
+def test_rootless_flag_continues_after_nested_values_without_rootless() -> None:
+    assert probe._rootless_flag([{"security": {}}, {"rootless": True}]) is True
+    assert probe._rootless_flag([{"security": {}}, []]) is None
+
+
+def test_kernel_config_uses_lib_modules_fallback(tmp_path: Path) -> None:
+    proc = tmp_path / "proc"
+    boot = tmp_path / "boot"
+    lib = tmp_path / "lib"
+    proc.mkdir()
+    boot.mkdir()
+    config_path = lib / "modules" / "test-kernel" / "build"
+    config_path.mkdir(parents=True)
+    (config_path / ".config").write_text("CONFIG_HYPERV_VSOCKETS=y\n", encoding="utf-8")
+    roots = probe.ProbeRoots(proc=proc, sys=tmp_path / "sys", boot=boot, lib=lib)
+
+    assert probe._kernel_config(roots, "test-kernel") == "CONFIG_HYPERV_VSOCKETS=y\n"
+
+
+def test_vsock_probe_treats_missing_socket_object_as_available(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(probe.socket, "AF_VSOCK", 40, raising=False)
+    monkeypatch.setattr(probe.socket, "socket", lambda *_args: None)
+
+    passed, detail = probe._vsock_socket_available()
+
+    assert passed is True
+    assert detail == "AF_VSOCK stream socket created successfully"
+
+
+def test_guest_preflight_fails_closed_when_vmbus_directory_cannot_be_listed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    roots = _roots(tmp_path)
+    _install_success_environment(monkeypatch)
+    vmbus_path = roots.sys / "bus" / "vmbus" / "devices"
+    original_iterdir = Path.iterdir
+
+    def guarded_iterdir(path: Path):
+        if path == vmbus_path:
+            raise OSError("VMBus sysfs unavailable")
+        return original_iterdir(path)
+
+    monkeypatch.setattr(Path, "iterdir", guarded_iterdir)
+    evidence = probe.collect_guest_preflight(roots, command_runner=_rootless_podman)
+
+    assert evidence["result"] == "blocked"
+    vmbus_check = next(
+        item for item in evidence["checks"] if item["id"] == "hyperv_vmbus_present"
+    )
+    assert vmbus_check["observed"] == "device_count=0"
+    assert vmbus_check["passed"] is False
+
+
+def test_guest_preflight_fails_closed_when_effective_uid_api_is_unavailable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    roots = _roots(tmp_path)
+    _install_success_environment(monkeypatch)
+    monkeypatch.delattr(probe.os, "geteuid", raising=False)
+
+    evidence = probe.collect_guest_preflight(roots, command_runner=_rootless_podman)
+
+    assert evidence["result"] == "blocked"
+    identity_check = next(
+        item for item in evidence["checks"] if item["id"] == "non_root_execution_identity"
+    )
+    assert identity_check["observed"] == "effective_uid=None"
+    assert identity_check["passed"] is False
+
+
+def test_guest_preflight_cli_without_evidence_path(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    evidence = {
+        "schema_version": 1,
+        "probe": "voxrigor.hyperv-linux-guest-preflight",
+        "required_checks_passed": True,
+        "result": "ready-for-worker-bootstrap",
+    }
+    monkeypatch.setattr(probe, "collect_guest_preflight", lambda: evidence)
+
+    assert probe.main(()) == 0
+    assert json.loads(capsys.readouterr().out) == evidence
