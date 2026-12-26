@@ -36,7 +36,7 @@ After the administrator boots the pinned Linux guest, run the guest check as the
 python -m voxrigor.plugin_worker.hyperv_guest_preflight --evidence-path guest-preflight.json
 ```
 
-The command verifies that the guest exposes Hyper-V VMBus devices, the running kernel has `CONFIG_VSOCKETS` and `CONFIG_HYPERV_VSOCKETS` enabled (or the corresponding modules loaded), Python can create an `AF_VSOCK` socket, cgroup v2 exposes `cpu`, `memory` and `pids`, user namespaces are enabled, and Podman confirms rootless mode. A non-zero exit means the guest is not ready for worker bootstrap.
+The command verifies that the guest exposes Hyper-V VMBus devices, the running kernel has `CONFIG_VSOCKETS` and `CONFIG_HYPERV_VSOCKETS` enabled (or the corresponding modules loaded), Python can create an `AF_VSOCK` socket, cgroup v2 exposes `cpu`, `memory` and `pids`, user namespaces are enabled, and Podman explicitly reports rootless mode, cgroup v2 and seccomp enabled. It reads the `host.cgroupVersion` and `host.security.seccompEnabled` fields from Podman's JSON output; a missing, malformed or weaker runtime report fails closed. A non-zero exit means the guest is not ready for worker bootstrap.
 
 This report is deliberately not a host-security attestation. It does not prove the VM ID, Generation 2/Secure Boot, no virtual NICs or shares, fixed VHDX allocation, host reservation budget, service-ID binding, peer authentication, IPC caps, or cleanup. Those remain separate host-side and live adversarial tests.
 
