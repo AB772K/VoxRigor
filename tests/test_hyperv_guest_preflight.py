@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import runpy
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -200,7 +201,9 @@ def test_kernel_config_gzip_source_is_supported(tmp_path: Path) -> None:
 
 def test_podman_host_parser_handles_nested_host_object_and_rejects_unrelated_flags() -> None:
     host = {"cgroupVersion": "v2", "security": {"rootless": True}}
-    assert probe._podman_host_info({"Envelope": [{"Host": host}]}) == host
+    assert probe._podman_host_info(
+        {"Envelope": [{"security": {}}, {"Wrapper": {"Host": host}}]}
+    ) == host
     assert probe._podman_host_info({"security": {"rootless": True}}) is None
     assert probe._podman_host_info({"host": "not-an-object"}) is None
 
@@ -563,3 +566,50 @@ def test_guest_preflight_does_not_accept_rootless_flag_outside_podman_host_objec
     assert checks["rootless_podman_runtime"]["passed"] is False
     assert checks["rootless_podman_cgroup_v2"]["passed"] is False
     assert checks["rootless_podman_seccomp"]["passed"] is False
+
+
+@pytest.mark.parametrize(
+    "security",
+    [
+        {"rootless": "true", "seccompEnabled": "true"},
+        None,
+        "not-an-object",
+    ],
+)
+def test_guest_preflight_rejects_non_boolean_or_missing_podman_security_fields(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    security: object,
+) -> None:
+    roots = _roots(tmp_path)
+    _install_success_environment(monkeypatch)
+
+    def malformed_security(_arguments: Sequence[str]) -> tuple[int, str, str]:
+        return (
+            0,
+            json.dumps({"host": {"cgroupVersion": "v2", "security": security}}),
+            "",
+        )
+
+    evidence = probe.collect_guest_preflight(roots, command_runner=malformed_security)
+
+    assert evidence["result"] == "blocked"
+    checks = {item["id"]: item for item in evidence["checks"]}
+    assert checks["rootless_podman_runtime"]["passed"] is False
+    assert checks["rootless_podman_seccomp"]["passed"] is False
+
+
+def test_guest_preflight_module_entrypoint_exits_with_blocked_status(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(probe.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(probe.sys, "argv", ["hyperv_guest_preflight"])
+
+    with pytest.raises(SystemExit) as error:
+        runpy.run_module(probe.__name__, run_name="__main__")
+
+    assert error.value.code == 1
+    evidence = json.loads(capsys.readouterr().out)
+    assert evidence["probe"] == "voxrigor.hyperv-linux-guest-preflight"
+    assert evidence["result"] == "blocked"
