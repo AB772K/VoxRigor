@@ -200,7 +200,7 @@ def test_kernel_config_gzip_source_is_supported(tmp_path: Path) -> None:
 
 def test_podman_host_parser_handles_nested_host_object_and_rejects_unrelated_flags() -> None:
     host = {"cgroupVersion": "v2", "security": {"rootless": True}}
-    assert probe._podman_host_info({"Host": [host]}) == host
+    assert probe._podman_host_info({"Envelope": [{"Host": host}]}) == host
     assert probe._podman_host_info({"security": {"rootless": True}}) is None
     assert probe._podman_host_info({"host": "not-an-object"}) is None
 
