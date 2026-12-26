@@ -217,12 +217,15 @@ def test_kernel_config_returns_none_when_no_config_source_exists(tmp_path: Path)
     )
 
     assert probe._kernel_config(roots, "missing-kernel") is None
-    assert probe._kernel_option_enabled(
-        None,
-        "VSOCKETS",
-        roots=roots,
-        module_name="vsock",
-    ) is False
+    assert (
+        probe._kernel_option_enabled(
+            None,
+            "VSOCKETS",
+            roots=roots,
+            module_name="vsock",
+        )
+        is False
+    )
 
 
 def test_module_loaded_uses_proc_modules_fallback(tmp_path: Path) -> None:
@@ -239,18 +242,24 @@ def test_module_loaded_uses_proc_modules_fallback(tmp_path: Path) -> None:
 def test_kernel_option_rejects_missing_or_disabled_configuration(tmp_path: Path) -> None:
     roots = _roots(tmp_path)
 
-    assert probe._kernel_option_enabled(
-        "CONFIG_VSOCKETS=n\n",
-        "VSOCKETS",
-        roots=roots,
-        module_name="vsock",
-    ) is False
-    assert probe._kernel_option_enabled(
-        "CONFIG_OTHER=y\n",
-        "VSOCKETS",
-        roots=roots,
-        module_name="vsock",
-    ) is False
+    assert (
+        probe._kernel_option_enabled(
+            "CONFIG_VSOCKETS=n\n",
+            "VSOCKETS",
+            roots=roots,
+            module_name="vsock",
+        )
+        is False
+    )
+    assert (
+        probe._kernel_option_enabled(
+            "CONFIG_OTHER=y\n",
+            "VSOCKETS",
+            roots=roots,
+            module_name="vsock",
+        )
+        is False
+    )
 
 
 def test_vsock_probe_fails_when_python_has_no_vsock_family(
