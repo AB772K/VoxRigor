@@ -58,7 +58,18 @@ def _rootless_podman(
     arguments: Sequence[str],
 ) -> tuple[int, str, str]:
     assert tuple(arguments) == ("/usr/bin/podman", "info", "--format", "json")
-    return 0, json.dumps({"host": {"security": {"rootless": True}}}), ""
+    return (
+        0,
+        json.dumps(
+            {
+                "host": {
+                    "cgroupVersion": "v2",
+                    "security": {"rootless": True, "seccompEnabled": True},
+                }
+            }
+        ),
+        "",
+    )
 
 
 def test_guest_preflight_accepts_required_guest_controls(
@@ -73,7 +84,7 @@ def test_guest_preflight_accepts_required_guest_controls(
     assert evidence["result"] == "ready-for-worker-bootstrap"
     assert evidence["required_checks_passed"] is True
     checks = {item["id"]: item["passed"] for item in evidence["checks"]}
-    assert len(checks) == 8
+    assert len(checks) == 10
     assert all(checks.values())
 
 
@@ -187,11 +198,11 @@ def test_kernel_config_gzip_source_is_supported(tmp_path: Path) -> None:
     assert probe._kernel_config(roots, "test-kernel") == "CONFIG_VSOCKETS=y\n"
 
 
-def test_rootless_flag_parser_handles_nested_values_and_rejects_strings() -> None:
-    assert probe._rootless_flag({"Host": [{"security": {"ROOTLESS": True}}]}) is True
-    assert probe._rootless_flag({"host": {"security": {"rootless": False}}}) is False
-    assert probe._rootless_flag({"host": {"security": {"rootless": "true"}}}) is None
-    assert probe._rootless_flag({"host": {"security": {}}}) is None
+def test_podman_host_parser_handles_nested_host_object_and_rejects_unrelated_flags() -> None:
+    host = {"cgroupVersion": "v2", "security": {"rootless": True}}
+    assert probe._podman_host_info({"Host": [host]}) == host
+    assert probe._podman_host_info({"security": {"rootless": True}}) is None
+    assert probe._podman_host_info({"host": "not-an-object"}) is None
 
 
 def test_kernel_config_falls_back_after_corrupt_proc_config(tmp_path: Path) -> None:
@@ -497,3 +508,63 @@ def test_guest_preflight_cli_without_evidence_path(
 
     assert probe.main(()) == 0
     assert json.loads(capsys.readouterr().out) == evidence
+
+
+@pytest.mark.parametrize(
+    ("cgroup_version", "seccomp_enabled", "failed_check"),
+    [
+        ("v1", True, "rootless_podman_cgroup_v2"),
+        ("v2", False, "rootless_podman_seccomp"),
+    ],
+)
+def test_guest_preflight_rejects_inadequate_podman_runtime_controls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    cgroup_version: str,
+    seccomp_enabled: bool,
+    failed_check: str,
+) -> None:
+    roots = _roots(tmp_path)
+    _install_success_environment(monkeypatch)
+
+    def incomplete_podman(_arguments: Sequence[str]) -> tuple[int, str, str]:
+        return (
+            0,
+            json.dumps(
+                {
+                    "host": {
+                        "cgroupVersion": cgroup_version,
+                        "security": {
+                            "rootless": True,
+                            "seccompEnabled": seccomp_enabled,
+                        },
+                    }
+                }
+            ),
+            "",
+        )
+
+    evidence = probe.collect_guest_preflight(roots, command_runner=incomplete_podman)
+
+    assert evidence["result"] == "blocked"
+    checks = {item["id"]: item for item in evidence["checks"]}
+    assert checks[failed_check]["passed"] is False
+
+
+def test_guest_preflight_does_not_accept_rootless_flag_outside_podman_host_object(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    roots = _roots(tmp_path)
+    _install_success_environment(monkeypatch)
+
+    def unrelated_rootless_flag(_arguments: Sequence[str]) -> tuple[int, str, str]:
+        return 0, json.dumps({"security": {"rootless": True}, "cgroupVersion": "v2"}), ""
+
+    evidence = probe.collect_guest_preflight(roots, command_runner=unrelated_rootless_flag)
+
+    assert evidence["result"] == "blocked"
+    checks = {item["id"]: item for item in evidence["checks"]}
+    assert checks["rootless_podman_runtime"]["passed"] is False
+    assert checks["rootless_podman_cgroup_v2"]["passed"] is False
+    assert checks["rootless_podman_seccomp"]["passed"] is False
