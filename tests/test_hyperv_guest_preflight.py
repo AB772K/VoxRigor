@@ -181,5 +181,7 @@ def test_kernel_config_gzip_source_is_supported(tmp_path: Path) -> None:
     with gzip.open(proc / "config.gz", "wt", encoding="utf-8") as stream:
         stream.write("CONFIG_VSOCKETS=y\n")
 
-    roots = probe.ProbeRoots(proc=proc, sys=tmp_path / "sys", boot=tmp_path / "boot", lib=tmp_path / "lib")
+    roots = probe.ProbeRoots(
+        proc=proc, sys=tmp_path / "sys", boot=tmp_path / "boot", lib=tmp_path / "lib"
+    )
     assert probe._kernel_config(roots, "test-kernel") == "CONFIG_VSOCKETS=y\n"
