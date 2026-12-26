@@ -23,7 +23,7 @@ import sys
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable, Sequence
+from typing import Any, Callable, Sequence
 
 
 @dataclass(frozen=True)
@@ -154,7 +154,7 @@ def collect_guest_preflight(
     roots: ProbeRoots | None = None,
     *,
     command_runner: CommandRunner = _run_command,
-) -> dict[str, object]:
+) -> dict[str, Any]:
     """Collect read-only guest evidence; all required controls fail closed."""
 
     selected_roots = roots or ProbeRoots()
