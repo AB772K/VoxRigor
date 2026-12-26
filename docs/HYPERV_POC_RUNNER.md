@@ -28,6 +28,18 @@ The workflow is manual-only, checks out main, and runs scripts/windows/Test-Hype
 
 The script checks the Windows edition/build, elevated execution context, firmware virtualization, SLAT, VM monitor extensions, Hyper-V feature state, management cmdlets, VMMS service, active hypervisor and Get-VMHost access. It also records non-gating memory and fixed-volume inventory.
 
+## Linux guest prerequisite check
+
+After the administrator boots the pinned Linux guest, run the guest check as the dedicated non-root worker account (not as root):
+
+```bash
+python -m voxrigor.plugin_worker.hyperv_guest_preflight --evidence-path guest-preflight.json
+```
+
+The command verifies that the guest exposes Hyper-V VMBus devices, the running kernel has `CONFIG_VSOCKETS` and `CONFIG_HYPERV_VSOCKETS` enabled (or the corresponding modules loaded), Python can create an `AF_VSOCK` socket, cgroup v2 exposes `cpu`, `memory` and `pids`, user namespaces are enabled, and Podman confirms rootless mode. A non-zero exit means the guest is not ready for worker bootstrap.
+
+This report is deliberately not a host-security attestation. It does not prove the VM ID, Generation 2/Secure Boot, no virtual NICs or shares, fixed VHDX allocation, host reservation budget, service-ID binding, peer authentication, IPC caps, or cleanup. Those remain separate host-side and live adversarial tests.
+
 ## Interpreting the result
 
 A result of eligible-for-next-poc-step means only that the host appears ready for the next POC step: booting and validating the pinned Linux guest. It is not proof that a guest can boot, that the Hyper-V socket channel is restricted, or that a plugin worker is isolated.
