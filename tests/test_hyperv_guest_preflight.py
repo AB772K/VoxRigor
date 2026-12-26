@@ -48,7 +48,7 @@ def _install_success_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(probe.platform, "system", lambda: "Linux")
     monkeypatch.setattr(probe.platform, "machine", lambda: "x86_64")
     monkeypatch.setattr(probe.platform, "python_version", lambda: "3.12.0")
-    monkeypatch.setattr(probe.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(probe.os, "geteuid", lambda: 1000, raising=False)
     monkeypatch.setattr(probe.getpass, "getuser", lambda: "voxrigor")
     monkeypatch.setattr(probe.shutil, "which", lambda name: "/usr/bin/podman")
     monkeypatch.setattr(probe, "_vsock_socket_available", lambda: (True, "available"))
@@ -85,7 +85,7 @@ def test_guest_preflight_fails_closed_when_required_controls_are_missing(
     _install_success_environment(monkeypatch)
     (roots.sys / "fs" / "cgroup" / "cgroup.controllers").write_text("memory\n", encoding="utf-8")
     (roots.boot / "config-test-kernel").write_text("CONFIG_VSOCKETS=n\n", encoding="utf-8")
-    monkeypatch.setattr(probe.os, "geteuid", lambda: 0)
+    monkeypatch.setattr(probe.os, "geteuid", lambda: 0, raising=False)
 
     evidence = probe.collect_guest_preflight(roots, command_runner=_rootless_podman)
 
