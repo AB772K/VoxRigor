@@ -120,12 +120,13 @@ Add-Check -Id "host_fixed_volume_inventory" -Passed ($fixedDisks.Count -gt 0) -R
 
 $failedRequiredChecks = @($checks | Where-Object { $_.required -and -not $_.passed })
 $allRequiredChecksPassed = $failedRequiredChecks.Count -eq 0
+$resultName = if ($allRequiredChecksPassed) { "eligible-for-next-poc-step" } else { "blocked" }
 
 $evidence = [pscustomobject][ordered]@{
     schema_version = 1
     probe = "voxrigor.hyperv-host-preflight"
     generated_at_utc = [DateTime]::UtcNow.ToString("o")
-    result = if ($allRequiredChecksPassed) { "eligible-for-next-poc-step" } else { "blocked" }
+    result = $resultName
     required_checks_passed = $allRequiredChecksPassed
     platform = [pscustomobject][ordered]@{
         caption = $productName
