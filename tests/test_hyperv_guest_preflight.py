@@ -207,6 +207,7 @@ def test_podman_host_parser_handles_nested_host_object_and_rejects_unrelated_fla
     )
     assert probe._podman_host_info({"security": {"rootless": True}}) is None
     assert probe._podman_host_info({"host": "not-an-object"}) is None
+    assert probe._podman_host_info([{"security": {}}, []]) is None
 
 
 def test_kernel_config_falls_back_after_corrupt_proc_config(tmp_path: Path) -> None:
