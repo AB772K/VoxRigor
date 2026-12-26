@@ -38,5 +38,22 @@ jobs:
         run: ruff format --check .
       - name: Type check
         run: mypy src/voxrigor
+      - name: Validate Hyper-V preflight PowerShell syntax
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          $scriptPath = (Resolve-Path "scripts/windows/Test-HyperVHost.ps1").Path
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            $scriptPath,
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List *
+            exit 1
+          }
+
       - name: Test
         run: pytest -vv --cov=voxrigor --cov-report=term-missing
