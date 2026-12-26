@@ -32,7 +32,7 @@ The script checks the Windows edition/build, elevated execution context, firmwar
 
 After the administrator boots the pinned Linux guest, run the guest check as the dedicated non-root worker account (not as root):
 
-```powershell
+```bash
 python -m voxrigor.plugin_worker.hyperv_guest_preflight --evidence-path guest-preflight.json
 ```
 
