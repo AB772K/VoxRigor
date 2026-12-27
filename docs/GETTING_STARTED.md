@@ -104,7 +104,7 @@ The score-producer record identifies the model revision, backend, raw score sema
 
 ### Real model smoke tests
 
-After the Phase 3 branch is integrated, repository maintainers can open Actions → Optional real-model smoke tests → Run workflow and select ECAPA, AASIST-L or both. The workflow downloads pinned model artifacts and tests runtime execution using generated non-biometric audio. It is not an accuracy benchmark.
+Repository maintainers can open Actions → Optional real-model smoke tests → Run workflow and select ECAPA, AASIST-L or both. The workflow also runs automatically on relevant pull requests and version tags. It downloads pinned model artifacts and tests runtime execution using generated non-human audio. It is not an accuracy benchmark; the latest release-candidate PR run passed both adapters.
 
 
 ## Phase 4: generate controlled audio conditions
