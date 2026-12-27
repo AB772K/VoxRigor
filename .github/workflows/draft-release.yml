@@ -75,7 +75,6 @@ jobs:
           python - <<'PY'
           import json
           import os
-          from datetime import datetime
           from pathlib import Path
 
           required = {
@@ -129,7 +128,7 @@ jobs:
               print(f"Verified latest run: {workflow} #{latest['id']}")
 
           Path("required-check-runs.json").write_text(
-              json.dumps(selected, indent=2, sort_keys=True) + "\\n",
+              json.dumps(selected, indent=2, sort_keys=True) + "\n",
               encoding="utf-8",
           )
           PY
