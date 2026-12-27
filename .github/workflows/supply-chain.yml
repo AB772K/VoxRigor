@@ -107,11 +107,12 @@ jobs:
           # runtime extras do not otherwise depend on setuptools.
           .venv/bin/python -m pip install --upgrade "setuptools>=84.1.0"
 
-      - name: Install pinned SBOM and vulnerability tools
+      - name: Install pinned SBOM, license and vulnerability tools
         run: |
-          python -m pip install "pip-audit==2.10.1" "cyclonedx-bom==9.0.2"
+          python -m pip install "pip-audit==2.10.1" "cyclonedx-bom==9.0.2" "pip-licenses==6.0.2"
           pip-audit --version
           cyclonedx-py --version
+          pip-licenses --version
 
       - name: Generate CycloneDX SBOM
         shell: bash
@@ -127,6 +128,19 @@ jobs:
             --output-file "supply-chain-artifacts/voxrigor-${{ matrix.profile }}.cdx.json"
           python -m json.tool \
             "supply-chain-artifacts/voxrigor-${{ matrix.profile }}.cdx.json" \
+            > /dev/null
+
+      - name: Export package license inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          pip-licenses \
+            --python .venv/bin/python \
+            --with-system \
+            --format=json \
+            --output-file "supply-chain-artifacts/voxrigor-${{ matrix.profile }}-licenses.json"
+          python -m json.tool \
+            "supply-chain-artifacts/voxrigor-${{ matrix.profile }}-licenses.json" \
             > /dev/null
 
       - name: Export exact third-party dependency set
