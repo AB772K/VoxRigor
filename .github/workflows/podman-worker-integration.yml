@@ -120,16 +120,19 @@ jobs:
           podman run --rm \
             --volume "$GITHUB_WORKSPACE:/workspace:Z" \
             --workdir /workspace \
+            --entrypoint /usr/local/bin/python \
             "$VOXRIGOR_PODMAN_PYTHON_IMAGE" \
             -m pip wheel --no-deps --wheel-dir wheelhouse .
           podman run --rm \
             --volume "$GITHUB_WORKSPACE:/workspace:Z" \
             --workdir /workspace \
+            --entrypoint /usr/local/bin/python \
             "$VOXRIGOR_PODMAN_PYTHON_IMAGE" \
             -m pip wheel --wheel-dir wheelhouse "pydantic>=2.7,<3" "typer>=0.12,<1"
           podman run --rm \
             --volume "$GITHUB_WORKSPACE:/workspace:Z" \
             --workdir /workspace \
+            --entrypoint /usr/local/bin/python \
             "$VOXRIGOR_PODMAN_PYTHON_IMAGE" \
             -m pip wheel --no-deps --wheel-dir wheelhouse ./examples/plugins/demo-voice
 
