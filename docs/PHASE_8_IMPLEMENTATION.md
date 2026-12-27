@@ -184,3 +184,6 @@ The Python dependency-profile workflow now also runs `scripts/validate_dependenc
 
 
 The draft-release workflow also parses the selected tag and the package's `pyproject.toml` version with `packaging.version.Version`. It fails closed if the tag does not match the package version, preventing a draft whose GitHub tag and wheel/sdist metadata disagree.
+
+
+The tag verification gate now selects the latest run attempt for each required workflow on the exact tag/commit and fails when the latest attempt is not completed successfully; an older successful run cannot satisfy the gate after a later failure. The build phase also compares the PEP 440 version in the tag with the version declared in `pyproject.toml` before building the release assets.
