@@ -2,17 +2,20 @@
 
 All notable VoxRigor changes are documented here.
 
-## Unreleased — Phase 7 Linux-first scope completion and Phase 8 kickoff
+## Unreleased — Phase 7 Linux-first scope completion and Phase 8 reliability work
 
 - Closed Phase 7 under the approved Linux-first isolated-plugin scope (37/37 in-scope acceptance criteria).
 - Explicitly deferred Windows isolated-plugin execution and the proposed Hyper-V backend to a separate optional platform milestone; Windows execution remains unsupported and fail-closed.
 - Started Phase 8 reliability review with an acceptance checklist, implementation plan and known-limitations register.
 - Added the supported environment matrix and direct dependency/build inventory.
 - Added a privacy/data-handling review covering audio, embeddings, scores, hashes, protocol reports, plugin staging, artifacts, consent and operator-managed deletion; added regression assertions for raw-path/waveform/embedding exclusion.
-- Added a six-profile Python SBOM, OSV vulnerability-audit and package-license inventory workflow; post-remediation run #52107705709 passed all six profiles after fixing two setuptools advisories.
-- Added a checksum-verified Syft/Grype pipeline to produce CycloneDX/SPDX SBOMs and scan the exact worker OCI image; release-candidate scan results remain pending.
+- Added six Python dependency-profile SBOM, OSV vulnerability-audit, exact-resolution and package-license inventories; remediated the two setuptools advisories identified by the initial scan and reran all profiles successfully.
+- Added an exact worker OCI image inventory with CycloneDX, SPDX and Syft SBOMs plus Grype full-report scanning; triaged the 10 retained CPython matches as documented, scope-limited residual risks for the experimental network-disabled Linux worker. No High/Critical Grype finding was returned.
+- Added clean wheel and source-distribution build validation, SHA-256 checksums and fresh-install/import/CLI smoke tests across Ubuntu and Windows with Python 3.11–3.13.
+- Added a dependency-profile import validation script and end-to-end walkthroughs for score evaluation, audio robustness, local protocol testing and experimental isolated plugins.
+- Added a checksum-verified Syft/Grype pipeline to produce CycloneDX, SPDX and Syft SBOMs and scan the exact worker OCI image; successful scan and live worker evidence are recorded in the Phase 8 acceptance document.
 - Pinned existing GitHub Actions dependencies to verified full commit SHAs in the reviewed workflows.
-- No stable 1.0 release or stable plugin API guarantee is implied.
+- Phase 8 remains in progress; exact license/redistribution clearance, release automation and provenance, optional-model validation and independent review remain open. No stable 1.0 release or stable plugin API guarantee is implied.
 
 ## 0.2.0.dev0 — Phase 3 biometric model integrations
 
