@@ -129,3 +129,18 @@ Privacy acceptance items are marked complete for the reviewed implementation and
 
 ### License review
 - Per-profile package-license metadata is now retained, but it is not legal clearance. NumPy wheel license text identifies bundled OpenBLAS/LAPACK components and GCC runtime libraries with their own license/exception terms. The Torch metadata includes multiple license expressions. A human must review exact upstream notices and redistribution conditions, as well as model, checkpoint, dataset and base-image terms.
+
+
+## 8. Release-candidate supply-chain, packaging and regression evidence (2026-12-27)
+
+The latest PR head `dcd9d055da69c5d28169f022e4ee65a862dc0899` has the following completed checks:
+- Core CI [#52156231944](https://github.com/AB772K/VoxRigor/actions/runs/52156231944): all six Ubuntu/Windows × Python 3.11–3.13 jobs passed.
+- Python SBOM and OSV audit [#52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906): all six profiles passed and retained per-profile CycloneDX, license and exact-resolution artifacts.
+- Clean distribution build/install [#52156231924](https://github.com/AB772K/VoxRigor/actions/runs/52156231924): wheel and sdist built from checkout, metadata and checksums validated, then installed into clean environments on Ubuntu and Windows with Python 3.11–3.13. Each install ran `pip check`, import/metadata verification and CLI help smoke.
+- Linux worker integration [#52156231952](https://github.com/AB772K/VoxRigor/actions/runs/52156231952): the current job has passed the image build, non-root smoke, explicit worker protocol bootstrap, all SBOM/Grype steps and the real isolation suite; the final runner cleanup is pending at the time of this record. The retained current-head artifact is `17993959540`.
+
+The worker SBOM report contains 10 CPython 3.13.18 matches (7 Medium, 2 Low, 1 Negligible) and no High/Critical finding. The Linux-only applicability assessment and scope-limited residual-risk disposition are recorded in [SUPPLY_CHAIN_REVIEW.md](SUPPLY_CHAIN_REVIEW.md) and [DEPENDENCY_INVENTORY.md](DEPENDENCY_INVENTORY.md). This disposition applies only to the experimental worker with network egress disabled; it is not a claim that CPython is patched or that the worker is production-safe.
+
+The new `Build and validate Python distributions` workflow checks the source distribution as well as the wheel; it verifies the checksums and tests the installed CLI. The package workflow's clean install checks do not replace optional real-model evaluation or independent release review.
+
+Remaining exit blockers include exact license/redistribution review, release tag/credential permissions, optional model integration coverage, a reviewed release workflow/provenance/rollback plan, documentation consistency, and an independent security/reproducibility review. Stable v1.0 remains blocked.
