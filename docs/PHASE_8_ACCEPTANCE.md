@@ -11,22 +11,22 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Approve and document the Linux-first isolated-plugin support boundary; keep Windows isolated execution and Hyper-V as deferred optional platform work.
 - [x] Record the initial green baseline: main CI run [#51996701832](https://github.com/AB772K/VoxRigor/actions/runs/51996701832) and Linux rootless-Podman integration run [#51935256142](https://github.com/AB772K/VoxRigor/actions/runs/51935256142).
 - [x] Create a known-limitations register covering plugin execution, platform support, biometric evidence, audio presentation, protocol testing, privacy and pre-alpha status.
-- [x] Verify the complete regression suite on every supported core environment: Ubuntu and Windows with Python 3.11, 3.12 and 3.13. Main-branch run [#52103473531](https://github.com/AB772K/VoxRigor/actions/runs/52103473531) passed all six jobs.
-- [ ] Rerun the real Linux rootless-Podman worker integration with the new worker-image SBOM and Grype gates; retain the completed OCI-image SBOM, scan report and runtime-boundary evidence.
+- [x] Verify the complete regression suite on every supported core environment: Ubuntu and Windows with Python 3.11, 3.12 and 3.13. Latest release-candidate CI [#52156231944](https://github.com/AB772K/VoxRigor/actions/runs/52156231944) passed all six jobs.
+- [x] Rerun the real Linux rootless-Podman worker integration with worker-image SBOM/Grype gates and the real boundary suite; see [run #52156231952](https://github.com/AB772K/VoxRigor/actions/runs/52156231952) and retained artifact ID `17993959540`.
 - [x] Document a release environment matrix that distinguishes core framework support from isolated-worker support and optional ML extras in [SUPPORTED_ENVIRONMENTS.md](SUPPORTED_ENVIRONMENTS.md).
 
 ## Dependency, security and licensing review
 
-- [x] Inventory direct and resolved transitive Python dependencies for the core package, each optional extra, the example plugin and the development profile; preserve exact environment resolutions in run [#52107705709](https://github.com/AB772K/VoxRigor/actions/runs/52107705709).
-- [ ] Inventory the worker image's OS packages and exact base/image digests from the new OCI-image SBOM.
-- [x] Produce and review CycloneDX 1.7 SBOMs for all six Python profiles; retain their build and package resolution artifacts from [run #52107705709](https://github.com/AB772K/VoxRigor/actions/runs/52107705709).
-- [ ] Produce and review CycloneDX, SPDX and Syft SBOMs for the exact worker image; scan it with Grype and triage all severities, not only the CI high/critical gate.
-- [x] Run strict OSV dependency vulnerability checks for all six Python profiles; triage the two setuptools advisories found in the baseline, raise the build-tool floor to `>=84.1.0`, and verify no advisory returned in the post-remediation run [#52107705709](https://github.com/AB772K/VoxRigor/actions/runs/52107705709).
-- [ ] Run the worker-image vulnerability scan and triage all findings or document accepted risks.
-- [x] Generate per-profile package-license JSON inventories; all six retained pip-licenses reports had no blank or `UNKNOWN` license entries. This is metadata inventory only.
+- [x] Inventory direct and resolved transitive Python dependencies for the core package, each optional extra, the example plugin and the development profile; see six-profile run [#52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906).
+- [x] Inventory the worker image's OS packages and exact base/image digests from the retained OCI-image SBOM, Syft inventory and APK package listing in artifact `17993959540`.
+- [x] Produce and review CycloneDX 1.7 SBOMs for all six Python profiles; retain their artifacts from [run #52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906).
+- [x] Produce and review CycloneDX, SPDX and Syft SBOMs for the exact worker image; scan it with Grype and retain all-severity results in artifact `17993959540`.
+- [x] Run strict OSV dependency vulnerability checks for all six Python profiles; triage the two setuptools advisories found in the baseline, raise the build-tool floor to `>=84.1.0`, and verify no advisory was returned for the exact third-party versions scanned in [run #52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906).
+- [x] Run the worker-image vulnerability scan and document the disposition of all 10 Grype findings (7 Medium, 2 Low, 1 Negligible) in [SUPPLY_CHAIN_REVIEW.md](SUPPLY_CHAIN_REVIEW.md). The no-High/Critical threshold passed; remaining findings are accepted only for the experimental network-disabled Linux worker and are not described as fixed.
+- [x] Generate per-profile package-license JSON inventories; all six retained `pip-licenses` reports had no blank or `UNKNOWN` license fields. This is metadata inventory only.
 - [ ] Complete the human review of exact license texts, bundled native-library notices, transitive package terms, optional model/runtime terms, checkpoints, datasets, base image and redistribution requirements.
-- [x] Review all five current GitHub Actions workflows: workflow-level token permission is limited to `contents: read`, used first-party actions are pinned to full commit SHAs, and no workflow references repository secrets or requests release credentials. Artifact retention is explicit (14 days for the deferred Hyper-V preflight, 30 days for supply-chain/worker artifacts where uploaded).
-- [ ] Review release credential, tag protection and publication permissions when a release workflow is designed; no release workflow or publishing credential is currently configured.
+- [x] Review all current GitHub Actions workflows: workflow-level token permission is limited to `contents: read` except separately scoped release work; used first-party actions are pinned to full commit SHAs and artifact retention is explicit.
+- [ ] Review release credential, tag protection and publication permissions when the release workflow is finalized.
 
 ## Privacy and data handling
 
@@ -37,8 +37,9 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 
 ## Packaging and release engineering
 
-- [ ] Build wheel and source distributions from a clean checkout and install them in fresh environments.
-- [ ] Run core CLI smoke tests without ML dependencies and optional-extra import/integration tests where supported.
+- [x] Build wheel and source distributions from a clean checkout; validate metadata and SHA-256 checksums in [run #52156231924](https://github.com/AB772K/VoxRigor/actions/runs/52156231924).
+- [x] Install wheel and sdist in fresh isolated environments and run `pip check`, package metadata/import checks and core CLI `--help` smoke tests on Ubuntu and Windows with Python 3.11–3.13; see [run #52156231924](https://github.com/AB772K/VoxRigor/actions/runs/52156231924).
+- [ ] Run optional model-extra import/integration tests against the final supported package set where real model assets are available.
 - [ ] Add a reviewed tag/release workflow that runs the required gates before publishing packages and release artifacts.
 - [ ] Define release provenance, artifact checksums, versioning and rollback/retraction procedure.
 - [ ] Verify release notes link to the known-limitations register and avoid unsupported security/compliance claims.
