@@ -13,6 +13,8 @@ All notable VoxRigor changes are documented here.
 - Added an exact worker OCI image inventory with CycloneDX, SPDX and Syft SBOMs plus Grype full-report scanning; triaged the 10 retained CPython matches as documented, scope-limited residual risks for the experimental network-disabled Linux worker. No High/Critical Grype finding was returned.
 - Added clean wheel and source-distribution build validation, SHA-256 checksums and fresh-install/import/CLI smoke tests across Ubuntu and Windows with Python 3.11–3.13.
 - Added a dependency-profile import validation script and end-to-end walkthroughs for score evaluation, audio robustness, local protocol testing and experimental isolated plugins.
+- Added the optional ECAPA-TDNN and AASIST-L smoke workflow to PR/version-tag validation; both jobs passed on release-candidate commit `3c1598ca94b9d8346418a372c0362daf0fdea4a8` using generated non-human audio.
+- Added a manually dispatched, draft-only GitHub release workflow that requires tag-specific successful validation runs, rebuilds wheel/sdist, creates checksums and build provenance, and applies least-privilege release permissions. It does not publish to PyPI.
 - Added a checksum-verified Syft/Grype pipeline to produce CycloneDX, SPDX and Syft SBOMs and scan the exact worker OCI image; successful scan and live worker evidence are recorded in the Phase 8 acceptance document.
 - Pinned existing GitHub Actions dependencies to verified full commit SHAs in the reviewed workflows.
 - Phase 8 remains in progress; exact license/redistribution clearance, release automation and provenance, optional-model validation and independent review remain open. No stable 1.0 release or stable plugin API guarantee is implied.
