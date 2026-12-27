@@ -181,3 +181,6 @@ The Python dependency-profile workflow now also runs `scripts/validate_dependenc
 - Optional real-model smoke run [#52157651727](https://github.com/AB772K/VoxRigor/actions/runs/52157651727) passed both ECAPA-TDNN and AASIST-L jobs on release-candidate commit `3c1598ca94b9d8346418a372c0362daf0fdea4a8`, using generated non-human audio. This remains runtime-smoke evidence only.
 - Added a manual draft-release workflow [`.github/workflows/draft-release.yml`](../.github/workflows/draft-release.yml) and its [release procedure](RELEASE_PROCESS.md). Five tag-specific workflows are required before a draft can be created; the workflow rebuilds wheel/sdist and uploads checksums and a build provenance metadata record, not a signed attestation.
 - Version tags now trigger core CI, six-profile SBOM/OSV, package validation, live Podman and model smoke workflows. A first real version-tag run and draft-release dispatch remain untested; the repository has no tag ruleset, so tag protection remains an owner-side prerequisite.
+
+
+The draft-release workflow also parses the selected tag and the package's `pyproject.toml` version with `packaging.version.Version`. It fails closed if the tag does not match the package version, preventing a draft whose GitHub tag and wheel/sdist metadata disagree.
