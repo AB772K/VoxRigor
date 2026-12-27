@@ -202,3 +202,6 @@ On PR head `72a7489ffa95857aa6930e5f28e515ed0001fd7d`, all five required workflo
 - Live rootless Podman [#52158823170](https://github.com/AB772K/VoxRigor/actions/runs/52158823170): image rebuild, non-root smoke, protocol bootstrap, SBOM generation, Grype gate and actual isolation tests all passed.
 
 The release workflow now packages all six tag-specific Python dependency profile artifacts into `VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip` and includes it in the release SHA-256 manifest. The workflow's first real tag-specific run/draft dispatch is still pending.
+
+
+The release gate now explicitly requires tag-push event runs (`event == push`) for all five required workflows, in addition to matching tag ref name and exact commit SHA. Pull-request, manual and unrelated branch runs cannot satisfy the tag gate.
