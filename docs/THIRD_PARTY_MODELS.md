@@ -46,4 +46,4 @@ AASIST-L is the lightweight variant. Its model card specifies a 16 kHz mono wave
 6. Do not use a model card's benchmark number as a performance guarantee.
 7. Re-evaluate model artifacts when upstream repositories or runtimes change.
 
-Last reviewed: 2026-11-07.
+Last metadata review: 2026-12-27. License inventory and model-card metadata were rechecked for Phase 8; full human redistribution/legal review remains pending.

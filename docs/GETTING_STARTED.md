@@ -74,7 +74,7 @@ Model files are downloaded only when a user explicitly invokes fetch or inferenc
 
 ## Safety and privacy
 
-Do not commit audio recordings, biometric embeddings, access tokens or other sensitive material to source control. Review run artifacts before sharing. Only test systems and recordings you own or are explicitly authorized to assess.
+Use recordings only with the required participant consent and authorization. Use pseudonymous trial/speaker/source IDs, keep identity mappings separate, and check model and dataset licenses. Raw audio is excluded from ordinary inference and benchmark reports, but transformed WAVs, score CSVs, hashes, plugin artifacts and diagnostic output can still be sensitive. Outputs and model caches remain on disk until you delete the configured folders; cleanup is not secure erasure and VoxRigor has no automatic retention scheduler. Do not commit recordings, embeddings, tokens or confidential evidence to source control. Read [Privacy and Data Handling](PRIVACY_AND_DATA_HANDLING.md) before using real participant data. Only test systems and recordings you own or are explicitly authorized to assess.
 
 
 ## Run model inference and produce a benchmark
@@ -104,7 +104,7 @@ The score-producer record identifies the model revision, backend, raw score sema
 
 ### Real model smoke tests
 
-After the Phase 3 branch is integrated, repository maintainers can open Actions → Optional real-model smoke tests → Run workflow and select ECAPA, AASIST-L or both. The workflow downloads pinned model artifacts and tests runtime execution using generated non-biometric audio. It is not an accuracy benchmark.
+Repository maintainers can open Actions → Optional real-model smoke tests → Run workflow and select ECAPA, AASIST-L or both. The workflow also runs automatically on relevant pull requests and version tags. It downloads pinned model artifacts and tests runtime execution using generated non-human audio. It is not an accuracy benchmark; the latest release-candidate PR run passed both adapters.
 
 
 ## Phase 4: generate controlled audio conditions

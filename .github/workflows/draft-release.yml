@@ -1,0 +1,370 @@
+name: Prepare verified draft release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing immutable version tag, for example v0.3.0-rc.1
+        required: true
+        type: string
+
+concurrency:
+  group: draft-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify-gates:
+    name: Verify tag and required workflow gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag_sha: ${{ steps.tag.outputs.sha }}
+      tag_name: ${{ steps.tag.outputs.name }}
+      supply_run_id: ${{ steps.gate-evidence.outputs.supply_run_id }}
+    steps:
+      - name: Check out selected tag
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+
+      - name: Verify tag format and record exact commit
+        id: tag
+        shell: bash
+        env:
+          TAG_NAME: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG_NAME" =~ ^v[0-9A-Za-z.+!-]+$ ]]
+          git show-ref --verify --quiet "refs/tags/$TAG_NAME"
+          TAG_SHA="$(git rev-parse "$TAG_NAME^{commit}")"
+          test -n "$TAG_SHA"
+          echo "name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "sha=$TAG_SHA" >> "$GITHUB_OUTPUT"
+          echo "Release tag $TAG_NAME resolves to $TAG_SHA"
+
+      - name: Require successful checks for this exact tag commit
+        id: gate-evidence
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.tag.outputs.name }}
+          TAG_SHA: ${{ steps.tag.outputs.sha }}
+        run: |
+          set -euo pipefail
+          gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$TAG_SHA&per_page=100" \
+            --jq '.workflow_runs[]
+              | select(.head_sha == env.TAG_SHA)
+              | select(.head_branch == env.TAG_NAME)
+              | {
+                  name: .name,
+                  event: .event,
+                  status: .status,
+                  conclusion: (.conclusion // ""),
+                  id: .id,
+                  html_url: .html_url,
+                  head_sha: .head_sha,
+                  created_at: .created_at,
+                  run_number: .run_number,
+                  run_attempt: .run_attempt
+                }' \
+            > tag-runs.ndjson
+
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          required = {
+              "CI",
+              "Python dependency audit and SBOM",
+              "Build and validate Python distributions",
+              "Linux rootless Podman worker integration",
+              "Optional real-model smoke tests",
+          }
+          tag = os.environ["TAG_NAME"]
+          sha = os.environ["TAG_SHA"]
+          runs = [
+              json.loads(line)
+              for line in Path("tag-runs.ndjson").read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
+
+          selected = []
+          for workflow in sorted(required):
+              candidates = [
+                  run for run in runs
+                  if run["name"] == workflow
+                  and run["event"] == "push"
+                  and run["head_branch"] == tag
+                  and run["head_sha"] == sha
+              ]
+              if not candidates:
+                  raise SystemExit(
+                      f"No tag-specific validation run exists for {workflow} ({tag}, {sha})"
+                  )
+              latest = max(
+                  candidates,
+                  key=lambda run: (
+                      run.get("created_at", ""),
+                      int(run.get("run_number") or 0),
+                      int(run.get("run_attempt") or 0),
+                  ),
+              )
+              if latest["status"] != "completed" or latest["conclusion"] != "success":
+                  raise SystemExit(
+                      f"Latest run for {workflow} is {latest['status']}/{latest['conclusion']}; "
+                      "refusing to create a draft release."
+                  )
+              selected.append({
+                  "name": workflow,
+                  "run_id": int(latest["id"]),
+                  "url": latest["html_url"],
+                  "head_sha": latest["head_sha"],
+                  "created_at": latest.get("created_at"),
+                  "run_attempt": latest.get("run_attempt"),
+              })
+              print(f"Verified latest run: {workflow} #{latest['id']}")
+
+          Path("required-check-runs.json").write_text(
+              json.dumps(selected, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          supply_run = next(item for item in selected if item["name"] == "Python dependency audit and SBOM")
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+              output.write(f"supply_run_id={supply_run['run_id']}\n")
+          PY
+
+          echo "All mandatory checks passed for the exact version tag."
+
+      - name: Upload tag gate evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: voxrigor-release-gate-evidence
+          path: required-check-runs.json
+          if-no-files-found: error
+          retention-days: 30
+
+  build-assets:
+    name: Build release distributions and provenance record
+    needs: verify-gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out exact tag commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.verify-gates.outputs.tag_name }}
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+
+      - name: Install pinned build and metadata tools
+        run: python -m pip install "build==1.6.1" "twine==7.0.0"
+
+      - name: Verify package version matches the selected tag
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.verify-gates.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+          from packaging.version import InvalidVersion, Version
+
+          raw_tag = os.environ["RELEASE_TAG"]
+          if not raw_tag.startswith("v"):
+              raise SystemExit("Release tag must begin with 'v'")
+          try:
+              tag_version = Version(raw_tag[1:])
+              project_version = Version(tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])
+          except (InvalidVersion, KeyError) as exc:
+              raise SystemExit(f"Could not parse release tag or project version: {exc}") from exc
+          if tag_version != project_version:
+              raise SystemExit(
+                  f"Refusing release: tag version {tag_version} does not match "
+                  f"pyproject version {project_version}"
+              )
+          print(f"Validated release version {project_version}")
+          PY
+
+      - name: Build wheel and source distribution
+        run: python -m build --sdist --wheel --outdir dist
+
+      - name: Validate distribution metadata and artifact set
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m twine check --strict dist/*
+          test "$(find dist -maxdepth 1 -type f -name 'voxrigor-*.whl' | wc -l)" -eq 1
+          test "$(find dist -maxdepth 1 -type f -name 'voxrigor-*.tar.gz' | wc -l)" -eq 1
+
+      - name: Download successful tag-gate evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: voxrigor-release-gate-evidence
+          path: release-evidence/
+
+      - name: Create build provenance manifest
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.verify-gates.outputs.tag_name }}
+          RELEASE_SHA: ${{ needs.verify-gates.outputs.tag_sha }}
+          PYTHON_VERSION: "3.13"
+          DEPENDENCY_RUN_ID: ${{ needs.verify-gates.outputs.supply_run_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import platform
+          from pathlib import Path
+          from datetime import datetime, timezone
+
+          runs = json.loads(Path("release-evidence/required-check-runs.json").read_text(encoding="utf-8"))
+          manifest = {
+              "schema_version": "1.0",
+              "artifact": "VoxRigor source distributions",
+              "tag": os.environ["RELEASE_TAG"],
+              "source_commit": os.environ["RELEASE_SHA"],
+              "built_at_utc": datetime.now(timezone.utc).isoformat(),
+              "builder": {
+                  "runner": "GitHub-hosted ubuntu-latest",
+                  "python": os.environ["PYTHON_VERSION"],
+                  "platform": platform.platform(),
+              },
+              "verified_workflows": runs,
+              "dependency_profile_evidence": {
+                  "workflow_run_id": int(os.environ["DEPENDENCY_RUN_ID"]),
+                  "archive": "VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip",
+                  "profiles": ["core", "audio", "speaker", "pad-onnx", "dev", "example-plugin"],
+                  "contains": [
+                      "CycloneDX 1.7 SBOM",
+                      "exact resolved package versions",
+                      "package license metadata",
+                      "OSV vulnerability report",
+                  ],
+              },
+              "attestation": None,
+              "note": (
+                  "This manifest records build inputs and successful required workflow runs. "
+                  "It is not a signed SLSA/in-toto attestation."
+              ),
+          }
+          Path("dist/BUILD_PROVENANCE.json").write_text(
+              json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Download six Python profile SBOM and audit artifacts from the verified tag run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ needs.verify-gates.outputs.supply_run_id }}
+          github-token: ${{ github.token }}
+          pattern: voxrigor-supply-chain-*-${{ needs.verify-gates.outputs.tag_sha }}
+          path: python-profile-evidence/
+
+      - name: Package dependency profile evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(find python-profile-evidence -type f -name '*-resolved-all.txt' | wc -l)" -eq 6
+          test "$(find python-profile-evidence -type f -name '*.cdx.json' | wc -l)" -eq 6
+          test "$(find python-profile-evidence -type f -name '*-licenses.json' | wc -l)" -eq 6
+          test "$(find python-profile-evidence -type f -name '*-pip-audit.json' | wc -l)" -eq 6
+          cat > python-profile-evidence/README.md <<'EOF'
+          # Python dependency evidence
+
+          This archive was collected from the tag-specific Python dependency audit workflow.
+          It contains the six installation profiles: core, audio, speaker, pad-onnx, dev and
+          example-plugin. Each profile directory contains a CycloneDX 1.7 SBOM, package
+          license metadata, exact installed-package resolution, third-party audit requirements,
+          and the machine-readable OSV report.
+
+          The resolved package list records exact versions for the scanned environment. It is
+          not, by itself, a platform-independent lockfile. The speaker profile used official
+          CPU PyTorch/TorchAudio wheels. Consult the release process and supply-chain review
+          for the remaining licensing and model/dataset restrictions.
+          EOF
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          root = Path("python-profile-evidence")
+          output = Path("dist/VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip")
+          with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
+              for item in sorted(root.rglob("*")):
+                  if item.is_file():
+                      archive.write(item, item.relative_to(root.parent))
+          PY
+
+      - name: Generate checksums for every release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum voxrigor-*.whl voxrigor-*.tar.gz VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip BUILD_PROVENANCE.json | tee SHA256SUMS)
+
+      - name: Upload draft-release assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: voxrigor-release-assets
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+  create-draft:
+    name: Create draft GitHub release (not published)
+    needs: [verify-gates, build-assets]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check out exact tag commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.verify-gates.outputs.tag_name }}
+
+      - name: Download verified release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: voxrigor-release-assets
+          path: dist/
+
+      - name: Verify checksums and create draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ needs.verify-gates.outputs.tag_name }}
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum --check SHA256SUMS)
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "A release already exists for $TAG_NAME; refusing to overwrite or replace it." >&2
+            exit 1
+          fi
+          cat > release-notes.md <<EOF
+          This is an unpublished draft release for maintainer review.
+
+          Review the [known limitations](https://github.com/$GITHUB_REPOSITORY/blob/$TAG_NAME/docs/KNOWN_LIMITATIONS.md)
+          and [release process](https://github.com/$GITHUB_REPOSITORY/blob/$TAG_NAME/docs/RELEASE_PROCESS.md)
+          before publishing. The build provenance is a metadata record, not a signed attestation.
+          EOF
+          gh release create "$TAG_NAME" dist/* \
+            --draft \
+            --verify-tag \
+            --title "VoxRigor $TAG_NAME" \
+            --notes-file release-notes.md
+
+          echo "Draft release created. It remains unpublished for maintainer review."

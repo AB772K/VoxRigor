@@ -3,6 +3,7 @@ name: Linux rootless Podman worker integration
 on:
   push:
     branches: [main, "feature/**"]
+    tags: ["v*"]
     paths:
       - ".github/workflows/podman-worker-integration.yml"
       - "containers/plugin-worker/**"
@@ -15,6 +16,12 @@ on:
       - "tests/test_plugin_worker_podman_integration.py"
       - "tests/test_plugins_isolated_cli.py"
       - "pyproject.toml"
+      - "docs/PHASE_8_ACCEPTANCE.md"
+      - "docs/SUPPORTED_ENVIRONMENTS.md"
+      - "docs/DEPENDENCY_INVENTORY.md"
+      - "docs/SUPPLY_CHAIN_REVIEW.md"
+      - "containers/plugin-worker/Containerfile"
+      - ".github/workflows/supply-chain.yml"
   pull_request:
     paths:
       - ".github/workflows/podman-worker-integration.yml"
@@ -28,6 +35,12 @@ on:
       - "tests/test_plugin_worker_podman_integration.py"
       - "tests/test_plugins_isolated_cli.py"
       - "pyproject.toml"
+      - "docs/PHASE_8_ACCEPTANCE.md"
+      - "docs/SUPPORTED_ENVIRONMENTS.md"
+      - "docs/DEPENDENCY_INVENTORY.md"
+      - "docs/SUPPLY_CHAIN_REVIEW.md"
+      - "containers/plugin-worker/Containerfile"
+      - ".github/workflows/supply-chain.yml"
   workflow_dispatch:
 
 concurrency:
@@ -41,16 +54,16 @@ jobs:
   rootless-podman:
     name: Real rootless Podman worker probe
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           cache: pip
 
       - name: Install rootless Podman runtime
@@ -84,25 +97,60 @@ jobs:
           print("Rootless Podman, seccomp and cgroups v2 are available.")
           PY
 
-      - name: Build offline worker wheelhouse
-        run: |
-          python -m pip install --upgrade pip
-          mkdir -p wheelhouse
-          python -m pip wheel --no-deps --wheel-dir wheelhouse .
-          python -m pip wheel --wheel-dir wheelhouse "pydantic>=2.7,<3" "typer>=0.12,<1"
-          python -m pip wheel --no-deps --wheel-dir wheelhouse ./examples/plugins/demo-voice
-          python -m pip install -e ".[dev]"
-          # The host CLI validates entry-point metadata without importing plugin code.
-          python -m pip install --no-deps ./examples/plugins/demo-voice
-
-      - name: Build digest-pinned worker image
+      - name: Pull and verify digest-pinned Alpine Python base
         shell: bash
         run: |
           set -euo pipefail
-          podman pull docker.io/library/python:3.12-slim
-          BASE_IMAGE="$(podman image inspect docker.io/library/python:3.12-slim --format '{{ index .RepoDigests 0 }}')"
+          podman pull docker.io/library/python:3.13-alpine3.25
+          BASE_IMAGE="$(podman image inspect docker.io/library/python:3.13-alpine3.25 --format '{{ index .RepoDigests 0 }}')"
           test -n "$BASE_IMAGE"
           [[ "$BASE_IMAGE" == *@sha256:* ]]
+          BASE_PYTHON="$(podman run --rm --entrypoint /usr/local/bin/python "$BASE_IMAGE" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+          test "$BASE_PYTHON" = "3.13"
+          {
+            echo "VOXRIGOR_PODMAN_PYTHON_IMAGE=$BASE_IMAGE"
+            echo "VOXRIGOR_PODMAN_PYTHON_MINOR=$BASE_PYTHON"
+          } >> "$GITHUB_ENV"
+
+      - name: Build offline musllinux worker wheelhouse
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p wheelhouse
+          # Resolve wheels inside Alpine/musl so compiled extensions match the runtime ABI.
+          podman run --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace:Z" \
+            --workdir /workspace \
+            --entrypoint /usr/local/bin/python \
+            "$VOXRIGOR_PODMAN_PYTHON_IMAGE" \
+            -m pip wheel --no-deps --wheel-dir wheelhouse .
+          podman run --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace:Z" \
+            --workdir /workspace \
+            --entrypoint /usr/local/bin/python \
+            "$VOXRIGOR_PODMAN_PYTHON_IMAGE" \
+            -m pip wheel --wheel-dir wheelhouse "pydantic>=2.7,<3" "typer>=0.12,<1"
+          podman run --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace:Z" \
+            --workdir /workspace \
+            --entrypoint /usr/local/bin/python \
+            "$VOXRIGOR_PODMAN_PYTHON_IMAGE" \
+            -m pip wheel --no-deps --wheel-dir wheelhouse ./examples/plugins/demo-voice
+
+          # Host dev dependencies are used for CI only and never copied to the worker image.
+          python -m pip install -e ".[dev]"
+          python -m pip install --no-deps ./examples/plugins/demo-voice
+
+      - name: Build digest-pinned Alpine worker image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_IMAGE="$VOXRIGOR_PODMAN_PYTHON_IMAGE"
+          BASE_PYTHON="$VOXRIGOR_PODMAN_PYTHON_MINOR"
+          test -n "$BASE_IMAGE"
+          [[ "$BASE_IMAGE" == *@sha256:* ]]
+          test "$BASE_PYTHON" = "3.13"
+
           podman build \
             --pull=never \
             --file containers/plugin-worker/Containerfile \
@@ -110,12 +158,181 @@ jobs:
             --build-arg "VOXRIGOR_DISTRIBUTIONS=voxrigor voxrigor-demo-voice-plugin" \
             --tag localhost/voxrigor-worker:ci \
             .
+
           IMAGE_ID="$(podman image inspect localhost/voxrigor-worker:ci --format '{{.Id}}')"
           IMAGE_ID="${IMAGE_ID#sha256:}"
           [[ "$IMAGE_ID" =~ ^[0-9a-f]{64}$ ]]
           IMAGE_REF="sha256:$IMAGE_ID"
           podman image exists "$IMAGE_REF"
+          mkdir -p supply-chain-artifacts/container
+          podman image inspect localhost/voxrigor-worker:ci \
+            > supply-chain-artifacts/container/worker-image-inspect.json
+          podman run --rm --entrypoint /sbin/apk "$IMAGE_REF" info -vv \
+            > supply-chain-artifacts/container/worker-apk-packages.txt
+          {
+            echo "base_image=$BASE_IMAGE"
+            echo "python_minor=$BASE_PYTHON"
+            echo "image_id=$IMAGE_REF"
+            echo "image_tag=localhost/voxrigor-worker:ci"
+            echo "worker_distributions=voxrigor voxrigor-demo-voice-plugin"
+            echo "build_branch=$GITHUB_HEAD_REF"
+            echo "build_commit=$GITHUB_SHA"
+          } > supply-chain-artifacts/container/worker-image-metadata.txt
           echo "VOXRIGOR_PODMAN_WORKER_IMAGE=$IMAGE_REF" >> "$GITHUB_ENV"
+          echo "VOXRIGOR_WORKER_IMAGE_ARCHIVE=$RUNNER_TEMP/voxrigor-worker.oci.tar" >> "$GITHUB_ENV"
+
+      - name: Smoke-test non-root Alpine worker runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          podman run --rm --entrypoint /usr/local/bin/python "$VOXRIGOR_PODMAN_WORKER_IMAGE" -c '
+          import os
+          import tempfile
+          import importlib.util
+          import pydantic
+          import typer
+          import voxrigor
+          from voxrigor.plugin_worker import worker_main
+          assert os.geteuid() == 10001, f"unexpected runtime uid: {os.geteuid()}"
+          assert importlib.util.find_spec("_sqlite3") is None, "unused SQLite extension should be absent"
+          with tempfile.TemporaryFile() as stream:
+              stream.write(b"runtime-smoke")
+          print("Alpine runtime imports and non-root temporary-file smoke passed")
+          '
+
+      - name: Verify isolated worker protocol bootstrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          stdout_file="$RUNNER_TEMP/worker-bootstrap.stdout"
+          stderr_file="$RUNNER_TEMP/worker-bootstrap.stderr"
+          set +e
+          podman run --rm --interactive \
+            --network=none \
+            --pid=private \
+            --ipc=private \
+            --userns=auto \
+            --user 10001:10001 \
+            --read-only \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            --pids-limit 32 \
+            --memory 536870912 \
+            --memory-swap 536870913 \
+            --log-driver=none \
+            --cpus 1.0 \
+            --ulimit cpu=30:30 \
+            --ulimit nofile=256:256 \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=67108864,mode=1777 \
+            --tmpfs /output:ro,noexec,nosuid,nodev,size=16777216,mode=0555 \
+            --unsetenv-all \
+            --env HOME=/tmp/worker-home \
+            --env PATH=/usr/local/bin:/usr/bin:/bin \
+            --env PYTHONPATH=/opt/voxrigor-site-packages \
+            --env PYTHONNOUSERSITE=1 \
+            --env PYTHONDONTWRITEBYTECODE=1 \
+            --no-hosts \
+            --init \
+            --entrypoint python \
+            "$VOXRIGOR_PODMAN_WORKER_IMAGE" \
+            -m voxrigor.plugin_worker.worker_main \
+            > "$stdout_file" 2> "$stderr_file" <<'WORKER_REQUEST'
+          {"kind":"describe","request_id":"00000000-0000-4000-8000-000000000001","plugin_id":"demo.voice","granted_permissions":[],"limits":{"wall_time_seconds":30,"cpu_time_seconds":30,"memory_bytes":536870912,"process_count":32,"open_file_count":256,"output_bytes":16777216}}
+          WORKER_REQUEST
+          bootstrap_status=$?
+          set -e
+          cat "$stdout_file"
+          if [[ -s "$stderr_file" ]]; then
+            cat "$stderr_file" >&2
+          fi
+          test "$bootstrap_status" -eq 0
+          grep -Eq '"kind"[[:space:]]*:[[:space:]]*"hello"' "$stdout_file"
+          grep -Eq '"kind"[[:space:]]*:[[:space:]]*"description"' "$stdout_file"
+          grep -Eq '"plugin_id"[[:space:]]*:[[:space:]]*"demo.voice"' "$stdout_file"
+          test ! -s "$stderr_file"
+
+      - name: Export worker image as an OCI archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          podman save --format oci-archive \
+            --output "$VOXRIGOR_WORKER_IMAGE_ARCHIVE" \
+            localhost/voxrigor-worker:ci
+          test -s "$VOXRIGOR_WORKER_IMAGE_ARCHIVE"
+
+      - name: Install pinned Syft and Grype scanners
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools_dir="$RUNNER_TEMP/voxrigor-supply-chain-tools"
+          mkdir -p "$tools_dir"
+
+          syft_archive="$tools_dir/syft_1.58.0_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location \
+            "https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_amd64.tar.gz" \
+            --output "$syft_archive"
+          echo "8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8  $syft_archive" \
+            | sha256sum --check --strict
+          mkdir "$tools_dir/syft"
+          tar -xzf "$syft_archive" -C "$tools_dir/syft"
+          test -x "$tools_dir/syft/syft"
+          sudo install -m 0755 "$tools_dir/syft/syft" /usr/local/bin/syft
+
+          grype_archive="$tools_dir/grype_0.124.0_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location \
+            "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz" \
+            --output "$grype_archive"
+          echo "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe  $grype_archive" \
+            | sha256sum --check --strict
+          mkdir "$tools_dir/grype"
+          tar -xzf "$grype_archive" -C "$tools_dir/grype"
+          test -x "$tools_dir/grype/grype"
+          sudo install -m 0755 "$tools_dir/grype/grype" /usr/local/bin/grype
+
+          syft version
+          grype version
+          grype db update
+          grype db status
+
+      - name: Generate worker image CycloneDX, SPDX and Syft SBOMs
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="oci-archive:$VOXRIGOR_WORKER_IMAGE_ARCHIVE"
+          syft scan "$archive" \
+            --output "cyclonedx-json=supply-chain-artifacts/container/worker-image.cdx.json" \
+            --output "spdx-json=supply-chain-artifacts/container/worker-image.spdx.json" \
+            --output "syft-json=supply-chain-artifacts/container/worker-image.syft.json"
+          python -m json.tool supply-chain-artifacts/container/worker-image.cdx.json > /dev/null
+          python -m json.tool supply-chain-artifacts/container/worker-image.spdx.json > /dev/null
+          python -m json.tool supply-chain-artifacts/container/worker-image.syft.json > /dev/null
+          syft scan "$archive" --output table
+
+      - name: Scan worker image SBOM with Grype
+        id: grype
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          grype "sbom:supply-chain-artifacts/container/worker-image.syft.json" \
+            --output json \
+            --file supply-chain-artifacts/container/worker-image.grype.json \
+            --fail-on high
+
+      - name: Upload worker image SBOM and vulnerability evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: voxrigor-worker-image-supply-chain-${{ github.sha }}
+          path: supply-chain-artifacts/container/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Enforce worker image vulnerability gate
+        if: steps.grype.outcome == 'failure'
+        run: |
+          echo "The worker image scan found high/critical advisories or could not complete. Inspect the uploaded Grype JSON and logs."
+          exit 1
 
       - name: Run actual isolation preflight and external boundary probe
         run: python -m pytest -q tests/test_plugin_worker_podman_integration.py

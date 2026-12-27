@@ -20,6 +20,7 @@ See [Requirements — platform and isolation support boundary](REQUIREMENTS.md),
 
 - Main branch commit at Phase 8 kickoff: `841116a12b2dc958641b6792f83aaf49fe4f3b22`.
 - Post-merge six-environment CI: [run #51996701832](https://github.com/AB772K/VoxRigor/actions/runs/51996701832), completed successfully.
+- Latest main-branch regression baseline: [run #52103473531](https://github.com/AB772K/VoxRigor/actions/runs/52103473531), completed successfully with all six Ubuntu/Windows × Python 3.11–3.13 jobs passing (lint, format, typing and tests).
 - Dedicated live Linux rootless-Podman worker integration: [run #51935256142](https://github.com/AB772K/VoxRigor/actions/runs/51935256142), completed successfully.
 - The CI matrix validates core framework code and Windows native primitive tests; it does not mean the Windows isolated-plugin backend is supported.
 - The Podman workflow supplies live Linux worker boundary evidence for the specific probes it runs; it is not a general production security certification.
@@ -67,11 +68,140 @@ Completed at kickoff:
 - Known-limitations register.
 - Baseline CI and live Podman evidence recorded.
 
-Not yet completed:
-- Full release-candidate regression and integration run.
-- Dependency/SBOM/vulnerability/license review.
-- Privacy audit.
-- Clean package/release automation.
-- Independent review and release approval.
+Completed in the Phase 8 release-candidate work:
+- Six-environment core CI (Ubuntu/Windows, Python 3.11–3.13) and the live Linux rootless-Podman worker suite.
+- Six-profile Python SBOM, exact dependency resolution, license metadata and OSV audit; all six profile import/metadata smoke checks passed.
+- Worker OCI image CycloneDX/SPDX/Syft SBOMs, Grype triage and recorded scope-limited disposition for the remaining standard-library findings.
+- Internal privacy/data-handling source and test review.
+- Wheel/sdist builds, checksums, clean installation, metadata/import and CLI smoke tests across the supported core OS/Python matrix.
+- ECAPA-TDNN and AASIST-L non-human-audio runtime smoke tests.
+- End-to-end walkthroughs and a manually dispatched, gated draft-only release workflow.
+
+Still open:
+- Human review and approval of exact package/native-library/model/checkpoint/dataset license and redistribution terms.
+- GitHub tag protection, and a first tag-triggered validation plus draft-release dispatch.
+- Documentation final pass over the complete repository.
+- Independent security, reproducibility and release-claims review.
+- Manual release approval; no stable v1.0 or PyPI publication is enabled.
 
 No stable 1.0 release should be created until [Phase 8 acceptance criteria](PHASE_8_ACCEPTANCE.md) pass.
+
+
+## 5. Phase 8 implementation record (2026-12-27)
+
+Completed in the current release-candidate branch:
+- Recorded the latest six-environment core regression result (#52103473531) and documented the supported environment boundaries in [SUPPORTED_ENVIRONMENTS.md](SUPPORTED_ENVIRONMENTS.md).
+- Added a direct-dependency/build inventory in [DEPENDENCY_INVENTORY.md](DEPENDENCY_INVENTORY.md), including the optional extras, example plugin and the current worker-image build boundary.
+- Added a per-profile Python dependency workflow for `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. The workflow uses pinned scanner versions, produces CycloneDX 1.7 JSON SBOMs, and runs strict `pip-audit` scans against the isolated profile environments.
+- Pinned the existing GitHub Actions checkout, Python setup and artifact upload actions used by the CI, Podman, model-smoke and deferred Hyper-V workflows to verified full commit SHAs. Workflow permissions remain read-only where those jobs need only repository contents.
+- Expanded the Podman integration path filters so release-candidate documentation/workflow changes also trigger a fresh live Linux worker run.
+
+Validation still required before claiming this work complete:
+- The new dependency matrix must finish; all six SBOMs and audit reports must be inspected and any findings triaged.
+- The release-candidate Podman integration must pass and its run/artifacts must be recorded.
+- This Python SBOM workflow does not yet produce a worker-container/OS-package SBOM.
+- Exact release lockfiles, complete license review, privacy audit, package builds, release automation and independent validation remain open.
+
+
+## 6. Phase 8 privacy and data-handling review (2026-12-27)
+
+Completed a repository source and test review for local audio decoding, ECAPA/AASIST inference outputs, digital-condition generation, benchmark/report serialization, loopback protocol requests/reports and isolated-worker staging/artifact handling.
+
+The review is documented in [PRIVACY_AND_DATA_HANDLING.md](PRIVACY_AND_DATA_HANDLING.md). It records the data flow for raw recordings, embeddings, scores, hashes, pseudonymous IDs, condition WAVs, caches, protocol tokens, worker staging, diagnostics and exported plugin artifacts. It explicitly distinguishes local audio processing from explicit network fetches used for model/package/container dependencies.
+
+Regression coverage was strengthened so the inference sidecar and generated benchmark report are asserted not to contain source audio paths, the full local input directory, waveform data or embedding arrays. Existing protocol tests assert that serialized and written reports omit access tokens, fixture proofs and Authorization-header content; existing audio-condition tests assert that the condition sidecar omits original source paths and waveform data, and existing failure-path tests check temporary output cleanup.
+
+Privacy acceptance items are marked complete for the reviewed implementation and documented controls. This is an internal code-path review, not an external privacy audit or legal compliance determination. Residual limitations remain: consent/legal authority are not technically enforced; scores, IDs and hashes can remain linkable; plugin stderr is capped but not universally content-redacted; operator-selected outputs/caches persist until deleted; no automatic retention scheduler, at-rest encryption or secure-erasure feature is provided.
+
+
+## 7. Phase 8 supply-chain implementation and evidence (2026-12-27)
+
+### Python dependency profiles
+- Added direct dependency and resolved environment inventory for six isolated profiles: core, audio, speaker, PAD/ONNX, dev and example plugin.
+- Each profile now runs `pip check`, generates a CycloneDX 1.7 SBOM, captures exact installed versions, exports a `pip-licenses` JSON inventory and audits the exact third-party package versions against OSV without re-resolving the environment.
+- Initial scans identified two distinct setuptools issues in `79.0.1`: CVE-2026-59890 (fixed in 83.0.0) and GHSA-xmj3-9gf7-h52w (fixed in 84.1.0). The duplicated CVE alias in pip-audit's output was not counted as a third distinct issue.
+- The project, example-plugin build requirements and every scanner profile now require/upgrade `setuptools>=84.1.0`.
+- Post-remediation profile scan [#52107705709](https://github.com/AB772K/VoxRigor/actions/runs/52107705709) passed all six environments. The six artifacts resolve setuptools 84.2.1, report no OSV advisories for the exact third-party versions scanned, and include CycloneDX SBOMs and pip-licenses inventories with no blank or UNKNOWN license fields among pip-managed packages.
+- The profile artifacts are evidence of those exact resolutions/advisory results at scan time, not a guarantee that no vulnerabilities exist.
+
+### GitHub Actions workflow security review
+- Reviewed all five workflows under `.github/workflows`.
+- Each has the explicit workflow-level permission `contents: read`.
+- The referenced checkout, setup-python and upload-artifact actions use the reviewed full commit SHAs.
+- No current workflow references repository secrets or release/publishing credentials. Artifact retention is explicit where artifacts are uploaded.
+- Tag protection and release credentials remain unreviewed because no publication workflow exists.
+
+### Worker image SBOM and vulnerability pipeline
+- Extended the Linux rootless-Podman release-candidate workflow to save the exact worker image as an OCI archive and capture base-image and image digests.
+- Added checksum-verified Syft 1.58.0 and Grype 0.124.0 scanners, CycloneDX, SPDX and Syft JSON SBOM generation, and a Grype scan gate for high/critical findings.
+- Full Grype JSON and image SBOM outputs are retained as a 30-day CI artifact even when the severity gate fails. The image scan and live worker tests must complete successfully for the release-candidate Podman acceptance item to be closed. Medium/low findings also require review from the full report.
+
+### License review
+- Per-profile package-license metadata is now retained, but it is not legal clearance. NumPy wheel license text identifies bundled OpenBLAS/LAPACK components and GCC runtime libraries with their own license/exception terms. The Torch metadata includes multiple license expressions. A human must review exact upstream notices and redistribution conditions, as well as model, checkpoint, dataset and base-image terms.
+
+
+## 8. Release-candidate supply-chain, packaging and regression evidence (2026-12-27)
+
+Release-candidate implementation evidence (the relevant source code is unchanged by the latest documentation/release-workflow commits):
+- Core CI [#52156231944](https://github.com/AB772K/VoxRigor/actions/runs/52156231944): all six Ubuntu/Windows × Python 3.11–3.13 jobs passed.
+- Python SBOM and OSV audit [#52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906): all six profiles passed and retained per-profile CycloneDX, license and exact-resolution artifacts.
+- Clean distribution build/install [#52156231924](https://github.com/AB772K/VoxRigor/actions/runs/52156231924): wheel and sdist built from checkout, metadata and checksums validated, then installed into clean environments on Ubuntu and Windows with Python 3.11–3.13. Each install ran `pip check`, import/metadata verification and CLI help smoke.
+- Linux worker integration [#52156231952](https://github.com/AB772K/VoxRigor/actions/runs/52156231952): the current job has passed the image build, non-root smoke, explicit worker protocol bootstrap, all SBOM/Grype steps and the real isolation suite; the workflow completed successfully, including the 19 live rootless-Podman integration probes. The retained current-head artifact is `17993959540`.
+
+The worker SBOM report contains 10 CPython 3.13.18 matches (7 Medium, 2 Low, 1 Negligible) and no High/Critical finding. The Linux-only applicability assessment and scope-limited residual-risk disposition are recorded in [SUPPLY_CHAIN_REVIEW.md](SUPPLY_CHAIN_REVIEW.md) and [DEPENDENCY_INVENTORY.md](DEPENDENCY_INVENTORY.md). This disposition applies only to the experimental worker with network egress disabled; it is not a claim that CPython is patched or that the worker is production-safe.
+
+The new `Build and validate Python distributions` workflow checks the source distribution as well as the wheel; it verifies the checksums and tests the installed CLI. The package workflow's clean install checks do not replace optional real-model evaluation or independent release review.
+
+Remaining exit blockers include exact license/redistribution review, release tag/credential permissions, optional model integration coverage, a reviewed release workflow/provenance/rollback plan, documentation consistency, and an independent security/reproducibility review. Stable v1.0 remains blocked.
+
+
+## 9. End-to-end examples and optional profile import checks
+
+Added [END_TO_END_EXAMPLES.md](END_TO_END_EXAMPLES.md) with copyable workflows for:
+- synthetic offline ASV/PAD score fixture evaluation and the correct interpretation boundary;
+- local audio trial scoring and benchmark reporting;
+- digital audio condition generation, scoring and condition-stratified reporting;
+- loopback-only protocol/API assessment against the fixed reference fixture; and
+- demo plugin metadata discovery and the experimental native-Linux isolated worker.
+
+The Python dependency-profile workflow now also runs `scripts/validate_dependency_profile.py` after installing each isolated profile. This verifies imports for core, audio, speaker, PAD/ONNX and development modules, confirms heavyweight ML packages are absent from core-only installation, and verifies the demo plugin's entry-point metadata without loading plugin code. The six-profile run [#52157651761](https://github.com/AB772K/VoxRigor/actions/runs/52157651761) passed all six import/metadata checks.
+
+
+## 10. Model, profile and release automation validation
+
+- Added the pinned optional real-model smoke workflow to pull-request and version-tag triggers. On release-candidate commit `3c1598ca94b9d8346418a372c0362daf0fdea4a8`, [run #52157651727](https://github.com/AB772K/VoxRigor/actions/runs/52157651727) completed successfully for both ECAPA-TDNN and AASIST-L. It uses generated non-human audio and verifies runtime execution only; it does not validate biometric accuracy.
+- Added `scripts/validate_dependency_profile.py` and a matrix step in the six-profile dependency workflow. It imports the required modules for each profile, verifies optional ML packages are absent from core-only installation, and reads example plugin entry-point metadata without loading plugin code. The current six-profile matrix [run #52157651761](https://github.com/AB772K/VoxRigor/actions/runs/52157651761) is still in progress; mark the Phase 8 import-profile criterion complete only after all six jobs pass.
+- Added [RELEASE_PROCESS.md](RELEASE_PROCESS.md) and `.github/workflows/draft-release.yml`. Version-tag pushes trigger the required validation workflows. A manually dispatched draft-release run checks completed success for all five workflows on the exact tag name and commit SHA, rebuilds wheel/sdist, writes `SHA256SUMS` and `BUILD_PROVENANCE.json`, and creates an unpublished GitHub draft. The build manifest is metadata only, not a signed attestation; there is no PyPI publication step.
+- The repository currently has no tag ruleset. Authorized maintainers must configure protection for `refs/tags/v*` before creating a release tag. The first tag-triggered end-to-end release workflow run has not been performed, so the release workflow acceptance remains provisional.
+
+
+## 11. Validation of optional profiles and draft release workflow
+
+- Six-profile dependency audit [#52157651761](https://github.com/AB772K/VoxRigor/actions/runs/52157651761) completed successfully. The added profile validation step passed for core, audio, speaker, PAD/ONNX, dev and example-plugin; core confirmed no optional ML runtimes were installed, and plugin metadata was checked without importing the plugin package.
+- Optional real-model smoke run [#52157651727](https://github.com/AB772K/VoxRigor/actions/runs/52157651727) passed both ECAPA-TDNN and AASIST-L jobs on release-candidate commit `3c1598ca94b9d8346418a372c0362daf0fdea4a8`, using generated non-human audio. This remains runtime-smoke evidence only.
+- Added a manual draft-release workflow [`.github/workflows/draft-release.yml`](../.github/workflows/draft-release.yml) and its [release procedure](RELEASE_PROCESS.md). Five tag-specific workflows are required before a draft can be created; the workflow rebuilds wheel/sdist and uploads checksums and a build provenance metadata record, not a signed attestation.
+- Version tags now trigger core CI, six-profile SBOM/OSV, package validation, live Podman and model smoke workflows. A first real version-tag run and draft-release dispatch remain untested; the repository has no tag ruleset, so tag protection remains an owner-side prerequisite.
+
+
+The draft-release workflow also parses the selected tag and the package's `pyproject.toml` version with `packaging.version.Version`. It fails closed if the tag does not match the package version, preventing a draft whose GitHub tag and wheel/sdist metadata disagree.
+
+
+The tag verification gate now selects the latest run attempt for each required workflow on the exact tag/commit and fails when the latest attempt is not completed successfully; an older successful run cannot satisfy the gate after a later failure. The build phase also compares the PEP 440 version in the tag with the version declared in `pyproject.toml` before building the release assets.
+
+
+The draft release asset workflow now downloads the six dependency-profile artifacts from the exact successful tag-specific SBOM run. It verifies one resolution file, CycloneDX SBOM, license inventory and OSV report for each profile, then packages all profile evidence in `VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip`. The wheel, sdist, profile-evidence ZIP and `BUILD_PROVENANCE.json` are covered by the release `SHA256SUMS` file. This retains the scanned exact dependency sets with the draft, beyond the 30-day GitHub Actions artifact retention window.
+
+
+## 12. Latest PR-head verification (2026-12-27)
+
+On PR head `72a7489ffa95857aa6930e5f28e515ed0001fd7d`, all five required workflows passed:
+- Core CI [#52158823177](https://github.com/AB772K/VoxRigor/actions/runs/52158823177): six Ubuntu/Windows × Python 3.11–3.13 jobs passed.
+- Python dependency SBOM/OSV [#52158823202](https://github.com/AB772K/VoxRigor/actions/runs/52158823202): all six profiles passed, including module import and plugin entry-point metadata checks.
+- Model smoke [#52158823199](https://github.com/AB772K/VoxRigor/actions/runs/52158823199): ECAPA-TDNN and AASIST-L jobs passed.
+- Package validation [#52158823190](https://github.com/AB772K/VoxRigor/actions/runs/52158823190): clean wheel/sdist builds, metadata, checksums and all 12 OS/Python install combinations passed.
+- Live rootless Podman [#52158823170](https://github.com/AB772K/VoxRigor/actions/runs/52158823170): image rebuild, non-root smoke, protocol bootstrap, SBOM generation, Grype gate and actual isolation tests all passed.
+
+The release workflow now packages all six tag-specific Python dependency profile artifacts into `VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip` and includes it in the release SHA-256 manifest. The workflow's first real tag-specific run/draft dispatch is still pending.
+
+
+The release gate now explicitly requires tag-push event runs (`event == push`) for all five required workflows, in addition to matching tag ref name and exact commit SHA. Pull-request, manual and unrelated branch runs cannot satisfy the tag gate.

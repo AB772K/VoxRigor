@@ -69,6 +69,7 @@ def _container_document(policy: IsolationPolicy) -> dict[str, object]:
             "Env": [
                 "HOME=/tmp/worker-home",
                 "PATH=/usr/local/bin:/usr/bin:/bin",
+                "PYTHONPATH=/opt/voxrigor-site-packages",
                 "PYTHONNOUSERSITE=1",
                 "PYTHONDONTWRITEBYTECODE=1",
             ],
@@ -116,6 +117,7 @@ def test_container_command_has_default_deny_security_flags() -> None:
         "--ulimit",
         "--tmpfs",
         "--unsetenv-all",
+        "PYTHONPATH=/opt/voxrigor-site-packages",
         "--no-hosts",
         "--init",
     ):

@@ -10,7 +10,7 @@ The project brings together reproducible biometric benchmarking, optional model 
 
 **Current development:** Phase 8 — Reliability review and stable release (in progress). Phase 7 is complete under the approved Linux-first scope, with 37/37 in-scope acceptance criteria passed. The two former Windows-specific isolation gates have been deferred to an optional future platform milestone; they were removed from this phase, not marked as successful Windows isolation tests. Phase 1–3 implementation and Phase 5 local protocol/lifecycle work are integrated into `main`. Phase 4 digital audio-condition generation is implemented; physical presentation hardware remains a separately deferred extension.
 
-The main-branch post-merge CI run [#51996701832](https://github.com/AB772K/VoxRigor/actions/runs/51996701832) passed on Ubuntu and Windows with Python 3.11, 3.12 and 3.13. The dedicated live Linux rootless-Podman worker integration [#51935256142](https://github.com/AB772K/VoxRigor/actions/runs/51935256142) also passed. These checks cover the core framework across the declared CI matrix and the specific Linux isolated-worker probes; they do not provide Windows plugin isolation.
+The Phase 8 release-candidate checks now include all six core CI environments, six Python dependency SBOM/OSV profiles, clean wheel and source-distribution builds with 12 fresh-install combinations, and a live Linux rootless-Podman image/SBOM/Grype scan plus worker boundary suite. The latest completed evidence is recorded in [Phase 8 acceptance](docs/PHASE_8_ACCEPTANCE.md); the phase remains in progress because exact license/redistribution review, optional-model validation, release automation and independent review are not yet complete. These release-candidate checks do not provide Windows plugin isolation or production sandbox certification.
 
 Implemented capabilities include offline evaluation of precomputed ASV/PAD scores, dataset integrity checks, benchmark reporting, optional ECAPA-TDNN and AASIST-L model adapters, deterministic local digital-audio condition generation, a bounded loopback-only protocol/API security engine, score-only cross-dataset ASV research and its calibration/uncertainty analyses, plus an experimental opt-in third-party plugin contract with metadata-only discovery and explicit allow-list loading. The separate `voxrigor plugins run-isolated` command runs one selected plugin test through an experimental Linux rootless-Podman worker, while `voxrigor plugins run-isolated-batch` runs 2–16 selected tests sequentially with a fresh worker and separate provenance for each test. Plugin code is not imported into the host process for either isolated command; neither has an in-process fallback, and the worker image must be digest-pinned. The batch command creates a parent JSON/HTML report linked to child worker IDs and provenance digests. Output artifacts are validated and kept private until shutdown acknowledgement, zero worker exit and host-confirmed cleanup. Live Linux probes cover host-file/loopback denial, cancellation and forced termination, crash/OOM/runtime loss, cleanup failures, non-exiting shutdown, file/process/CPU limits and bounded `/tmp`/`/output` storage. The Linux worker remains experimental and is not a production security guarantee.
 
@@ -40,6 +40,10 @@ python -m pip install -e ".[pad-onnx]"
 # Audio condition generation (resampling, seeded noise, mu-law, reverberation)
 python -m pip install -e ".[audio]"
 ```
+
+## End-to-end walkthroughs
+
+See [End-to-End Research Examples](docs/END_TO_END_EXAMPLES.md) for complete workflows covering offline score evaluation, local model scoring, digital audio robustness, loopback-only protocol testing and the experimental Linux isolated-plugin path.
 
 ## Discover models
 
@@ -101,6 +105,9 @@ voxrigor research compare .\research-comparison.json --output .\runs\research-co
 - [Phase 7 acceptance gates](docs/PHASE_7_ACCEPTANCE.md)
 - [Phase 8 implementation plan](docs/PHASE_8_IMPLEMENTATION.md)
 - [Phase 8 acceptance gates](docs/PHASE_8_ACCEPTANCE.md)
+- [Supported environment matrix](docs/SUPPORTED_ENVIRONMENTS.md)
+- [Dependency and build inventory](docs/DEPENDENCY_INVENTORY.md)
+- [Privacy and data handling review](docs/PRIVACY_AND_DATA_HANDLING.md)
 - [Known limitations](docs/KNOWN_LIMITATIONS.md)
 - [Development roadmap](docs/ROADMAP.md)
 

@@ -52,12 +52,12 @@ VoxRigor must protect the operator's environment and the confidentiality/integri
 | TM-04 | Malicious model checkpoint is loaded | Code execution or memory corruption | Trusted source allowlist, hash verification, supported-format policy, patched framework versions, no automatic remote checkpoint loading |
 | TM-05 | Plugin executes arbitrary code | Host compromise/data theft | The normal `voxrigor run --plugin-config` path remains trusted in-process code; the separate `voxrigor plugins run-isolated` path is experimental, Linux/rootless-Podman-only and fail-closed on unverified preflight; explicit operator allow-list, pinned worker image digest, host-side validation and bounded controls; Windows execution remains unsupported; no production-sandbox claim |
 | TM-06 | Dataset split leaks speakers/source utterances | Invalid research results | Split provenance, group overlap checks, duplicate/source hash checks, explicit limitation when metadata absent |
-| TM-07 | Report leaks voice, identity or API secret | Privacy/security breach | Local-only default; redaction; no raw audio embedding; controlled evidence directory; retention configuration |
+| TM-07 | Report or plugin diagnostic leaks voice, identity or API secret | Privacy/security breach | Default report serializers omit audio waveforms, embedding arrays, request/response bodies and bearer tokens; use pseudonymous IDs; bound plugin stderr to 16 KiB but do not assume content-level redaction; operator-managed access and retention |
 | TM-08 | Metric or score direction is interpreted incorrectly | False security conclusion | Typed metric metadata; explicit positive class/score direction; reference fixtures; protocol-specific metric profile |
 | TM-09 | Threshold tuned against test data | Inflated performance | Threshold selection only on development/calibration partition; freeze and record operating point |
 | TM-10 | A missing/inconclusive test is reported as passed | False assurance | Strict result-state model; separate execution errors; report denominators and unsupported tests |
 | TM-11 | CI dependency/action is compromised | Supply-chain compromise | Pin third-party actions by full commit SHA; dependency lock; SBOM; least-privilege CI tokens; secret scanning |
-| TM-12 | Test accidentally records bystanders or non-consenting voices | Privacy harm | Consent and data provenance requirements; no ambient recording by default; test-specific retention and deletion |
+| TM-12 | Test processes bystanders or non-consenting voices | Privacy harm | No ambient recording in reviewed commands; explicit local file inputs; consent and provenance are operator requirements, not technically enforced; documented operator-managed retention and deletion |
 
 ## 6. Scope and authorization model
 
@@ -95,9 +95,13 @@ A checkbox or CLI acknowledgement is not legal authorization. The operator remai
 - Prefer synthetic, public-domain/appropriately licensed or consented test audio.
 - Do not store raw audio in ordinary logs or reports.
 - Record hashes and metadata where possible instead of copying raw audio into every artifact.
-- Provide explicit artifact retention/deletion controls.
+- Document operator-managed output/cache retention and deletion; no automatic retention scheduler or secure-erasure control is currently provided.
 - Never upload data to a project server; future integrations must be opt-in and documented.
-- Treat speaker embeddings as sensitive biometric-derived information, not anonymous data.
+- Treat speaker embeddings, pseudonymous identifiers, input hashes and score files as potentially linkable sensitive data, not anonymous data.
+- Digital-condition WAVs and plugin-exported artifacts can contain voice recordings; review them before sharing.
+- Plugin stderr is bounded to 16 KiB but arbitrary plugin output is not guaranteed to be content-redacted.
+
+See [Privacy and Data Handling](PRIVACY_AND_DATA_HANDLING.md) for the Phase 8 code-path review, operator consent responsibilities and deletion limitations.
 
 ## 8. Model and plugin supply-chain rules
 

@@ -1,16 +1,14 @@
 # syntax=docker/dockerfile:1
 
-# A base image is mandatory and must be pinned by immutable digest:
-#   --build-arg PYTHON_BASE_IMAGE=docker.io/library/python:3.12-slim@sha256:<digest>
+# Both stages use the same immutable Python/Alpine base digest. The builder
+# installs only from the local wheelhouse; the runtime receives installed
+# application packages but never accesses a package index.
 ARG PYTHON_BASE_IMAGE
-FROM ${PYTHON_BASE_IMAGE}
-
-# Space-separated installed distribution names, not arbitrary shell commands.
 ARG VOXRIGOR_DISTRIBUTIONS="voxrigor"
 
-# The build context must include wheelhouse/ with the core package, each
-# explicitly enabled plugin wheel, and every transitive runtime dependency.
-# No package index or network lookup is permitted during image construction.
+FROM ${PYTHON_BASE_IMAGE} AS builder
+ARG VOXRIGOR_DISTRIBUTIONS
+
 COPY wheelhouse/ /opt/voxrigor-wheelhouse/
 
 RUN set -eu; \
@@ -19,17 +17,55 @@ RUN set -eu; \
         --no-cache-dir \
         --no-index \
         --find-links=/opt/voxrigor-wheelhouse \
+        --target=/opt/voxrigor-site-packages \
         "$@"; \
     rm -rf /opt/voxrigor-wheelhouse
 
+FROM ${PYTHON_BASE_IMAGE} AS runtime
+
+# Refresh Alpine security updates at image-build time. The worker does not
+# use Python's sqlite3 module. The official Python Alpine image tracks its
+# runtime shared-library requirements in the .python-rundeps virtual package.
+# Remove the unused extension and that virtual package together so apk can
+# remove sqlite-libs instead of retaining it as a declared runtime dependency.
+# Keep the Python shared libraries required by this worker explicitly in the
+# installed world before removing the virtual package.
+RUN set -eux; \
+    apk upgrade --no-cache; \
+    apk add --no-cache \
+        ca-certificates-bundle \
+        libbz2 \
+        libcrypto3 \
+        libffi \
+        libncursesw \
+        libpanelw \
+        libssl3 \
+        libuuid \
+        readline \
+        tzdata \
+        xz-libs \
+        zlib; \
+    rm -f /usr/local/lib/python3.13/lib-dynload/_sqlite3*.so; \
+    apk del --no-network .python-rundeps; \
+    if apk info -e sqlite-libs >/dev/null 2>&1; then \
+        echo "sqlite-libs unexpectedly remains in the worker image" >&2; \
+        exit 1; \
+    fi; \
+    if find /usr/local/lib/python3.13/lib-dynload -name '_sqlite3*.so' -print -quit | grep -q .; then \
+        echo "SQLite extension unexpectedly remains in the worker image" >&2; \
+        exit 1; \
+    fi; \
+    rm -rf /var/cache/apk/*
+
+COPY --from=builder /opt/voxrigor-site-packages/ /opt/voxrigor-site-packages/
+
 ENV HOME=/tmp \
-    PATH=/usr/local/bin:/usr/bin:/bin \
+    PATH=/opt/voxrigor-site-packages/bin:/usr/local/bin:/usr/bin:/bin \
+    PYTHONPATH=/opt/voxrigor-site-packages \
     PYTHONNOUSERSITE=1 \
     PYTHONDONTWRITEBYTECODE=1
 
 WORKDIR /tmp
 USER 10001:10001
 
-# PodmanBackend overrides the entry point explicitly after validating the
-# container configuration. This default also keeps manual test runs obvious.
-ENTRYPOINT ["python", "-m", "voxrigor.plugin_worker.worker_main"]
+ENTRYPOINT ["/usr/local/bin/python", "-m", "voxrigor.plugin_worker.worker_main"]
