@@ -3,6 +3,7 @@ name: Build and validate Python distributions
 on:
   push:
     branches: [main, "feature/**"]
+    tags: ["v*"]
     paths:
       - "pyproject.toml"
       - "README.md"
