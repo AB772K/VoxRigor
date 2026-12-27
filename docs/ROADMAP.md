@@ -138,7 +138,7 @@ Exit gate: an external developer can build, install and test the example plugin 
 
 **Goal:** release a supportable v1.0.
 
-Kickoff documents: [Phase 8 implementation plan](PHASE_8_IMPLEMENTATION.md), [Phase 8 acceptance criteria](PHASE_8_ACCEPTANCE.md), and [known limitations](KNOWN_LIMITATIONS.md).
+Kickoff documents: [Phase 8 implementation plan](PHASE_8_IMPLEMENTATION.md), [Phase 8 acceptance criteria](PHASE_8_ACCEPTANCE.md), and [known limitations](KNOWN_LIMITATIONS.md). Current release-candidate work also adds a [supported environment matrix](SUPPORTED_ENVIRONMENTS.md), [direct dependency inventory](DEPENDENCY_INVENTORY.md) and a per-profile Python SBOM/vulnerability-audit workflow. Its SBOM and vulnerability results remain subject to successful CI execution and review; the worker-container SBOM, complete license review, privacy audit, packaging and independent review remain open.
 
 Build:
 - full regression and integration suite;
