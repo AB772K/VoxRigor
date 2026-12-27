@@ -123,7 +123,7 @@ The implementation issue must not be closed until a real Hyper-V host demonstrat
 
 ## Implementation boundary
 
-This ADR selects the next POC direction only. It does **not** implement a Hyper-V backend, establish a production security claim, or satisfy either open Phase 7 Windows acceptance item. Keep the production AppContainer backend unregistered and fail-closed until the POC passes, the broker has an independent security review, and the acceptance checklist is updated by evidence.
+This ADR records a possible future POC direction only. It does **not** implement a Hyper-V backend or establish a production security claim. The former Windows-specific Phase 7 acceptance items have been removed from the approved Linux-first Phase 7 scope and are deferred to a separate optional platform milestone. Keep the production AppContainer backend unregistered and fail-closed. Reopen this proposal only after explicit future platform approval, resource allocation, independent broker review and live acceptance planning.
 
 ## References
 
