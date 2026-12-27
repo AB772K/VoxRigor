@@ -1,18 +1,14 @@
 # syntax=docker/dockerfile:1
 
-# Build and runtime images must each be pinned by the caller to an immutable
-# digest. The build image contains pip and a shell; the final image is
-# distroless and contains only the Python runtime and the installed packages.
-ARG PYTHON_BUILD_IMAGE
-ARG PYTHON_RUNTIME_IMAGE
+# Both stages use the same immutable Python/Alpine base digest. The builder
+# installs only from the local wheelhouse; the runtime receives installed
+# application packages but never accesses a package index.
+ARG PYTHON_BASE_IMAGE
 ARG VOXRIGOR_DISTRIBUTIONS="voxrigor"
 
-FROM ${PYTHON_BUILD_IMAGE} AS builder
+FROM ${PYTHON_BASE_IMAGE} AS builder
 ARG VOXRIGOR_DISTRIBUTIONS
 
-# The build context must include wheelhouse/ with the core package, each
-# explicitly enabled plugin wheel, and every transitive runtime dependency.
-# No package index or network lookup is permitted during image construction.
 COPY wheelhouse/ /opt/voxrigor-wheelhouse/
 
 RUN set -eu; \
@@ -25,12 +21,12 @@ RUN set -eu; \
         "$@"; \
     rm -rf /opt/voxrigor-wheelhouse
 
-FROM ${PYTHON_RUNTIME_IMAGE} AS runtime
+FROM ${PYTHON_BASE_IMAGE} AS runtime
 
 COPY --from=builder /opt/voxrigor-site-packages/ /opt/voxrigor-site-packages/
 
 ENV HOME=/tmp \
-    PATH=/opt/voxrigor-site-packages/bin:/usr/bin:/bin \
+    PATH=/opt/voxrigor-site-packages/bin:/usr/local/bin:/usr/bin:/bin \
     PYTHONPATH=/opt/voxrigor-site-packages \
     PYTHONNOUSERSITE=1 \
     PYTHONDONTWRITEBYTECODE=1
@@ -38,6 +34,4 @@ ENV HOME=/tmp \
 WORKDIR /tmp
 USER 10001:10001
 
-# The runtime base is distroless: there is no shell or package manager.
-# The backend sets this same Python entry point explicitly for each worker.
-ENTRYPOINT ["/usr/bin/python", "-m", "voxrigor.plugin_worker.worker_main"]
+ENTRYPOINT ["/usr/local/bin/python", "-m", "voxrigor.plugin_worker.worker_main"]
