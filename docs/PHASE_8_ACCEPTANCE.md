@@ -24,11 +24,11 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Run strict OSV dependency vulnerability checks for all six Python profiles; triage the two setuptools advisories found in the baseline, raise the build-tool floor to `>=84.1.0`, and verify no advisory was returned for the exact third-party versions scanned in [run #52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906).
 - [x] Run the worker-image vulnerability scan and document the disposition of all 10 Grype findings (7 Medium, 2 Low, 1 Negligible) in [SUPPLY_CHAIN_REVIEW.md](SUPPLY_CHAIN_REVIEW.md). The no-High/Critical threshold passed; remaining findings are accepted only for the experimental network-disabled Linux worker and are not described as fixed.
 - [x] Generate per-profile package-license JSON inventories; all six retained `pip-licenses` reports had no blank or `UNKNOWN` license fields. This is metadata inventory only.
-- [ ] Validate importability of each optional runtime profile and verify the core-only profile stays free of optional ML frameworks; the profile import smoke is newly added and awaiting its latest CI result.
+- [x] Validate imports for all six dependency profiles, confirm the core-only profile excludes optional ML frameworks, and validate example-plugin entry-point metadata without importing plugin code; [run #52157651761](https://github.com/AB772K/VoxRigor/actions/runs/52157651761) passed all six jobs.
 - [x] Run the optional real ECAPA-TDNN and AASIST-L checkpoint smoke workflow on the release-candidate code; [run #52157651727](https://github.com/AB772K/VoxRigor/actions/runs/52157651727) passed both jobs with generated non-human audio. This validates runtime execution only, not biometric accuracy.
 - [ ] Complete the human review of exact license texts, bundled native-library notices, transitive package terms, optional model/runtime terms, checkpoints, datasets, base image and redistribution requirements.
 - [x] Review all current GitHub Actions workflows: workflow-level token permission is limited to `contents: read` except separately scoped release work; used first-party actions are pinned to full commit SHAs and artifact retention is explicit.
-- [ ] Review release credential, tag protection and publication permissions when the release workflow is finalized.
+- [ ] Configure and review GitHub tag protection for `refs/tags/v*`, and decide whether a future package-index publisher is needed. The draft workflow scopes `contents: write` to its final draft-creation job; PyPI credentials and publication are not configured.
 
 ## Privacy and data handling
 
@@ -52,6 +52,8 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Add end-to-end examples for score evaluation, audio robustness, local protocol testing and the experimental Linux isolated-plugin path in [END_TO_END_EXAMPLES.md](END_TO_END_EXAMPLES.md).
 - [ ] Obtain independent review of the security boundary, reproducibility and release claims; record feedback and resolutions.
 - [ ] Confirm all requirements applicable to the declared v1.0 scope pass and that deferred capabilities are not represented as supported.
+
+- [ ] Run the first end-to-end draft-release workflow with an authorized pre-release tag after the tag-triggered gate workflows pass.
 
 ## Exit gate
 
