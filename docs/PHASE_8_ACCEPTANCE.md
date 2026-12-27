@@ -12,16 +12,21 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Record the initial green baseline: main CI run [#51996701832](https://github.com/AB772K/VoxRigor/actions/runs/51996701832) and Linux rootless-Podman integration run [#51935256142](https://github.com/AB772K/VoxRigor/actions/runs/51935256142).
 - [x] Create a known-limitations register covering plugin execution, platform support, biometric evidence, audio presentation, protocol testing, privacy and pre-alpha status.
 - [x] Verify the complete regression suite on every supported core environment: Ubuntu and Windows with Python 3.11, 3.12 and 3.13. Main-branch run [#52103473531](https://github.com/AB772K/VoxRigor/actions/runs/52103473531) passed all six jobs.
-- [ ] Rerun the real Linux rootless-Podman worker integration for the release candidate and preserve the run/artifact evidence.
+- [ ] Rerun the real Linux rootless-Podman worker integration with the new worker-image SBOM and Grype gates; retain the completed OCI-image SBOM, scan report and runtime-boundary evidence.
 - [x] Document a release environment matrix that distinguishes core framework support from isolated-worker support and optional ML extras in [SUPPORTED_ENVIRONMENTS.md](SUPPORTED_ENVIRONMENTS.md).
 
 ## Dependency, security and licensing review
 
-- [ ] Inventory direct and transitive dependencies for the core package, each optional extra, the example plugin and the worker image.
-- [ ] Produce and review machine-readable SBOMs for the Python distributions and worker image; attach them to release evidence.
-- [ ] Run dependency vulnerability checks, triage every finding, and document accepted risks or patched versions.
-- [ ] Review licenses and redistribution terms for dependencies, optional model adapters, checkpoints, datasets, container base images and release artifacts.
-- [ ] Review GitHub Actions permissions, third-party action pinning, secret exposure, artifact retention and release credentials.
+- [x] Inventory direct and resolved transitive Python dependencies for the core package, each optional extra, the example plugin and the development profile; preserve exact environment resolutions in run [#52107705709](https://github.com/AB772K/VoxRigor/actions/runs/52107705709).
+- [ ] Inventory the worker image's OS packages and exact base/image digests from the new OCI-image SBOM.
+- [x] Produce and review CycloneDX 1.7 SBOMs for all six Python profiles; retain their build and package resolution artifacts from [run #52107705709](https://github.com/AB772K/VoxRigor/actions/runs/52107705709).
+- [ ] Produce and review CycloneDX, SPDX and Syft SBOMs for the exact worker image; scan it with Grype and triage all severities, not only the CI high/critical gate.
+- [x] Run strict OSV dependency vulnerability checks for all six Python profiles; triage the two setuptools advisories found in the baseline, raise the build-tool floor to `>=84.1.0`, and verify no advisory returned in the post-remediation run [#52107705709](https://github.com/AB772K/VoxRigor/actions/runs/52107705709).
+- [ ] Run the worker-image vulnerability scan and triage all findings or document accepted risks.
+- [x] Generate per-profile package-license JSON inventories; all six retained pip-licenses reports had no blank or `UNKNOWN` license entries. This is metadata inventory only.
+- [ ] Complete the human review of exact license texts, bundled native-library notices, transitive package terms, optional model/runtime terms, checkpoints, datasets, base image and redistribution requirements.
+- [x] Review all five current GitHub Actions workflows: workflow-level token permission is limited to `contents: read`, used first-party actions are pinned to full commit SHAs, and no workflow references repository secrets or requests release credentials. Artifact retention is explicit (14 days for the deferred Hyper-V preflight, 30 days for supply-chain/worker artifacts where uploaded).
+- [ ] Review release credential, tag protection and publication permissions when a release workflow is designed; no release workflow or publishing credential is currently configured.
 
 ## Privacy and data handling
 
