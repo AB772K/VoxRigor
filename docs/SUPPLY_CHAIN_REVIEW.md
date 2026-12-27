@@ -1,52 +1,77 @@
 # Phase 8 Supply-Chain Review
 
 **Review date:** 2026-12-27  
-**Status:** Python dependency remediation verified; container-image scan and legal license review remain open.
+**Status:** Python dependency audits and image SBOM scans complete; worker findings triaged for the experimental scope. Legal license clearance, lockfiles and independent release review remain open.
 
 ## Scope and evidence
 
-The Python dependency workflow scans six isolated Ubuntu/Python 3.11 environments: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. It produces a CycloneDX 1.7 JSON SBOM and a resolved package/license inventory for each profile. It queries OSV for the exact third-party package versions recorded in the installation environment. The local VoxRigor and demo-plugin distributions remain included in the SBOMs but are excluded from the third-party advisory query because they are unpublished local project packages.
+The review covers six Python installation profiles and the exact Linux rootless-Podman worker image. It does not cover model files or datasets not present in the image, external infrastructure, application-level defects, or all GitHub Action internals.
 
-The first complete scan produced all six SBOMs and audit JSON reports. Each profile contained `setuptools 79.0.1`; every report returned the same two distinct upstream advisories for that package:
-- **CVE-2026-59890 / GHSA-h35f-9h28-mq5c:** source-distribution file exclusion can be bypassed by Unicode normalization collisions on APFS/HFS+; upstream fixed it in setuptools 83.0.0. See [Red Hat's CVE record](https://access.redhat.com/security/cve/cve-2026-59890) and [the upstream setuptools release](https://github.com/pypa/setuptools/releases/tag/v83.0.0).
-- **GHSA-xmj3-9gf7-h52w:** path escape through `namespace_packages.txt` during legacy wheel installation; upstream lists 84.1.0 as the fixed version. See [the upstream setuptools v84.1.0 release](https://github.com/pypa/setuptools/releases/tag/v84.1.0).
+The six-profile Python scan [#52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906) passed for `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. Each profile retained a CycloneDX 1.7 SBOM, exact resolved package list, OSV audit JSON and `pip-licenses` JSON report. The scanner found no OSV advisory for the exact third-party versions in that post-remediation scan; all profiles resolved `setuptools 84.2.1`. These results are scoped to those exact versions and the OSV database state at scan time.
 
-The raw pip-audit text says "3 known vulnerabilities in 1 package" because the first advisory appears more than once through duplicate aliases/records. Deduplicating by advisory identity yields two distinct issues, both in `setuptools 79.0.1`; this review does not represent that as three separate CVEs.
+The live worker image scan and real boundary probes are recorded in run [#52156231952](https://github.com/AB772K/VoxRigor/actions/runs/52156231952), with retained artifact ID `17993959540`. The image is built from a digest-qualified official Python base, has a recorded OCI digest and includes CycloneDX, SPDX, Syft and Grype output.
 
-## Remediation in this branch
+## Python package remediation
 
-- Raised the main project's build-system and development dependency floor to `setuptools>=84.1.0`.
-- Raised the demo plugin's build-system floor to `setuptools>=84.1.0`.
-- Updated each profile audit environment to explicitly upgrade the venv-seeded setuptools copy to `>=84.1.0`, including profiles that do not install the development extra.
-- Added a per-profile `pip-licenses` JSON report to the SBOM artifact so package-license metadata can be reviewed alongside version provenance.
-- Kept the vulnerability gate strict; the workflow does not skip the package or suppress the advisories.
+The first complete Python scan found `setuptools 79.0.1` in all six profiles. The reports contained two distinct upstream advisories:
+- **CVE-2026-59890 / GHSA-h35f-9h28-mq5c:** source-distribution file exclusion could be bypassed by Unicode normalization collisions on APFS/HFS+; upstream fix in setuptools 83.0.0. See [Red Hat's CVE record](https://access.redhat.com/security/cve/cve-2026-59890) and [setuptools v83.0.0](https://github.com/pypa/setuptools/releases/tag/v83.0.0).
+- **GHSA-xmj3-9gf7-h52w:** path escape through `namespace_packages.txt` during legacy wheel installation; upstream fix in 84.1.0. See [setuptools v84.1.0](https://github.com/pypa/setuptools/releases/tag/v84.1.0).
 
-**Python-package remediation accepted for the six scanned profiles.** The post-remediation run [#52107705709](https://github.com/AB772K/VoxRigor/actions/runs/52107705709) completed all six jobs successfully. The six artifacts show `setuptools 84.2.1` in every profile, no OSV advisory returned for any scanned exact third-party dependency, and successful SBOM/license inventory generation. The strict audit gate remains enabled. These results are limited to the exact profile versions and OSV advisory database state at scan time; they do not cover OS packages, native libraries omitted from package metadata, model weights, datasets, actions, or application logic.
+The raw scanner output repeated the first advisory through alias records. It represents two underlying issues, not three distinct CVEs.
+
+Remediation raised the build-system and development dependency floor in the project and example plugin to `setuptools>=84.1.0`, and each scanner environment explicitly upgrades its venv-seeded setuptools copy to that minimum. The strict OSV audit remains enabled. Follow-up evidence shows 84.2.1 in every profile and no advisory response for the exact third-party package versions scanned.
+
+## Worker-image inventory and scan
+
+The exact current worker image is based on `docker.io/library/python@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e` (`python:3.13.18-alpine3.25`, Alpine 3.25.1, Linux amd64). The OCI worker image ID is `sha256:b6644f08c0a2a4dc5a4ee8fefb4a582c87e1eeb3808aefd0f726676ecf72ff2d`; Podman's image digest is `sha256:9e1621224ef8fdc63e8b75ec4a6d6ee216f02c7b2a111c626c4bc521f5ea4594`. See the retained [worker-image artifact](https://github.com/AB772K/VoxRigor/actions/runs/52156231952/artifacts/17993959540).
+
+The artifact includes:
+- `worker-image.cdx.json`: CycloneDX 1.7 SBOM (944 components);
+- `worker-image.spdx.json`: SPDX inventory (49 packages);
+- `worker-image.syft.json`: Syft inventory (48 package artifacts);
+- `worker-image.grype.json`: full vulnerability match report;
+- `worker-apk-packages.txt`: exact Alpine package inventory; and
+- `worker-image-inspect.json` and `worker-image-metadata.txt`: image/runtime/base digest provenance.
+
+The runtime inventory records 26 APK packages, including Alpine base metadata, BusyBox, CA certificates, musl, OpenSSL libraries, ncurses/readline, tzdata, xz and zlib. There are no reported APK vulnerabilities in this scan. SQLite runtime libraries and the CPython `_sqlite3` extension are absent; the Containerfile removes the unused Python runtime dependency group and asserts the absence of both.
+
+The Grype 0.124.0 database was built at `2026-12-27T06:18:46Z`. The report contained 10 matches, all against the Python `3.13.18` binary: 7 Medium, 2 Low and 1 Negligible. It contained no High or Critical match, so the `--fail-on high` gate passed. A successful threshold gate is not a zero-vulnerability result.
+
+## Worker-image CVE triage and risk disposition
+
+The following findings were reviewed against the described standard-library behavior and the worker's declared runtime boundary. The official Python 3.13 release page lists 3.13.18 as the current 3.13 security release at the time of this scan; the series is in source-only security-fix mode. Do not describe these CVEs as fixed in the image. See [Python 3.13.18](https://www.python.org/downloads/release/python-31318/) and the [3.13 changelog](https://docs.python.org/3.13/whatsnew/changelog.html).
+
+| Grype finding | Severity | Triage |
+|---|---|---|
+| CVE-2026-107784 | Medium | The reported path handling issue is Windows-specific (drive-relative paths in `tarfile`). The scanned target is Linux Alpine; Windows drive semantics are not present. This is treated as not applicable to this Linux image, not as a fixed CPython package. See [CVE record](https://nvd.nist.gov/vuln/detail/CVE-2026-107784). |
+| CVE-2026-147483 | Medium | HTTP response parsing with multiple `Content-Length` headers is relevant to network-client use. The worker has `--network=none`, and plugin networking is denied by policy. Residual library code remains in the image. See [CVE record](https://www.cve.org/CVERecord?id=CVE-2026-147483). |
+| CVE-2025-15367 | Medium | POP3 command injection requires a POP3 client path and user-controlled commands. The worker has no network egress and VoxRigor's worker protocol does not use POP3. The module remains present for plugin code; the scan finding is not suppressed. See [CVE record](https://www.cve.org/CVERecord?id=CVE-2025-15367). |
+| CVE-2026-115559 | Medium | IMAP STARTTLS response injection requires an IMAP client/network path. Network access is disabled in the worker, and VoxRigor does not use IMAP. The standard-library code remains present. See [CVE record](https://www.cve.org/CVERecord?id=CVE-2026-115559). |
+| CVE-2026-124249 | Medium | The affected `http.cookiejar` behavior concerns shared cookie-jar state across domains. The worker has no outbound network; this is not a framework-used network path. It remains a residual library issue for custom plugins. See [CVE record](https://www.cve.org/CVERecord?id=CVE-2026-124249). |
+| CVE-2026-116566 | Medium | Embedded NUL handling in `socket.getaddrinfo()` can affect caller-side host/port validation. The worker has no external network egress or DNS path; the standard-library function remains available to plugin code. See [CVE record](https://www.cve.org/CVERecord?id=CVE-2026-116566). |
+| CVE-2026-16052 | Low | Cookie attribute injection concerns application-controlled `http.cookies.Morsel` attributes. The framework worker does not run an HTTP service or issue network cookies; plugin-specific use remains a residual issue. See [CVE record](https://www.cve.org/CVERecord?id=CVE-2026-16052). |
+| CVE-2026-103995 | Low | HTTP response/chunk parsing behavior requires an HTTP client response path. Worker network egress is disabled and the framework worker does not use HTTP clients. See [CVE record](https://www.cve.org/CVERecord?id=CVE-2026-103995). |
+| CVE-2026-115791 | Medium | The reported stdlib shadowing behavior concerns tar/zip/gzip command-line extraction. The worker entry point is `voxrigor.plugin_worker.worker_main`, not those archive CLIs. A plugin could still invoke the affected CLI, but any resulting execution remains inside the same restricted worker (non-root, read-only root, bounded tmpfs, no network). It does not provide a host-side escape path in the described architecture. See [CVE record](https://www.cve.org/CVERecord?id=CVE-2026-115791). |
+| CVE-2026-19552 | Negligible | Grype reports the `ssl.get_server_certificate()` identity-check behavior with Negligible severity. The worker has no network egress and VoxRigor does not use this helper. The scanner match is retained in the report and is not suppressed. See [CVE record](https://www.cve.org/CVERecord?id=CVE-2026-19552). |
+
+**Scope-limited risk decision:** these findings are accepted only for the currently experimental, network-disabled Linux worker. This disposition relies on the worker's no-network boundary, non-root identity, read-only root filesystem, dropped capabilities, no-new-privileges, private namespaces and bounded writable tmpfs; it does not patch CPython. Plugin code is already arbitrary code inside the worker. These findings therefore remain a residual risk to the worker process and its staged inputs/outputs, but the reviewed paths do not provide a network route or a documented host escape under this configuration.
+
+This risk disposition does **not** authorize a production multi-tenant sandbox claim, internet-enabled worker, relaxed permissions, Windows isolated execution or general security certification. If the worker boundary changes, or a fixed supported CPython 3.13 security release becomes available, repeat the image build, SBOM, full-severity Grype review and all live Podman tests before accepting the changed image. Do not suppress these CVEs from the report.
 
 ## Package-license report review
 
-The first SBOMs contained SPDX/license metadata for most Python distributions. The SBOM parser represented the Python interpreter, setuptools 79.0.1 and FlatBuffers as having no license value; that is an SBOM metadata gap, not evidence that their source code is unlicensed. The successful post-remediation `pip-licenses` reports now provide a companion package-metadata inventory with no blank or `UNKNOWN` license fields for pip-managed distributions. FlatBuffers was reported as Apache 2.0 in the pip-licenses report even when the SBOM component did not contain a license entry. This does not replace checking the actual license texts, included notices or model/dataset terms.
+The `pip-licenses` reports provide package license metadata, not legal clearance. The optional audio profiles report NumPy and SciPy under BSD-family upstream licenses. NumPy wheel notices identify bundled or dynamically linked OpenBLAS (BSD-3-Clause), LAPACK (BSD-3-Clause-Open-MPI), libgfortran (GPL-3.0-or-later with GCC Runtime Library Exception 3.1) and libquadmath (LGPL-2.1-or-later). PyTorch metadata includes Apache-2.0, Apache-2.0 with LLVM exception, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT and Zlib; TorchAudio reports BSD.
 
-The optional audio profiles report NumPy and SciPy under their BSD-family upstream licenses. The NumPy wheel's license text also lists bundled or dynamically linked components including OpenBLAS (BSD-3-Clause), LAPACK (BSD-3-Clause-Open-MPI), libgfortran (GPL-3.0-or-later with GCC Runtime Library Exception 3.1) and libquadmath (LGPL-2.1-or-later). The speaker profile's PyTorch metadata includes Apache-2.0, Apache-2.0 with LLVM exception, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT and Zlib; TorchAudio reports BSD. These are notices that must be retained and reviewed against the exact wheel/build distribution before redistribution. A metadata scanner alone cannot determine the full legal effect of bundled native libraries.
-
-Initial model-source documentation records:
-- SpeechBrain ECAPA-TDNN model card and SpeechBrain runtime as Apache-2.0, with immutable model revision and checkpoint hashes.
-- AASIST-L ONNX model as MIT based on the upstream AASIST implementation, with immutable revision and artifact hash.
-- Model weights are not bundled in VoxRigor and must not be redistributed without verifying the exact upstream terms.
-
-This source documentation is not yet a complete license clearance. The release review still needs a human check of exact model-card/repository license files, PyTorch/TorchAudio/ONNX Runtime package notices, all transitive package terms, model/checkpoint redistribution and commercial-use restrictions, dataset permissions, the Python base image and OS-level packages. The `pip-licenses` report is an inventory aid, not legal clearance.
-
-## Container image review
-
-The worker runtime image is built from a digest-qualified Python base and a locally assembled wheelhouse. Python SBOMs do not inventory Debian/Alpine base-image packages or OS libraries. The Podman integration workflow now exports the exact local worker image as an OCI archive, produces CycloneDX, SPDX and Syft JSON SBOMs using checksum-verified Syft, and scans the Syft SBOM using checksum-verified Grype. The Grype gate currently fails the workflow for high/critical findings while retaining the full JSON report for triage. The first successful execution of this new image-scan workflow is still required before its SBOM and vulnerability results can be accepted. Medium/low findings must also be reviewed from the uploaded report; a green high-severity threshold alone does not mean that no vulnerabilities exist.
+Source documentation records SpeechBrain ECAPA-TDNN and AASIST-L ONNX model license metadata, immutable model revisions and checkpoint hashes. Model weights are not bundled in VoxRigor. A human still needs to check exact upstream license files/notices, transitive package terms, native-library redistribution conditions, model/checkpoint commercial-use and redistribution terms, dataset permissions, and the base-image/OS-package license set. Metadata scanners cannot determine legal compatibility or replace counsel.
 
 ## Limits of vulnerability reports
 
-- OSV is queried for exact package/version values from the resolved environment. The report reflects advisory records available to OSV at run time and is not a proof that a package has no vulnerabilities.
-- The Python scan covers third-party distributions in the six named profiles. It does not cover base-image OS packages, native shared libraries beyond package metadata, GitHub Actions internals, model weights, datasets, or application-level security defects. The Grype image scan, when complete, covers the actual worker image digest as understood by the Syft SBOM and the Grype database; it does not cover model files or external datasets that are not in that image.
-- Local build packages are retained in the SBOM but do not have a public package advisory lookup in this workflow.
-- A successful pip-audit result must be paired with the SBOM, license review, container image scan and independent release review.
+- OSV reflects advisory records available at scan time for exact third-party Python package versions. It is not proof that dependencies contain no vulnerabilities.
+- Grype reflects its database state and package/CPE matching at scan time. Review the detailed artifact; do not treat a green threshold as a zero-findings result.
+- The Python profiles do not cover base-image OS packages or native libraries except as separately inventoried by the container SBOM.
+- Neither Python nor container SBOMs cover external model weights, datasets or infrastructure not included in the scanned artifacts.
+- Local unpublished build distributions remain in SBOMs but are excluded from third-party package advisory queries because they do not have public package records.
 
 ## Current release decision
 
-Do not publish or tag stable v1.0 on the basis of this partial review. The Python dependency remediation is verified for all six scanned profiles. Do not publish or tag stable v1.0 until the worker-image SBOM/scan is successfully run and triaged, the exact license and redistribution terms are reviewed, dependency lockfiles or an explicit reproducible resolution strategy are completed, packaging/release engineering gates pass and independent security review is recorded.
+Phase 8 is still in progress. Do not publish or tag stable v1.0 until the exact license/redistribution review, reproducible dependency lockfiles or an explicitly reviewed resolution strategy, release automation, artifact provenance/checksums/rollback procedures, documentation consistency review and independent security/reproducibility review are completed. The experimental worker's documented risk disposition must not be generalized into a production sandbox claim.
