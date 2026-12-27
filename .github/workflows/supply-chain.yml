@@ -51,6 +51,18 @@ jobs:
           python-version: "3.11"
           cache: pip
 
+      - name: Build VoxRigor and example wheels
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p wheelhouse
+          python -m pip wheel --no-deps --wheel-dir wheelhouse .
+          python -m pip wheel --no-deps --wheel-dir wheelhouse ./examples/plugins/demo-voice
+          echo "VOXRIGOR_WHEEL=$(find wheelhouse -maxdepth 1 -type f -name 'voxrigor-*.whl' -print -quit)" >> "$GITHUB_ENV"
+          echo "PLUGIN_WHEEL=$(find wheelhouse -maxdepth 1 -type f -name 'voxrigor_demo_voice_plugin-*.whl' -print -quit)" >> "$GITHUB_ENV"
+          test -n "$(find wheelhouse -maxdepth 1 -type f -name 'voxrigor-*.whl' -print -quit)"
+          test -n "$(find wheelhouse -maxdepth 1 -type f -name 'voxrigor_demo_voice_plugin-*.whl' -print -quit)"
+
       - name: Create isolated profile environment
         shell: bash
         run: |
@@ -60,28 +72,28 @@ jobs:
 
           case "${{ matrix.profile }}" in
             core)
-              .venv/bin/python -m pip install -e .
+              .venv/bin/python -m pip install "$VOXRIGOR_WHEEL"
               ;;
             audio)
-              .venv/bin/python -m pip install -e ".[audio]"
+              .venv/bin/python -m pip install "${VOXRIGOR_WHEEL}[audio]"
               ;;
             speaker)
-              # Use the official CPU wheel index to keep this audit independent
-              # of CUDA runner availability and avoid installing GPU runtimes.
+              # Keep this profile CPU-only and install the official PyTorch
+              # CPU wheels before resolving the matching VoxRigor extra.
               .venv/bin/python -m pip install \
                 --index-url https://download.pytorch.org/whl/cpu \
                 "torch>=2.7.1,<3" "torchaudio>=2.7.1,<3"
-              .venv/bin/python -m pip install -e ".[speaker]"
+              .venv/bin/python -m pip install "${VOXRIGOR_WHEEL}[speaker]"
               ;;
             pad-onnx)
-              .venv/bin/python -m pip install -e ".[pad-onnx]"
+              .venv/bin/python -m pip install "${VOXRIGOR_WHEEL}[pad-onnx]"
               ;;
             dev)
-              .venv/bin/python -m pip install -e ".[dev]"
+              .venv/bin/python -m pip install "${VOXRIGOR_WHEEL}[dev]"
               ;;
             example-plugin)
-              .venv/bin/python -m pip install -e .
-              .venv/bin/python -m pip install -e ./examples/plugins/demo-voice
+              .venv/bin/python -m pip install "$VOXRIGOR_WHEEL"
+              .venv/bin/python -m pip install "$PLUGIN_WHEEL"
               ;;
             *)
               echo "Unknown dependency profile: ${{ matrix.profile }}" >&2
@@ -111,21 +123,54 @@ jobs:
             "supply-chain-artifacts/voxrigor-${{ matrix.profile }}.cdx.json" \
             > /dev/null
 
-      - name: Audit resolved profile dependencies
+      - name: Export exact third-party dependency set
+        shell: bash
+        run: |
+          set -euo pipefail
+          .venv/bin/python -m pip freeze --all \
+            > "supply-chain-artifacts/voxrigor-${{ matrix.profile }}-resolved-all.txt"
+          python - <<'PY'
+          from pathlib import Path
+          import re
+
+          source = Path("supply-chain-artifacts/voxrigor-${{ matrix.profile }}-resolved-all.txt")
+          target = Path("supply-chain-artifacts/voxrigor-${{ matrix.profile }}-audit-requirements.txt")
+          excluded = {"voxrigor", "voxrigor-demo-voice-plugin"}
+          kept = []
+          for raw in source.read_text(encoding="utf-8").splitlines():
+              line = raw.strip()
+              if not line or line.startswith("#"):
+                  continue
+              if line.startswith(("-e ", "--editable ")):
+                  raise SystemExit(f"Unexpected editable dependency in resolved environment: {line}")
+              match = re.match(r"^([A-Za-z0-9_.-]+)", line)
+              if match and re.sub(r"[-_.]+", "-", match.group(1)).lower() in excluded:
+                  continue
+              kept.append(line)
+          if not kept:
+              raise SystemExit("No third-party dependencies were collected for audit")
+          if any(not re.search(r"==[^=]", item) for item in kept):
+              raise SystemExit("Resolved dependency set contains a non-exact requirement")
+          target.write_text("\n".join(kept) + "\n", encoding="utf-8")
+          print(f"Prepared {len(kept)} exact third-party requirements; excluded only the two local VoxRigor distributions.")
+          PY
+
+      - name: Audit pinned dependencies against OSV
         id: audit
         continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
-          SITE_PACKAGES="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
           pip-audit \
             --strict \
-            --skip-editable \
-            --path "$SITE_PACKAGES" \
+            --no-deps \
+            --disable-pip \
+            --vulnerability-service osv \
+            --requirement "supply-chain-artifacts/voxrigor-${{ matrix.profile }}-audit-requirements.txt" \
             --format json \
             --output "supply-chain-artifacts/voxrigor-${{ matrix.profile }}-pip-audit.json"
 
-      - name: Upload SBOM and vulnerability report
+      - name: Upload SBOM, resolution and vulnerability report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
