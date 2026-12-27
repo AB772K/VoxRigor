@@ -44,7 +44,7 @@ This register describes current limitations that affect installation, security c
 ## Release and supply chain
 
 - VoxRigor is pre-alpha research software. A stable `1.0` release has not been published.
-- The supported environment matrix, transitive dependency review, SBOM generation, vulnerability triage, license review, privacy audit, release automation and independent validation are Phase 8 work items.
+- Phase 8 has completed the supported-environment matrix, six-profile Python SBOM/OSV and import checks, worker-image SBOM/Grype review, privacy code-path review, package build/install validation and optional checkpoint runtime smoke tests. Remaining release gates are human review of exact license and redistribution terms, version-tag protection, the first tag-specific draft-release execution, independent security/reproducibility review and final confirmation of the declared v1.0 scope. See [Phase 8 acceptance](PHASE_8_ACCEPTANCE.md) for current evidence and open gates.
 - CI coverage thresholds are quality signals, not proof of correctness or isolation.
 - Third-party datasets, models, checkpoints and containers retain their own license and security constraints. VoxRigor does not bundle restricted biometric datasets or pretrained weights by default.
 

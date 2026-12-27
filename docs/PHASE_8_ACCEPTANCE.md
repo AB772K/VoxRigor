@@ -28,7 +28,8 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Run the optional real ECAPA-TDNN and AASIST-L checkpoint smoke workflow on the release-candidate code; [run #52157651727](https://github.com/AB772K/VoxRigor/actions/runs/52157651727) passed both jobs with generated non-human audio. This validates runtime execution only, not biometric accuracy.
 - [ ] Complete the human review of exact license texts, bundled native-library notices, transitive package terms, optional model/runtime terms, checkpoints, datasets, base image and redistribution requirements.
 - [x] Review all current GitHub Actions workflows: workflow-level token permission is limited to `contents: read` except separately scoped release work; used first-party actions are pinned to full commit SHAs and artifact retention is explicit.
-- [ ] Configure and review GitHub tag protection for `refs/tags/v*`, and decide whether a future package-index publisher is needed. The draft workflow scopes `contents: write` to its final draft-creation job; PyPI credentials and publication are not configured.
+- [ ] Configure and verify a GitHub repository tag ruleset for `refs/tags/v*` before creating a version tag. No tag ruleset was present on the December 28, 2026 repository review.
+- [x] Decide package-index publishing scope: PyPI/package-index publication is deferred and is not part of the current Phase 8 release path. The implemented workflow creates GitHub drafts only; no package-index credentials or publisher are configured.
 
 ## Privacy and data handling
 
@@ -41,9 +42,8 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 
 - [x] Build wheel and source distributions from a clean checkout; validate metadata and SHA-256 checksums in [run #52156231924](https://github.com/AB772K/VoxRigor/actions/runs/52156231924).
 - [x] Install wheel and sdist in fresh isolated environments and run `pip check`, package metadata/import checks and core CLI `--help` smoke tests on Ubuntu and Windows with Python 3.11–3.13; see [run #52156231924](https://github.com/AB772K/VoxRigor/actions/runs/52156231924).
-- [ ] Complete the six-profile optional dependency import/metadata matrix after the new `validate_dependency_profile.py` workflow step finishes on the current head. Real checkpoint smoke tests passed separately.
+- [x] Complete the six-profile optional dependency import/metadata matrix. All six profiles passed on the current merged `main` commit in [run #52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431); the earlier release-candidate import/metadata run also passed in [run #52157651761](https://github.com/AB772K/VoxRigor/actions/runs/52157651761).
 - [x] Implement a manually dispatched, draft-only release workflow that requires five successful tag-specific workflows (core CI, six-profile SBOM/OSV, package validation, live Podman and real-model smoke) before rebuilding assets; only the draft-creation job receives `contents: write`. See [draft-release.yml](../.github/workflows/draft-release.yml) and [Release Process](RELEASE_PROCESS.md). A first tag-based end-to-end execution remains pending.
-- [x] Refuse to build release assets when the PEP 440 tag version differs from `pyproject.toml`.
 - [x] Refuse to build release assets when the PEP 440 tag version differs from `pyproject.toml`.
 - [x] Define release provenance metadata, SHA-256 asset checksums, semantic version/pre-release tagging, and rollback/retraction policy in [Release Process](RELEASE_PROCESS.md). The provenance manifest is not a cryptographic attestation.
 - [x] Bundle all six tag-specific Python dependency profiles' SBOMs, exact resolutions, package-license metadata and OSV reports into the draft release assets, with SHA-256 checksums.
@@ -51,7 +51,7 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 
 ## Documentation and independent validation
 
-- [ ] Review installation, getting-started, platform support, plugin security, research workflows and known limitations for consistency.
+- [x] Review installation, getting-started, platform support, plugin security, research workflows and known limitations for consistency. The December 28, 2026 pass reconciled the README, roadmap, getting-started guide, supported-environment matrix, known-limitations register, end-to-end examples and plugin worker security-boundary wording.
 - [x] Add end-to-end examples for score evaluation, audio robustness, local protocol testing and the experimental Linux isolated-plugin path in [END_TO_END_EXAMPLES.md](END_TO_END_EXAMPLES.md).
 - [ ] Obtain independent review of the security boundary, reproducibility and release claims; record feedback and resolutions.
 - [ ] Confirm all requirements applicable to the declared v1.0 scope pass and that deferred capabilities are not represented as supported.
@@ -61,3 +61,16 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 ## Exit gate
 
 Phase 8 is complete only when every applicable item above is checked, release artifacts are reproducibly built, the supported platform matrix is accurate, high-severity supply-chain/privacy issues are resolved or explicitly accepted, and independent review finds no unsupported security or compliance claims.
+
+
+## Current main-branch validation (2026-12-28)
+
+The latest merged main commit is `5e5cf3d43b920c7e0bd277b51b4fc75d92114e53`. Its completed push workflows report:
+- Core CI, all six Ubuntu/Windows × Python 3.11–3.13 jobs: [run #52160217464](https://github.com/AB772K/VoxRigor/actions/runs/52160217464).
+- Six-profile dependency SBOM/OSV and import/metadata checks: [run #52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431).
+- Wheel/sdist packaging and clean installation checks: [run #52160217486](https://github.com/AB772K/VoxRigor/actions/runs/52160217486).
+- Live Linux rootless-Podman worker integration: [run #52160217474](https://github.com/AB772K/VoxRigor/actions/runs/52160217474).
+
+The optional real-model smoke workflow passed both ECAPA-TDNN and AASIST-L jobs on the release-candidate PR head in [run #52159673277](https://github.com/AB772K/VoxRigor/actions/runs/52159673277), using generated non-human audio. This is runtime-only evidence; it does not establish biometric accuracy or generalization. The run's PR head was subsequently merged through PR #72.
+
+The remaining unchecked items are deliberate release gates, not known failing CI: exact human license/redistribution review; repository tag protection; independent review; final v1.0 requirement confirmation; and the first tag-specific gate plus draft-release execution. No stable release or package-index publication is authorized by these passing checks.

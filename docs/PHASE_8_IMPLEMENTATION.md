@@ -96,11 +96,7 @@ Completed in the current release-candidate branch:
 - Pinned the existing GitHub Actions checkout, Python setup and artifact upload actions used by the CI, Podman, model-smoke and deferred Hyper-V workflows to verified full commit SHAs. Workflow permissions remain read-only where those jobs need only repository contents.
 - Expanded the Podman integration path filters so release-candidate documentation/workflow changes also trigger a fresh live Linux worker run.
 
-Validation still required before claiming this work complete:
-- The new dependency matrix must finish; all six SBOMs and audit reports must be inspected and any findings triaged.
-- The release-candidate Podman integration must pass and its run/artifacts must be recorded.
-- This Python SBOM workflow does not yet produce a worker-container/OS-package SBOM.
-- Exact release lockfiles, complete license review, privacy audit, package builds, release automation and independent validation remain open.
+Historical planning snapshot from the initial Phase 8 implementation (2026-12-27). Its pending bullets were subsequently superseded by Sections 8–12 and the current status snapshot at the end of this document: the six-profile SBOM/import checks, worker-image SBOM/Grype scan, privacy review, package validation and draft-only release automation have since been implemented and passed their documented checks. Human license/redistribution review, tag protection, first tag-specific draft-release execution and independent review remain open.
 
 
 ## 6. Phase 8 privacy and data-handling review (2026-12-27)
@@ -125,11 +121,11 @@ Privacy acceptance items are marked complete for the reviewed implementation and
 - The profile artifacts are evidence of those exact resolutions/advisory results at scan time, not a guarantee that no vulnerabilities exist.
 
 ### GitHub Actions workflow security review
-- Reviewed all five workflows under `.github/workflows`.
-- Each has the explicit workflow-level permission `contents: read`.
-- The referenced checkout, setup-python and upload-artifact actions use the reviewed full commit SHAs.
-- No current workflow references repository secrets or release/publishing credentials. Artifact retention is explicit where artifacts are uploaded.
-- Tag protection and release credentials remain unreviewed because no publication workflow exists.
+- Reviewed the seven current workflows under `.github/workflows`.
+- The CI, dependency-audit, package-validation, Podman and model-smoke workflows use explicit least-privilege read permissions; the draft-release workflow scopes `contents: write` to its final draft-creation job.
+- First-party checkout, setup-python and artifact actions are pinned to full commit SHAs, and artifact retention is explicit where artifacts are uploaded.
+- No PyPI or other package-index publisher, credential or publication step is configured. The draft workflow creates an unpublished GitHub draft only.
+- A `refs/tags/v*` repository ruleset is still absent and must be configured by a repository maintainer before the first release tag.
 
 ### Worker image SBOM and vulnerability pipeline
 - Extended the Linux rootless-Podman release-candidate workflow to save the exact worker image as an OCI archive and capture base-image and image digests.
@@ -170,7 +166,7 @@ The Python dependency-profile workflow now also runs `scripts/validate_dependenc
 ## 10. Model, profile and release automation validation
 
 - Added the pinned optional real-model smoke workflow to pull-request and version-tag triggers. On release-candidate commit `3c1598ca94b9d8346418a372c0362daf0fdea4a8`, [run #52157651727](https://github.com/AB772K/VoxRigor/actions/runs/52157651727) completed successfully for both ECAPA-TDNN and AASIST-L. It uses generated non-human audio and verifies runtime execution only; it does not validate biometric accuracy.
-- Added `scripts/validate_dependency_profile.py` and a matrix step in the six-profile dependency workflow. It imports the required modules for each profile, verifies optional ML packages are absent from core-only installation, and reads example plugin entry-point metadata without loading plugin code. The current six-profile matrix [run #52157651761](https://github.com/AB772K/VoxRigor/actions/runs/52157651761) is still in progress; mark the Phase 8 import-profile criterion complete only after all six jobs pass.
+- Added `scripts/validate_dependency_profile.py` and a matrix step in the six-profile dependency workflow. It imports the required modules for each profile, verifies optional ML packages are absent from core-only installation, and reads example plugin entry-point metadata without loading plugin code. The six-profile matrix [run #52157651761](https://github.com/AB772K/VoxRigor/actions/runs/52157651761) subsequently completed successfully for all six profiles; the current merged-main rerun is [#52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431).
 - Added [RELEASE_PROCESS.md](RELEASE_PROCESS.md) and `.github/workflows/draft-release.yml`. Version-tag pushes trigger the required validation workflows. A manually dispatched draft-release run checks completed success for all five workflows on the exact tag name and commit SHA, rebuilds wheel/sdist, writes `SHA256SUMS` and `BUILD_PROVENANCE.json`, and creates an unpublished GitHub draft. The build manifest is metadata only, not a signed attestation; there is no PyPI publication step.
 - The repository currently has no tag ruleset. Authorized maintainers must configure protection for `refs/tags/v*` before creating a release tag. The first tag-triggered end-to-end release workflow run has not been performed, so the release workflow acceptance remains provisional.
 
@@ -205,3 +201,22 @@ The release workflow now packages all six tag-specific Python dependency profile
 
 
 The release gate now explicitly requires tag-push event runs (`event == push`) for all five required workflows, in addition to matching tag ref name and exact commit SHA. Pull-request, manual and unrelated branch runs cannot satisfy the tag gate.
+
+
+## 13. Current main-branch status (2026-12-28)
+
+Phase 8 remains active. PR #72 was merged to `main` as commit `5e5cf3d43b920c7e0bd277b51b4fc75d92114e53`. Current main-branch validation is green:
+- Core CI: [#52160217464](https://github.com/AB772K/VoxRigor/actions/runs/52160217464).
+- Six-profile dependency SBOM/OSV and import/metadata validation: [#52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431).
+- Wheel/sdist packaging and fresh installation validation: [#52160217486](https://github.com/AB772K/VoxRigor/actions/runs/52160217486).
+- Live rootless-Podman integration: [#52160217474](https://github.com/AB772K/VoxRigor/actions/runs/52160217474).
+- Optional ECAPA-TDNN and AASIST-L runtime smoke: [#52159673277](https://github.com/AB772K/VoxRigor/actions/runs/52159673277), passed on the release-candidate PR head with generated non-human audio. It is not biometric-accuracy evidence.
+
+The current remaining gates are:
+- Human review of exact package, native-library, model/checkpoint, dataset and base-image license texts and redistribution terms.
+- A repository ruleset protecting `refs/tags/v*`; none was present during the December 28 review.
+- Independent security/reproducibility review and recorded findings/resolutions.
+- Final confirmation that each applicable v1.0 requirement passes and that the public release claims stay within tested scope.
+- The first authorized version-tag validation run followed by a manual draft-release dispatch.
+
+The project has deliberately deferred PyPI/package-index publishing. The release workflow remains draft-only, and no stable release is created by this phase until all applicable acceptance gates pass. Do not start Phase 9 while these Phase 8 exit gates remain open.
