@@ -11,9 +11,9 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Approve and document the Linux-first isolated-plugin support boundary; keep Windows isolated execution and Hyper-V as deferred optional platform work.
 - [x] Record the initial green baseline: main CI run [#51996701832](https://github.com/AB772K/VoxRigor/actions/runs/51996701832) and Linux rootless-Podman integration run [#51935256142](https://github.com/AB772K/VoxRigor/actions/runs/51935256142).
 - [x] Create a known-limitations register covering plugin execution, platform support, biometric evidence, audio presentation, protocol testing, privacy and pre-alpha status.
-- [ ] Verify the complete regression suite on every supported core environment: Ubuntu and Windows with Python 3.11, 3.12 and 3.13.
+- [x] Verify the complete regression suite on every supported core environment: Ubuntu and Windows with Python 3.11, 3.12 and 3.13. Main-branch run [#52103473531](https://github.com/AB772K/VoxRigor/actions/runs/52103473531) passed all six jobs.
 - [ ] Rerun the real Linux rootless-Podman worker integration for the release candidate and preserve the run/artifact evidence.
-- [ ] Document a release environment matrix that distinguishes core framework support from isolated-worker support and optional ML extras.
+- [x] Document a release environment matrix that distinguishes core framework support from isolated-worker support and optional ML extras in [SUPPORTED_ENVIRONMENTS.md](SUPPORTED_ENVIRONMENTS.md).
 
 ## Dependency, security and licensing review
 
