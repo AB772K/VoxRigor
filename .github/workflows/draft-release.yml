@@ -185,6 +185,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
     steps:
       - name: Check out exact tag commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -209,10 +210,17 @@ jobs:
             echo "A release already exists for $TAG_NAME; refusing to overwrite or replace it." >&2
             exit 1
           fi
+          cat > release-notes.md <<EOF
+          This is an unpublished draft release for maintainer review.
+
+          Review the [known limitations](https://github.com/$GITHUB_REPOSITORY/blob/$TAG_NAME/docs/KNOWN_LIMITATIONS.md)
+          and [release process](https://github.com/$GITHUB_REPOSITORY/blob/$TAG_NAME/docs/RELEASE_PROCESS.md)
+          before publishing. The build provenance is a metadata record, not a signed attestation.
+          EOF
           gh release create "$TAG_NAME" dist/* \
             --draft \
             --verify-tag \
             --title "VoxRigor $TAG_NAME" \
-            --generate-notes
+            --notes-file release-notes.md
 
           echo "Draft release created. It remains unpublished for maintainer review."
