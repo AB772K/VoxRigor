@@ -1,9 +1,9 @@
 # Dependency and Build Inventory
 
 **Reviewed:** 2026-12-27  
-**Status:** Python dependency evidence recorded; worker-image remediation and complete transitive/license review remain open.
+**Status:** Six Python profiles scanned; worker-image inventory and Grype triage recorded. Full license clearance and release lockfiles remain open.
 
-This document records declared dependencies and the concrete package profiles that Phase 8 scans. It is not a lockfile. The project currently declares version ranges in `pyproject.toml`; pip may resolve different transitive versions over time and across Python/platform markers.
+This document records declared dependencies and the concrete package profiles used for Phase 8. It is not a lockfile. The project currently declares version ranges in `pyproject.toml`; pip may resolve different transitive versions over time and across Python/platform markers.
 
 ## Python package dependencies
 
@@ -17,54 +17,59 @@ This document records declared dependencies and the concrete package profiles th
 
 The example plugin declares `voxrigor==0.2.0.dev0` as its runtime dependency and `setuptools>=84.1.0` / `wheel>=0.43` as build requirements. Its plugin API remains experimental (0.1).
 
-## Worker image and runtime boundary
+## Worker image and exact build evidence
 
-The experimental isolated worker is built offline from a wheelhouse. The Linux integration workflow pulls `python:3.13-alpine3.25`, records its registry digest, and passes the digest-qualified image to the two-stage Containerfile. On the first image-SBOM run, the recorded base was:
+The experimental isolated worker is built offline from a local wheelhouse. The live Linux integration resolves a registry digest for the official `python:3.13-alpine3.25` base, passes that immutable reference to the Containerfile, exports the resulting worker as an OCI archive and scans the exact OCI image.
 
-- Base image: `docker.io/library/python@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e`
-- Python runtime: `3.13.18`
-- First scanned worker image: `sha256:43db1403cc4c0a3b7e99a090fadb16357429738d3e3a550f87f96de4dd57089e`
-- Evidence: [Podman/SBOM run #52111256175](https://github.com/AB772K/VoxRigor/actions/runs/52111256175), artifact `voxrigor-worker-image-supply-chain-71aab0f33397d6c1c9536c33d8392b342ea1eb8a`.
+Latest retained evidence:
+- Workflow: [Linux rootless Podman worker integration #52156231952](https://github.com/AB772K/VoxRigor/actions/runs/52156231952).
+- Artifact: `voxrigor-worker-image-supply-chain-7a1f11015b9bc3af63b1151d330dd2bf46df8a27` (artifact ID `17993959540`, 30-day retention).
+- Artifact ZIP SHA-256: `7c814a129af7e11e7a6bddf3910e59ede538dd49da146f7c4b8a14d2f3277504`.
+- Base reference: `docker.io/library/python@sha256:2dafa4c95926379dcc636436837cce19e084c7c42cf65f141e011529febca06e`.
+- Base platform annotation: `python:3.13.18-alpine3.25`, Alpine `3.25.1`, Linux `amd64`.
+- Worker image ID: `sha256:b6644f08c0a2a4dc5a4ee8fefb4a582c87e1eeb3808aefd0f726676ecf72ff2d`.
+- OCI image digest recorded by Podman: `sha256:9e1621224ef8fdc63e8b75ec4a6d6ee216f02c7b2a111c626c4bc521f5ea4594`.
+- OCI manifest digest seen by Grype: `sha256:3ae691889ea50ba128f895a44df84bca0e368fa7fc26a916202fa8c246cdf8b9`.
+- Application distributions installed: `voxrigor 0.2.0.dev0` and `voxrigor-demo-voice-plugin 0.1.0`.
+- Image package inventory: 26 Alpine APK runtime packages, plus the Python distributions and interpreter captured by Syft. The worker CycloneDX file contains 944 components, the SPDX file 49 packages and the Syft JSON contains 48 package artifacts.
 
-The first generated CycloneDX, SPDX and Syft reports inventoried Alpine packages and Python distributions. Grype identified high-severity SQLite findings in `sqlite-libs 3.54.1-r1`. The image gate failed as intended and the live worker boundary tests were skipped. Inspection showed the Containerfile's original attempt to remove the Python SQLite extension did not correctly remove the official image's `.python-rundeps` virtual package. The Containerfile now removes that virtual package after deleting the unused `_sqlite3` extension and asserts that both `sqlite-libs` and the extension are absent. A fresh build, SBOM and Grype report are required before this remediation can be accepted.
+The APK inventory is retained as `worker-apk-packages.txt` in the artifact. The runtime contains Alpine base/system packages, BusyBox, CA certificates, musl, OpenSSL libraries, ncurses/readline, tzdata, xz and zlib. SQLite runtime libraries and Python's `_sqlite3` extension are absent. The container build asserts both absences so the earlier high-severity SQLite findings cannot silently return.
 
-The worker image uses a non-root UID and is built from an explicit local wheelhouse. It is not described as a production multi-tenant sandbox. OS packages, native libraries and Python distributions in the actual image must be reviewed from the produced SBOM, not inferred from the Dockerfile.
+## Worker image vulnerability results
+
+Syft `1.58.0` produced CycloneDX 1.7, SPDX JSON and Syft JSON. Grype `0.124.0` scanned the Syft SBOM using its validated database built at `2026-12-27T06:18:46Z`.
+
+The report contains 10 matches, all against the Python `3.13.18` binary: 7 Medium, 2 Low and 1 Negligible. No High or Critical findings were returned, so the workflow's `--fail-on high` threshold passed. No Alpine APK package was reported as vulnerable in this scan. The ten Python matches and their experimental-worker risk disposition are documented in [SUPPLY_CHAIN_REVIEW.md](SUPPLY_CHAIN_REVIEW.md). This is not a statement that the image is vulnerability-free.
+
+The image is non-root (`10001:10001`), read-only at its root filesystem, has no network interface/egress, drops all Linux capabilities, uses no-new-privileges, and receives bounded `/tmp` and `/output` tmpfs mounts. Those settings reduce the applicability and impact of the network-client findings; they do not patch CPython or make the image appropriate for production multi-tenant workloads.
 
 ## Automated Python profile coverage
 
-The `Python dependency audit and SBOM` workflow installs six profiles independently on Ubuntu / Python 3.11. Each audit environment explicitly upgrades the venv bootstrap copy of setuptools to the project build minimum so all six environments scan the same patched tool floor: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`.
+The `Python dependency audit and SBOM` workflow installs six profiles independently on Ubuntu / Python 3.11: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`.
 
 For each profile it:
-1. builds and installs the VoxRigor project as a regular wheel (not editable);
-2. creates a CycloneDX 1.7 JSON SBOM for the actual installed environment;
-3. runs `pip check` to validate installed package metadata consistency;
-4. exports package-license metadata with `pip-licenses`;
-5. exports the resolved exact versions of installed packages;
-6. excludes only the local, unpublished VoxRigor and example-plugin distributions from the third-party advisory query;
-7. audits all remaining exact third-party requirements using the OSV vulnerability service without re-resolving or changing the installed environment; and
-8. uploads the SBOM, license inventory, full resolution, filtered audit input and machine-readable audit result as a CI artifact.
+1. builds and installs VoxRigor as a regular wheel;
+2. creates a CycloneDX 1.7 JSON SBOM for the installed environment;
+3. runs `pip check`;
+4. exports a `pip-licenses` JSON inventory;
+5. captures the exact installed package versions;
+6. keeps the project-owned VoxRigor and example-plugin packages in the SBOM but excludes only those unpublished local distributions from the third-party advisory query; and
+7. audits exact third-party versions against OSV without re-resolving the environment.
 
-The two project-owned distributions remain present in the SBOMs. They are excluded only from the third-party advisory request because VoxRigor is not published on PyPI as a public release package. The audit is strict: any advisory result or scanner resolution failure fails the job. The audit scanner is pinned separately and is not a VoxRigor runtime dependency.
+The current six-profile run [#52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906) passed all six jobs and uploaded per-profile evidence. The scan resolved `setuptools 84.2.1`; the previous full post-remediation run reported no OSV advisory for the exact versions scanned. The `pip-licenses` inventories contain no blank or `UNKNOWN` license field among the pip-managed distributions. This is package metadata evidence, not a legal opinion or guarantee that all redistribution obligations are satisfied.
 
-The OSV service provides a different advisory query path from PyPI's JSON vulnerability data. For exact versions with local build labels (for example, official PyTorch CPU wheels), the workflow retains the installed version string and sends it to OSV unchanged. An empty report means no matching advisory was returned for the exact package/version query; it does not mean the dependency is free of defects or that every OS-level vulnerability was covered.
-
-## Latest Python-profile evidence
-
-The post-remediation scan [#52107705709](https://github.com/AB772K/VoxRigor/actions/runs/52107705709) completed successfully for all six profiles. The current PR run [#52111256154](https://github.com/AB772K/VoxRigor/actions/runs/52111256154) also completed all six profiles successfully and uploaded profile-specific evidence. The retained profile reports resolve `setuptools 84.2.1`; the prior six-profile post-remediation scan returned no OSV advisory for its exact third-party versions. The `pip-licenses` reports contained no blank or `UNKNOWN` license field among the pip-managed distributions. This is package metadata evidence, not a legal opinion or guarantee that all transitive notices and redistribution conditions are satisfied.
-
-The optional speaker profile resolved the official CPU wheels `torch 2.16.0+cpu` and `torchaudio 2.11.1+cpu`. The installed build set is separately captured in the profile artifact. Do not treat the profile's CI install success as an accuracy, GPU support or cross-platform availability claim.
+The optional speaker profile resolved the official CPU wheels `torch 2.16.0+cpu` and `torchaudio 2.11.1+cpu`. Successful package resolution is not a claim about GPU support, model accuracy or cross-dataset generalization.
 
 ## Supply-chain gaps still open
 
-- No committed lockfile currently freezes all direct and transitive dependencies for each supported release profile.
-- The worker-image SBOM and vulnerability review are not complete; the first scan failed on high-severity SQLite findings and a corrected-image scan is pending.
-- The Python interpreter findings from the worker-image Grype report require applicability review against upstream CPython advisory records and the actual worker attack surface.
-- License identifiers and redistribution conditions for every transitive package have not yet been legally reviewed.
-- Model/checkpoint, dataset, external service and container-base-image terms require separate review; Python package SBOMs do not satisfy those reviews.
-- GitHub Actions workflow permissions and action references have been reviewed for the current workflows; full-SHA pinning is an integrity measure, not a substitute for auditing action source and inputs.
+- No committed lockfile freezes every direct and transitive dependency for every release profile.
+- Human review of exact package license texts, bundled native-library notices, model/checkpoint terms, dataset terms, base-image license and redistribution conditions is not complete.
+- The worker image's Grype output has been triaged for the experimental, network-disabled worker scope; the remaining CPython standard-library matches are documented residual risks, not remediated code.
+- GitHub Actions workflow permissions and first-party action references are reviewed and use full SHAs; that does not replace source/input review of every action.
+- Model files, datasets and external service terms are not covered by the Python or container SBOMs.
 
-Do not publish a stable release or claim a completed supply-chain review until these gaps and the corresponding Phase 8 acceptance items are resolved or explicitly accepted with rationale.
+Do not describe the supply-chain review as a legal clearance or the image as vulnerability-free. Do not publish a stable v1.0 release until the outstanding Phase 8 release gates and independent review are complete.
 
 ## Historical setuptools remediation
 
-Initial report review found `setuptools 79.0.1` in all six profiles. The OSV reports include CVE-2026-59890 (fixed in 83.0.0) and GHSA-xmj3-9gf7-h52w (fixed in 84.1.0). The first advisory is emitted more than once in the raw report under different aliases; it is one underlying CVE, not multiple distinct CVEs. The required floor was raised to `setuptools>=84.1.0`. The fresh scan resolved 84.2.1 and the OSV query returned no advisory for the exact versions scanned. See [the upstream CVE record](https://access.redhat.com/security/cve/cve-2026-59890), [setuptools advisory fixes](https://github.com/pypa/setuptools/releases/tag/v84.1.0) and [the PyPI release record](https://pypi.org/project/setuptools/84.2.1/).
+The first Python profile scan found `setuptools 79.0.1` in all six profiles. The OSV reports identified CVE-2026-59890 (fixed upstream in 83.0.0) and GHSA-xmj3-9gf7-h52w (fixed upstream in 84.1.0). The duplicate CVE alias in pip-audit output represented one underlying CVE, not multiple distinct issues. The main project, example plugin and scanner environments now require/upgrade `setuptools>=84.1.0`; the successful follow-up profiles resolve 84.2.1. See [the upstream CVE record](https://access.redhat.com/security/cve/cve-2026-59890), [setuptools v84.1.0](https://github.com/pypa/setuptools/releases/tag/v84.1.0) and [PyPI 84.2.1](https://pypi.org/project/setuptools/84.2.1/).
