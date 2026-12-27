@@ -1,3 +1,5 @@
+# Phase 7 — Plugin SDK, integrations and usability
+
 **Status:** Phase 7 is complete under the approved Linux-first scope (2026-12-27). The experimental plugin contract, independently installable example package, compatibility policy, bounded worker protocol, Linux rootless-Podman supervisor, host-validated artifact broker, single-test and batch CLI workflows, execution provenance, and documented Linux live adversarial/recovery tests are implemented. The six-environment Ubuntu/Windows Python 3.11–3.13 CI matrix and dedicated real Linux rootless-Podman integration have passed. Windows AppContainer/Job Object, staging and supervisor prototypes remain unregistered research scaffolding; Windows isolated-plugin execution is unsupported and must fail closed. The proposed Hyper-V guest/broker path has been deferred to a separate optional platform milestone. Windows isolation and its cross-platform adversarial suite are not Phase 7 or current Phase 8 release requirements. The plugin API remains experimental (0.1), not a stable compatibility guarantee.
 
 ## Design boundary
