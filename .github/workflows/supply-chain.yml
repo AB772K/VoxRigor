@@ -6,6 +6,7 @@ on:
     paths:
       - "pyproject.toml"
       - "src/**"
+      - "scripts/validate_dependency_profile.py"
       - "examples/plugins/demo-voice/**"
       - ".github/workflows/supply-chain.yml"
       - "docs/DEPENDENCY_INVENTORY.md"
@@ -107,6 +108,12 @@ jobs:
           # runtime extras do not otherwise depend on setuptools.
           .venv/bin/python -m pip install --upgrade "setuptools>=84.1.0"
           .venv/bin/python -m pip check
+
+      - name: Validate selected profile imports and metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          .venv/bin/python scripts/validate_dependency_profile.py "${{ matrix.profile }}"
 
       - name: Install pinned SBOM, license and vulnerability tools
         run: |
