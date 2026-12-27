@@ -144,3 +144,15 @@ The worker SBOM report contains 10 CPython 3.13.18 matches (7 Medium, 2 Low, 1 N
 The new `Build and validate Python distributions` workflow checks the source distribution as well as the wheel; it verifies the checksums and tests the installed CLI. The package workflow's clean install checks do not replace optional real-model evaluation or independent release review.
 
 Remaining exit blockers include exact license/redistribution review, release tag/credential permissions, optional model integration coverage, a reviewed release workflow/provenance/rollback plan, documentation consistency, and an independent security/reproducibility review. Stable v1.0 remains blocked.
+
+
+## 9. End-to-end examples and optional profile import checks
+
+Added [END_TO_END_EXAMPLES.md](END_TO_END_EXAMPLES.md) with copyable workflows for:
+- synthetic offline ASV/PAD score fixture evaluation and the correct interpretation boundary;
+- local audio trial scoring and benchmark reporting;
+- digital audio condition generation, scoring and condition-stratified reporting;
+- loopback-only protocol/API assessment against the fixed reference fixture; and
+- demo plugin metadata discovery and the experimental native-Linux isolated worker.
+
+The Python dependency-profile workflow now also runs `scripts/validate_dependency_profile.py` after installing each isolated profile. This verifies imports for core, audio, speaker, PAD/ONNX and development modules, confirms heavyweight ML packages are absent from core-only installation, and verifies the demo plugin's entry-point metadata without loading plugin code. This new step is awaiting its latest six-profile CI result before acceptance can be marked complete.
