@@ -192,10 +192,20 @@ def test_asv_batch_exports_phase2_scores_and_verified_provenance(
     assert float(rows[0]["score"]) > float(rows[1]["score"])
     sidecar_text = (output / "inference-provenance.json").read_text(encoding="utf-8")
     assert "probe-target.wav" not in sidecar_text
+    assert "audio/enroll.wav" not in sidecar_text
+    assert str(tmp_path) not in sidecar_text
+    assert "waveform" not in sidecar_text.lower()
+    assert "embedding" not in sidecar_text.lower()
     assert "input_sha256" in sidecar_text
     report, _ = build_benchmark_report(dataset)
     assert report.dataset["score_producer"]["model_id"] == "ecapa-tdnn"  # type: ignore[index]
     assert report.provenance["inference_provenance_sha256"]
+    report_text = report.model_dump_json()
+    assert "probe-target.wav" not in report_text
+    assert "audio/enroll.wav" not in report_text
+    assert str(tmp_path) not in report_text
+    assert "waveform" not in report_text.lower()
+    assert "embedding" not in report_text.lower()
 
 
 def test_pad_batch_exports_attack_species_and_provenance(
