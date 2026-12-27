@@ -1,0 +1,141 @@
+name: Python dependency audit and SBOM
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "pyproject.toml"
+      - "src/**"
+      - "examples/plugins/demo-voice/**"
+      - ".github/workflows/supply-chain.yml"
+      - "docs/DEPENDENCY_INVENTORY.md"
+  pull_request:
+    paths:
+      - "pyproject.toml"
+      - "src/**"
+      - "examples/plugins/demo-voice/**"
+      - ".github/workflows/supply-chain.yml"
+      - "docs/DEPENDENCY_INVENTORY.md"
+  workflow_dispatch:
+
+concurrency:
+  group: supply-chain-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python-profiles:
+    name: ${{ matrix.profile }} / Python 3.11
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        profile:
+          - core
+          - audio
+          - speaker
+          - pad-onnx
+          - dev
+          - example-plugin
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Create isolated profile environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+
+          case "${{ matrix.profile }}" in
+            core)
+              .venv/bin/python -m pip install -e .
+              ;;
+            audio)
+              .venv/bin/python -m pip install -e ".[audio]"
+              ;;
+            speaker)
+              # Use the official CPU wheel index to keep this audit independent
+              # of CUDA runner availability and avoid installing GPU runtimes.
+              .venv/bin/python -m pip install \
+                --index-url https://download.pytorch.org/whl/cpu \
+                "torch>=2.7.1,<3" "torchaudio>=2.7.1,<3"
+              .venv/bin/python -m pip install -e ".[speaker]"
+              ;;
+            pad-onnx)
+              .venv/bin/python -m pip install -e ".[pad-onnx]"
+              ;;
+            dev)
+              .venv/bin/python -m pip install -e ".[dev]"
+              ;;
+            example-plugin)
+              .venv/bin/python -m pip install -e .
+              .venv/bin/python -m pip install -e ./examples/plugins/demo-voice
+              ;;
+            *)
+              echo "Unknown dependency profile: ${{ matrix.profile }}" >&2
+              exit 2
+              ;;
+          esac
+
+      - name: Install pinned SBOM and vulnerability tools
+        run: |
+          python -m pip install "pip-audit==2.10.1" "cyclonedx-bom==9.0.2"
+          pip-audit --version
+          cyclonedx-py --version
+
+      - name: Generate CycloneDX SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p supply-chain-artifacts
+          cyclonedx-py environment .venv/bin/python \
+            --pyproject pyproject.toml \
+            --spec-version 1.7 \
+            --add-python-runtime \
+            --output-reproducible \
+            --output-format JSON \
+            --output-file "supply-chain-artifacts/voxrigor-${{ matrix.profile }}.cdx.json"
+          python -m json.tool \
+            "supply-chain-artifacts/voxrigor-${{ matrix.profile }}.cdx.json" \
+            > /dev/null
+
+      - name: Audit resolved profile dependencies
+        id: audit
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          SITE_PACKAGES="$(.venv/bin/python -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+          pip-audit \
+            --strict \
+            --skip-editable \
+            --path "$SITE_PACKAGES" \
+            --format json \
+            --output "supply-chain-artifacts/voxrigor-${{ matrix.profile }}-pip-audit.json"
+
+      - name: Upload SBOM and vulnerability report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: voxrigor-supply-chain-${{ matrix.profile }}-${{ github.sha }}
+          path: supply-chain-artifacts/
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Enforce vulnerability audit result
+        if: steps.audit.outcome == 'failure'
+        run: |
+          echo "The dependency audit failed. Inspect the uploaded pip-audit JSON and workflow log."
+          exit 1
