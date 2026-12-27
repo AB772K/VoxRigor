@@ -199,6 +199,53 @@ jobs:
           print("Alpine runtime imports and non-root temporary-file smoke passed")
           '
 
+      - name: Verify isolated worker protocol bootstrap
+        shell: bash
+        run: |
+          set -euo pipefail
+          stdout_file="$RUNNER_TEMP/worker-bootstrap.stdout"
+          stderr_file="$RUNNER_TEMP/worker-bootstrap.stderr"
+          set +e
+          podman run --rm --interactive \
+            --network=none \
+            --pid=private \
+            --ipc=private \
+            --userns=auto \
+            --user 10001:10001 \
+            --read-only \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            --pids-limit 32 \
+            --memory 536870912 \
+            --memory-swap 536870913 \
+            --log-driver=none \
+            --cpus 1.0 \
+            --ulimit cpu=30:30 \
+            --ulimit nofile=256:256 \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev,size=67108864,mode=1777 \
+            --tmpfs /output:ro,noexec,nosuid,nodev,size=16777216,mode=0555 \
+            --unsetenv-all \
+            --env HOME=/tmp/worker-home \
+            --env PATH=/usr/local/bin:/usr/bin:/bin \
+            --env PYTHONPATH=/opt/voxrigor-site-packages \
+            --env PYTHONNOUSERSITE=1 \
+            --env PYTHONDONTWRITEBYTECODE=1 \
+            --no-hosts \
+            --init \
+            --entrypoint python \
+            "$VOXRIGOR_PODMAN_WORKER_IMAGE" \
+            -m voxrigor.plugin_worker.worker_main \
+            < /dev/null > "$stdout_file" 2> "$stderr_file"
+          bootstrap_status=$?
+          set -e
+          cat "$stdout_file"
+          if [[ -s "$stderr_file" ]]; then
+            cat "$stderr_file" >&2
+          fi
+          test "$bootstrap_status" -eq 0
+          grep -Eq '"kind"[[:space:]]*:[[:space:]]*"hello"' "$stdout_file"
+          test ! -s "$stderr_file"
+
       - name: Export worker image as an OCI archive
         shell: bash
         run: |
