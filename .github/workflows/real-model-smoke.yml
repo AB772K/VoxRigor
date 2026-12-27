@@ -9,6 +9,12 @@ on:
       - "scripts/real_model_smoke.py"
       - "src/voxrigor/biometrics/**"
       - "pyproject.toml"
+  pull_request:
+    paths:
+      - ".github/workflows/real-model-smoke.yml"
+      - "scripts/real_model_smoke.py"
+      - "src/voxrigor/biometrics/**"
+      - "pyproject.toml"
   workflow_dispatch:
     inputs:
       model:
@@ -25,7 +31,7 @@ permissions:
 
 jobs:
   ecapa:
-    if: github.event_name == 'push' || inputs.model == 'both' || inputs.model == 'ecapa-tdnn'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.model == 'both' || inputs.model == 'ecapa-tdnn'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -48,7 +54,7 @@ jobs:
           path: smoke/ecapa.json
 
   aasist:
-    if: github.event_name == 'push' || inputs.model == 'both' || inputs.model == 'aasist-l-onnx'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.model == 'both' || inputs.model == 'aasist-l-onnx'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
