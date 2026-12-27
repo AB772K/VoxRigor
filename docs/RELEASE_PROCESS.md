@@ -16,10 +16,10 @@ The tag push triggers these validation workflows. A pull-request result on a sim
 
 ## 2. Create a draft release
 
-1. Create and push an annotated version tag only after the candidate commit is merged to `main`. Use semantic versioning; keep pre-release identifiers on experimental builds (for example, `v0.3.0-rc.1`).
+1. Create and push an annotated version tag only after the candidate commit is merged to `main`. Use a leading `v` followed by the exact PEP 440 version in `pyproject.toml` (for example, `v0.2.0.dev0` or `v0.3.0rc1`). The workflow refuses to build if the tag version does not match project metadata.
 2. Allow the tag-triggered CI, dependency/SBOM, package validation, Podman and optional real-model workflows to finish.
 3. Open Actions → **Prepare verified draft release** → Run workflow. Supply the exact tag (including its `v` prefix).
-4. The workflow checks the tag format, resolves its commit and requires successful results from all five workflows above for that tag and SHA. If a workflow is missing, failed, still running or belongs to another commit/tag, it stops without creating a release.
+4. The workflow checks the tag format, resolves its commit, compares the tag's PEP 440 version with `pyproject.toml`, and requires successful results from all five workflows above for that tag and SHA. If a workflow is missing, failed, still running or belongs to another commit/tag, it stops without creating a release.
 5. If gates pass, it rebuilds the wheel and source distribution, validates metadata with Twine, creates `SHA256SUMS`, and writes `BUILD_PROVENANCE.json` with tag/commit, build time, build environment and verified workflow-run references.
 6. The workflow creates a **draft**, not a public release. Review the generated notes, release assets, known limitations and provenance before manually publishing it through GitHub.
 
