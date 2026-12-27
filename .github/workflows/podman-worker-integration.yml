@@ -3,6 +3,7 @@ name: Linux rootless Podman worker integration
 on:
   push:
     branches: [main, "feature/**"]
+    tags: ["v*"]
     paths:
       - ".github/workflows/podman-worker-integration.yml"
       - "containers/plugin-worker/**"
