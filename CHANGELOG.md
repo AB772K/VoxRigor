@@ -17,7 +17,7 @@ All notable VoxRigor changes are documented here.
 - Added a manually dispatched, draft-only GitHub release workflow that requires tag-specific successful validation runs, rebuilds wheel/sdist, creates checksums and build provenance, and applies least-privilege release permissions. It does not publish to PyPI.
 - Added a checksum-verified Syft/Grype pipeline to produce CycloneDX, SPDX and Syft SBOMs and scan the exact worker OCI image; successful scan and live worker evidence are recorded in the Phase 8 acceptance document.
 - Pinned existing GitHub Actions dependencies to verified full commit SHAs in the reviewed workflows.
-- Added a manually dispatched, draft-only version-tag release workflow that requires five successful tag-specific validation workflows, rebuilds wheel/sdist assets, requires the tag to match the project PEP 440 version, and records checksums plus unsigned build provenance metadata. The first tag dispatch and draft review remain pending.
+- Added a manually dispatched, draft-only version-tag release workflow that requires five successful tag-specific validation workflows, rebuilds wheel/sdist assets, requires the tag to match the project PEP 440 version, validates the latest attempt for every required tag workflow, and records checksums plus unsigned build provenance metadata. The first tag dispatch and draft review remain pending.
 - Phase 8 remains in progress; exact license/redistribution clearance, tag protection, the first release-workflow run and independent review remain open. No stable 1.0 release or stable plugin API guarantee is implied.
 
 ## 0.2.0.dev0 — Phase 3 biometric model integrations
