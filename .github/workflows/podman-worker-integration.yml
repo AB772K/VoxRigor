@@ -166,6 +166,8 @@ jobs:
           mkdir -p supply-chain-artifacts/container
           podman image inspect localhost/voxrigor-worker:ci \
             > supply-chain-artifacts/container/worker-image-inspect.json
+          podman run --rm --entrypoint /sbin/apk "$IMAGE_REF" info -vv \
+            > supply-chain-artifacts/container/worker-apk-packages.txt
           {
             echo "base_image=$BASE_IMAGE"
             echo "python_minor=$BASE_PYTHON"
@@ -185,11 +187,13 @@ jobs:
           podman run --rm --entrypoint /usr/local/bin/python "$VOXRIGOR_PODMAN_WORKER_IMAGE" -c '
           import os
           import tempfile
+          import importlib.util
           import pydantic
           import typer
           import voxrigor
           from voxrigor.plugin_worker import worker_main
           assert os.geteuid() == 10001, f"unexpected runtime uid: {os.geteuid()}"
+          assert importlib.util.find_spec("_sqlite3") is None, "unused SQLite extension should be absent"
           with tempfile.TemporaryFile() as stream:
               stream.write(b"runtime-smoke")
           print("Alpine runtime imports and non-root temporary-file smoke passed")
