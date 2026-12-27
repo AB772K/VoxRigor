@@ -7,6 +7,9 @@ All notable VoxRigor changes are documented here.
 - Closed Phase 7 under the approved Linux-first isolated-plugin scope (37/37 in-scope acceptance criteria).
 - Explicitly deferred Windows isolated-plugin execution and the proposed Hyper-V backend to a separate optional platform milestone; Windows execution remains unsupported and fail-closed.
 - Started Phase 8 reliability review with an acceptance checklist, implementation plan and known-limitations register.
+- Added the supported environment matrix and direct dependency/build inventory.
+- Added a six-profile Python SBOM and dependency-vulnerability workflow; its results and the worker-image SBOM remain subject to review.
+- Pinned existing GitHub Actions dependencies to verified full commit SHAs in the reviewed workflows.
 - No stable 1.0 release or stable plugin API guarantee is implied.
 
 ## 0.2.0.dev0 — Phase 3 biometric model integrations
