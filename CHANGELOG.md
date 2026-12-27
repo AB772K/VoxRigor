@@ -30,4 +30,4 @@ All notable VoxRigor changes are documented here.
 - Added model provenance notices, optional dependency groups and Phase 3 acceptance gates.
 - Added deterministic adapter tests with fake runtimes and synthetic audio.
 
-Real pretrained-checkpoint inference validation remains pending.
+Both pinned pretrained checkpoints have passed runtime smoke tests using generated non-human audio. Representative approved-dataset comparisons, biometric accuracy, calibration and cross-dataset generalization validation remain research tasks.
