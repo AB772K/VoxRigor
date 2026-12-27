@@ -7,9 +7,9 @@
 
 The review covers six Python installation profiles and the exact Linux rootless-Podman worker image. It does not cover model files or datasets not present in the image, external infrastructure, application-level defects, or all GitHub Action internals.
 
-The six-profile Python scan [#52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906) passed for `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. Each profile retained a CycloneDX 1.7 SBOM, exact resolved package list, OSV audit JSON and `pip-licenses` JSON report. The scanner found no OSV advisory for the exact third-party versions in that post-remediation scan; all profiles resolved `setuptools 84.2.1`. These results are scoped to those exact versions and the OSV database state at scan time.
+The latest six-profile Python scan [#52158823202](https://github.com/AB772K/VoxRigor/actions/runs/52158823202) passed for `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. Each profile retained a CycloneDX 1.7 SBOM, exact resolved package list, OSV audit JSON and `pip-licenses` JSON report. The scanner found no OSV advisory for the exact third-party versions in that post-remediation scan; all profiles resolved `setuptools 84.2.1`. These results are scoped to those exact versions and the OSV database state at scan time.
 
-The live worker image scan and real boundary probes are recorded in run [#52156231952](https://github.com/AB772K/VoxRigor/actions/runs/52156231952), with retained artifact ID `17993959540`. The image is built from a digest-qualified official Python base, has a recorded OCI digest and includes CycloneDX, SPDX, Syft and Grype output.
+The latest live worker image scan and real boundary probes are recorded in run [#52158823170](https://github.com/AB772K/VoxRigor/actions/runs/52158823170), with current-head SBOM/Grype evidence retained by the run artifact. The image is built from a digest-qualified official Python base, has a recorded OCI digest and includes CycloneDX, SPDX, Syft and Grype output.
 
 ## Python package remediation
 
