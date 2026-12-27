@@ -1,6 +1,6 @@
 # VoxRigor Threat Model
 
-**Status:** Draft 0.2 — Phase 0 baseline with Phase 7 plugin-security addendum (2026-12-25)  
+**Status:** Draft 0.2 — Phase 0 baseline with Phase 7 plugin-security and Phase 8 Linux-first scope addenda (2026-12-27)  
 **Method:** Asset, trust-boundary and abuse-case analysis; STRIDE is used as a prompt, not as a certification.
 
 ## 1. Security objectives
