@@ -25,7 +25,7 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Run the worker-image vulnerability scan and document the disposition of all 10 Grype findings (7 Medium, 2 Low, 1 Negligible) in [SUPPLY_CHAIN_REVIEW.md](SUPPLY_CHAIN_REVIEW.md). The no-High/Critical threshold passed; remaining findings are accepted only for the experimental network-disabled Linux worker and are not described as fixed.
 - [x] Generate per-profile package-license JSON inventories; all six retained `pip-licenses` reports had no blank or `UNKNOWN` license fields. This is metadata inventory only.
 - [ ] Validate importability of each optional runtime profile and verify the core-only profile stays free of optional ML frameworks; the profile import smoke is newly added and awaiting its latest CI result.
-- [ ] Run the optional real ECAPA-TDNN and AASIST-L checkpoint smoke workflow for the final supported package set; prior smoke results used generated non-biometric audio and do not establish accuracy.
+- [x] Run the optional real ECAPA-TDNN and AASIST-L checkpoint smoke workflow on the release-candidate code; [run #52157651727](https://github.com/AB772K/VoxRigor/actions/runs/52157651727) passed both jobs with generated non-human audio. This validates runtime execution only, not biometric accuracy.
 - [ ] Complete the human review of exact license texts, bundled native-library notices, transitive package terms, optional model/runtime terms, checkpoints, datasets, base image and redistribution requirements.
 - [x] Review all current GitHub Actions workflows: workflow-level token permission is limited to `contents: read` except separately scoped release work; used first-party actions are pinned to full commit SHAs and artifact retention is explicit.
 - [ ] Review release credential, tag protection and publication permissions when the release workflow is finalized.
@@ -41,15 +41,15 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 
 - [x] Build wheel and source distributions from a clean checkout; validate metadata and SHA-256 checksums in [run #52156231924](https://github.com/AB772K/VoxRigor/actions/runs/52156231924).
 - [x] Install wheel and sdist in fresh isolated environments and run `pip check`, package metadata/import checks and core CLI `--help` smoke tests on Ubuntu and Windows with Python 3.11–3.13; see [run #52156231924](https://github.com/AB772K/VoxRigor/actions/runs/52156231924).
-- [ ] Run optional model-extra import/integration tests against the final supported package set where real model assets are available.
-- [ ] Add a reviewed tag/release workflow that runs the required gates before publishing packages and release artifacts.
-- [ ] Define release provenance, artifact checksums, versioning and rollback/retraction procedure.
-- [ ] Verify release notes link to the known-limitations register and avoid unsupported security/compliance claims.
+- [ ] Complete the six-profile optional dependency import/metadata matrix after the new `validate_dependency_profile.py` workflow step finishes on the current head. Real checkpoint smoke tests passed separately.
+- [x] Implement a manually dispatched, draft-only release workflow that requires five successful tag-specific workflows (core CI, six-profile SBOM/OSV, package validation, live Podman and real-model smoke) before rebuilding assets; only the draft-creation job receives `contents: write`. See [draft-release.yml](../.github/workflows/draft-release.yml) and [Release Process](RELEASE_PROCESS.md). A first tag-based end-to-end execution remains pending.
+- [x] Define release provenance metadata, SHA-256 asset checksums, semantic version/pre-release tagging, and rollback/retraction policy in [Release Process](RELEASE_PROCESS.md). The provenance manifest is not a cryptographic attestation.
+- [x] Draft release notes include links to the known-limitations register and release process; publishing remains a manual maintainer action.
 
 ## Documentation and independent validation
 
 - [ ] Review installation, getting-started, platform support, plugin security, research workflows and known limitations for consistency.
-- [ ] Add end-to-end examples for score evaluation, audio robustness, local protocol testing and the experimental Linux isolated-plugin path.
+- [x] Add end-to-end examples for score evaluation, audio robustness, local protocol testing and the experimental Linux isolated-plugin path in [END_TO_END_EXAMPLES.md](END_TO_END_EXAMPLES.md).
 - [ ] Obtain independent review of the security boundary, reproducibility and release claims; record feedback and resolutions.
 - [ ] Confirm all requirements applicable to the declared v1.0 scope pass and that deferred capabilities are not represented as supported.
 
