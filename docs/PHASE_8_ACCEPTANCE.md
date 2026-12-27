@@ -44,6 +44,7 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [ ] Complete the six-profile optional dependency import/metadata matrix after the new `validate_dependency_profile.py` workflow step finishes on the current head. Real checkpoint smoke tests passed separately.
 - [x] Implement a manually dispatched, draft-only release workflow that requires five successful tag-specific workflows (core CI, six-profile SBOM/OSV, package validation, live Podman and real-model smoke) before rebuilding assets; only the draft-creation job receives `contents: write`. See [draft-release.yml](../.github/workflows/draft-release.yml) and [Release Process](RELEASE_PROCESS.md). A first tag-based end-to-end execution remains pending.
 - [x] Refuse to build release assets when the PEP 440 tag version differs from `pyproject.toml`.
+- [x] Refuse to build release assets when the PEP 440 tag version differs from `pyproject.toml`.
 - [x] Define release provenance metadata, SHA-256 asset checksums, semantic version/pre-release tagging, and rollback/retraction policy in [Release Process](RELEASE_PROCESS.md). The provenance manifest is not a cryptographic attestation.
 - [x] Draft release notes include links to the known-limitations register and release process; publishing remains a manual maintainer action.
 
