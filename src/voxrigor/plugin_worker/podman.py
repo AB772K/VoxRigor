@@ -810,6 +810,7 @@ class RootlessPodmanBackend:
         allowed_environment = {
             "HOME=/tmp/worker-home",
             "PATH=/usr/local/bin:/usr/bin:/bin",
+            "PYTHONPATH=/opt/voxrigor-site-packages",
             "PYTHONNOUSERSITE=1",
             "PYTHONDONTWRITEBYTECODE=1",
             "container=podman",
