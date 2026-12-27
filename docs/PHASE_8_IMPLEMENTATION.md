@@ -190,3 +190,15 @@ The tag verification gate now selects the latest run attempt for each required w
 
 
 The draft release asset workflow now downloads the six dependency-profile artifacts from the exact successful tag-specific SBOM run. It verifies one resolution file, CycloneDX SBOM, license inventory and OSV report for each profile, then packages all profile evidence in `VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip`. The wheel, sdist, profile-evidence ZIP and `BUILD_PROVENANCE.json` are covered by the release `SHA256SUMS` file. This retains the scanned exact dependency sets with the draft, beyond the 30-day GitHub Actions artifact retention window.
+
+
+## 12. Latest PR-head verification (2026-12-27)
+
+On PR head `72a7489ffa95857aa6930e5f28e515ed0001fd7d`, all five required workflows passed:
+- Core CI [#52158823177](https://github.com/AB772K/VoxRigor/actions/runs/52158823177): six Ubuntu/Windows × Python 3.11–3.13 jobs passed.
+- Python dependency SBOM/OSV [#52158823202](https://github.com/AB772K/VoxRigor/actions/runs/52158823202): all six profiles passed, including module import and plugin entry-point metadata checks.
+- Model smoke [#52158823199](https://github.com/AB772K/VoxRigor/actions/runs/52158823199): ECAPA-TDNN and AASIST-L jobs passed.
+- Package validation [#52158823190](https://github.com/AB772K/VoxRigor/actions/runs/52158823190): clean wheel/sdist builds, metadata, checksums and all 12 OS/Python install combinations passed.
+- Live rootless Podman [#52158823170](https://github.com/AB772K/VoxRigor/actions/runs/52158823170): image rebuild, non-root smoke, protocol bootstrap, SBOM generation, Grype gate and actual isolation tests all passed.
+
+The release workflow now packages all six tag-specific Python dependency profile artifacts into `VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip` and includes it in the release SHA-256 manifest. The workflow's first real tag-specific run/draft dispatch is still pending.
