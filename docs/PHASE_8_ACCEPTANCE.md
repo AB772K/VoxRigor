@@ -46,6 +46,7 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Refuse to build release assets when the PEP 440 tag version differs from `pyproject.toml`.
 - [x] Refuse to build release assets when the PEP 440 tag version differs from `pyproject.toml`.
 - [x] Define release provenance metadata, SHA-256 asset checksums, semantic version/pre-release tagging, and rollback/retraction policy in [Release Process](RELEASE_PROCESS.md). The provenance manifest is not a cryptographic attestation.
+- [x] Bundle all six tag-specific Python dependency profiles' SBOMs, exact resolutions, package-license metadata and OSV reports into the draft release assets, with SHA-256 checksums.
 - [x] Draft release notes include links to the known-limitations register and release process; publishing remains a manual maintainer action.
 
 ## Documentation and independent validation
