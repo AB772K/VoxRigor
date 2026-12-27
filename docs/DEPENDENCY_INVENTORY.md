@@ -13,15 +13,15 @@ This document records declared dependencies and the concrete package profiles th
 | Audio | `numpy>=1.26,<2.4`; `scipy>=1.11,<2`; `soundfile>=0.12.1,<1` |
 | Speaker | Audio requirements plus `torch>=2.7.1,<3`, `torchaudio>=2.7.1,<3`, `speechbrain>=1.1.2,<1.2`, `huggingface-hub>=0.24,<2` |
 | PAD / ONNX | Audio requirements plus `onnxruntime>=1.20,<2`, `huggingface-hub>=0.24,<2` |
-| Development | `pytest>=8,<10`, `pytest-cov>=5,<8`, `jsonschema>=4.22,<5`, `ruff>=0.6,<1`, `mypy>=1.10,<2`, audio dependencies, `setuptools>=77`, `wheel>=0.43` |
+| Development | `pytest>=8,<10`, `pytest-cov>=5,<8`, `jsonschema>=4.22,<5`, `ruff>=0.6,<1`, `mypy>=1.10,<2`, audio dependencies, `setuptools>=84.1.0`, `wheel>=0.43` |
 
-The example plugin declares `voxrigor==0.2.0.dev0` as its runtime dependency and `setuptools>=77` / `wheel>=0.43` as build requirements. Its plugin API remains experimental (0.1).
+The example plugin declares `voxrigor==0.2.0.dev0` as its runtime dependency and `setuptools>=84.1.0` / `wheel>=0.43` as build requirements. Its plugin API remains experimental (0.1).
 
 The isolated worker is built offline from a wheelhouse. Its Containerfile requires a caller-provided digest-qualified Python base image; the integration workflow resolves the `python:3.12-slim` tag to a registry digest before building. The runtime image contains the explicitly selected VoxRigor/plugin distributions and their wheelhouse dependencies. The base-image operating-system packages and resulting image still require a dedicated container SBOM and vulnerability review.
 
 ## Automated profile coverage
 
-The `Python dependency audit and SBOM` workflow installs six profiles independently on Ubuntu / Python 3.11: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`.
+The `Python dependency audit and SBOM` workflow installs six profiles independently on Ubuntu / Python 3.11. Each audit environment explicitly upgrades the venv bootstrap copy of setuptools to the project build minimum so all six environments scan the same patched tool floor: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`.
 
 For each profile it:
 1. builds and installs the VoxRigor project as a regular wheel (not editable);
@@ -44,3 +44,4 @@ The OSV service provides a different advisory query path from PyPI's JSON vulner
 - GitHub Actions workflow permissions and action references are being reviewed separately; full-SHA pinning in the current workflows is an integrity measure, not a substitute for auditing the action source or its inputs.
 
 Do not publish a stable release or claim a completed supply-chain review until these gaps and the corresponding Phase 8 acceptance items are resolved or explicitly accepted with rationale.
+\n\nInitial report review found `setuptools 79.0.1` in all six profiles. The OSV reports include CVE-2026-59890 (fixed in 83.0.0) and GHSA-xmj3-9gf7-h52w (fixed in 84.1.0). The first advisory is emitted more than once in the raw report under different aliases; it is one underlying CVE, not multiple distinct CVEs. The required floor has therefore been raised to `setuptools>=84.1.0`. A fresh scan after this change must verify the resolved version and confirm that neither advisory is returned before the vulnerability gate is considered clear. See [the upstream CVE record](https://access.redhat.com/security/cve/cve-2026-59890), [setuptools advisory fixes](https://github.com/pypa/setuptools/releases/tag/v84.1.0) and [the current PyPI release record](https://pypi.org/project/setuptools/84.2.1/).
