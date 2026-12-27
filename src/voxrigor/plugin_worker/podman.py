@@ -689,6 +689,8 @@ class RootlessPodmanBackend:
             "--env",
             "PATH=/usr/local/bin:/usr/bin:/bin",
             "--env",
+            "PYTHONPATH=/opt/voxrigor-site-packages",
+            "--env",
             "PYTHONNOUSERSITE=1",
             "--env",
             "PYTHONDONTWRITEBYTECODE=1",
