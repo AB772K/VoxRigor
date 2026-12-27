@@ -2,6 +2,17 @@
 
 All notable VoxRigor changes are documented here.
 
+# Changelog
+
+All notable VoxRigor changes are documented here.
+
+## Unreleased — Phase 7 Linux-first scope completion and Phase 8 kickoff
+
+- Closed Phase 7 under the approved Linux-first isolated-plugin scope (37/37 in-scope acceptance criteria).
+- Explicitly deferred Windows isolated-plugin execution and the proposed Hyper-V backend to a separate optional platform milestone; Windows execution remains unsupported and fail-closed.
+- Started Phase 8 reliability review with an acceptance checklist, implementation plan and known-limitations register.
+- No stable 1.0 release or stable plugin API guarantee is implied.
+
 ## 0.2.0.dev0 — Phase 3 biometric model integrations
 
 - Added optional ECAPA-TDNN speaker embedding and cosine-similarity adapter.
