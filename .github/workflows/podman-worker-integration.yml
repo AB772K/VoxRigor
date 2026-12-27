@@ -96,41 +96,61 @@ jobs:
           print("Rootless Podman, seccomp and cgroups v2 are available.")
           PY
 
-      - name: Build offline worker wheelhouse
-        run: |
-          python -m pip install --upgrade pip
-          mkdir -p wheelhouse
-          python -m pip wheel --no-deps --wheel-dir wheelhouse .
-          python -m pip wheel --wheel-dir wheelhouse "pydantic>=2.7,<3" "typer>=0.12,<1"
-          python -m pip wheel --no-deps --wheel-dir wheelhouse ./examples/plugins/demo-voice
-          python -m pip install -e ".[dev]"
-          # The host CLI validates entry-point metadata without importing plugin code.
-          python -m pip install --no-deps ./examples/plugins/demo-voice
-
-      - name: Build digest-pinned worker image
+      - name: Pull and verify digest-pinned Alpine Python base
         shell: bash
         run: |
           set -euo pipefail
-          podman pull docker.io/library/python:3.13-slim-trixie
-          podman pull gcr.io/distroless/python3-debian13:nonroot
+          podman pull docker.io/library/python:3.13-alpine3.25
+          BASE_IMAGE="$(podman image inspect docker.io/library/python:3.13-alpine3.25 --format '{{ index .RepoDigests 0 }}')"
+          test -n "$BASE_IMAGE"
+          [[ "$BASE_IMAGE" == *@sha256:* ]]
+          BASE_PYTHON="$(podman run --rm --entrypoint /usr/local/bin/python "$BASE_IMAGE" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
+          test "$BASE_PYTHON" = "3.13"
+          {
+            echo "VOXRIGOR_PODMAN_PYTHON_IMAGE=$BASE_IMAGE"
+            echo "VOXRIGOR_PODMAN_PYTHON_MINOR=$BASE_PYTHON"
+          } >> "$GITHUB_ENV"
 
-          BUILD_IMAGE="$(podman image inspect docker.io/library/python:3.13-slim-trixie --format '{{ index .RepoDigests 0 }}')"
-          RUNTIME_IMAGE="$(podman image inspect gcr.io/distroless/python3-debian13:nonroot --format '{{ index .RepoDigests 0 }}')"
-          test -n "$BUILD_IMAGE"
-          test -n "$RUNTIME_IMAGE"
-          [[ "$BUILD_IMAGE" == *@sha256:* ]]
-          [[ "$RUNTIME_IMAGE" == *@sha256:* ]]
+      - name: Build offline musllinux worker wheelhouse
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p wheelhouse
+          # Resolve wheels inside Alpine/musl so compiled extensions match the runtime ABI.
+          podman run --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace:Z" \
+            --workdir /workspace \
+            "$VOXRIGOR_PODMAN_PYTHON_IMAGE" \
+            -m pip wheel --no-deps --wheel-dir wheelhouse .
+          podman run --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace:Z" \
+            --workdir /workspace \
+            "$VOXRIGOR_PODMAN_PYTHON_IMAGE" \
+            -m pip wheel --wheel-dir wheelhouse "pydantic>=2.7,<3" "typer>=0.12,<1"
+          podman run --rm \
+            --volume "$GITHUB_WORKSPACE:/workspace:Z" \
+            --workdir /workspace \
+            "$VOXRIGOR_PODMAN_PYTHON_IMAGE" \
+            -m pip wheel --no-deps --wheel-dir wheelhouse ./examples/plugins/demo-voice
 
-          BUILD_PYTHON="$(podman run --rm --entrypoint /usr/local/bin/python "$BUILD_IMAGE" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
-          RUNTIME_PYTHON="$(podman run --rm --entrypoint /usr/bin/python "$RUNTIME_IMAGE" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
-          test "$BUILD_PYTHON" = "$RUNTIME_PYTHON"
-          test "$RUNTIME_PYTHON" = "3.13"
+          # Host dev dependencies are used for CI only and never copied to the worker image.
+          python -m pip install -e ".[dev]"
+          python -m pip install --no-deps ./examples/plugins/demo-voice
+
+      - name: Build digest-pinned Alpine worker image
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_IMAGE="$VOXRIGOR_PODMAN_PYTHON_IMAGE"
+          BASE_PYTHON="$VOXRIGOR_PODMAN_PYTHON_MINOR"
+          test -n "$BASE_IMAGE"
+          [[ "$BASE_IMAGE" == *@sha256:* ]]
+          test "$BASE_PYTHON" = "3.13"
 
           podman build \
             --pull=never \
             --file containers/plugin-worker/Containerfile \
-            --build-arg "PYTHON_BUILD_IMAGE=$BUILD_IMAGE" \
-            --build-arg "PYTHON_RUNTIME_IMAGE=$RUNTIME_IMAGE" \
+            --build-arg "PYTHON_BASE_IMAGE=$BASE_IMAGE" \
             --build-arg "VOXRIGOR_DISTRIBUTIONS=voxrigor voxrigor-demo-voice-plugin" \
             --tag localhost/voxrigor-worker:ci \
             .
@@ -144,10 +164,8 @@ jobs:
           podman image inspect localhost/voxrigor-worker:ci \
             > supply-chain-artifacts/container/worker-image-inspect.json
           {
-            echo "build_base_image=$BUILD_IMAGE"
-            echo "runtime_base_image=$RUNTIME_IMAGE"
-            echo "build_python_minor=$BUILD_PYTHON"
-            echo "runtime_python_minor=$RUNTIME_PYTHON"
+            echo "base_image=$BASE_IMAGE"
+            echo "python_minor=$BASE_PYTHON"
             echo "image_id=$IMAGE_REF"
             echo "image_tag=localhost/voxrigor-worker:ci"
             echo "worker_distributions=voxrigor voxrigor-demo-voice-plugin"
@@ -156,11 +174,12 @@ jobs:
           } > supply-chain-artifacts/container/worker-image-metadata.txt
           echo "VOXRIGOR_PODMAN_WORKER_IMAGE=$IMAGE_REF" >> "$GITHUB_ENV"
           echo "VOXRIGOR_WORKER_IMAGE_ARCHIVE=$RUNNER_TEMP/voxrigor-worker.oci.tar" >> "$GITHUB_ENV"
-      - name: Smoke-test distroless worker runtime
+
+      - name: Smoke-test non-root Alpine worker runtime
         shell: bash
         run: |
           set -euo pipefail
-          podman run --rm --entrypoint /usr/bin/python "$VOXRIGOR_PODMAN_WORKER_IMAGE" -c '
+          podman run --rm --entrypoint /usr/local/bin/python "$VOXRIGOR_PODMAN_WORKER_IMAGE" -c '
           import os
           import tempfile
           import pydantic
@@ -170,7 +189,7 @@ jobs:
           assert os.geteuid() == 10001, f"unexpected runtime uid: {os.geteuid()}"
           with tempfile.TemporaryFile() as stream:
               stream.write(b"runtime-smoke")
-          print("distroless runtime imports and non-root temporary-file smoke passed")
+          print("Alpine runtime imports and non-root temporary-file smoke passed")
           '
 
       - name: Export worker image as an OCI archive
