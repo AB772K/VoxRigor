@@ -43,7 +43,7 @@ RUN set -eux; \
         xz-libs \
         zlib; \
     rm -f /usr/local/lib/python3.13/lib-dynload/_sqlite3*.so; \
-    PYTHON_RUNDPS="$(apk info | grep '^\\.python-rundeps-' || true)"; \
+    PYTHON_RUNDPS="$(apk info | grep '^\.python-rundeps-' || true)"; \
     if [ -n "$PYTHON_RUNDPS" ]; then apk del --no-network "$PYTHON_RUNDPS"; fi; \
     if apk info -e sqlite-libs >/dev/null 2>&1; then apk del --no-network sqlite-libs; fi; \
     rm -rf /var/cache/apk/*
