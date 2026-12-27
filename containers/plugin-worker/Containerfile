@@ -37,7 +37,6 @@ RUN set -eux; \
         libbz2 \
         libcrypto3 \
         libffi \
-        libgdbm \
         libncursesw \
         libpanelw \
         libssl3 \
