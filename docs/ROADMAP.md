@@ -138,6 +138,8 @@ Exit gate: an external developer can build, install and test the example plugin 
 
 **Goal:** release a supportable v1.0.
 
+Kickoff documents: [Phase 8 implementation plan](PHASE_8_IMPLEMENTATION.md), [Phase 8 acceptance criteria](PHASE_8_ACCEPTANCE.md), and [known limitations](KNOWN_LIMITATIONS.md).
+
 Build:
 - full regression and integration suite;
 - supported-environment matrix;
