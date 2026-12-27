@@ -68,12 +68,21 @@ Completed at kickoff:
 - Known-limitations register.
 - Baseline CI and live Podman evidence recorded.
 
-Not yet completed:
-- Full release-candidate regression and integration run.
-- Dependency/SBOM/vulnerability/license review.
-- Privacy audit.
-- Clean package/release automation.
-- Independent review and release approval.
+Completed in the Phase 8 release-candidate work:
+- Six-environment core CI (Ubuntu/Windows, Python 3.11–3.13) and the live Linux rootless-Podman worker suite.
+- Six-profile Python SBOM, exact dependency resolution, license metadata and OSV audit; all six profile import/metadata smoke checks passed.
+- Worker OCI image CycloneDX/SPDX/Syft SBOMs, Grype triage and recorded scope-limited disposition for the remaining standard-library findings.
+- Internal privacy/data-handling source and test review.
+- Wheel/sdist builds, checksums, clean installation, metadata/import and CLI smoke tests across the supported core OS/Python matrix.
+- ECAPA-TDNN and AASIST-L non-human-audio runtime smoke tests.
+- End-to-end walkthroughs and a manually dispatched, gated draft-only release workflow.
+
+Still open:
+- Human review and approval of exact package/native-library/model/checkpoint/dataset license and redistribution terms.
+- GitHub tag protection, and a first tag-triggered validation plus draft-release dispatch.
+- Documentation final pass over the complete repository.
+- Independent security, reproducibility and release-claims review.
+- Manual release approval; no stable v1.0 or PyPI publication is enabled.
 
 No stable 1.0 release should be created until [Phase 8 acceptance criteria](PHASE_8_ACCEPTANCE.md) pass.
 
@@ -133,11 +142,11 @@ Privacy acceptance items are marked complete for the reviewed implementation and
 
 ## 8. Release-candidate supply-chain, packaging and regression evidence (2026-12-27)
 
-The latest PR head `dcd9d055da69c5d28169f022e4ee65a862dc0899` has the following completed checks:
+Release-candidate implementation evidence (the relevant source code is unchanged by the latest documentation/release-workflow commits):
 - Core CI [#52156231944](https://github.com/AB772K/VoxRigor/actions/runs/52156231944): all six Ubuntu/Windows × Python 3.11–3.13 jobs passed.
 - Python SBOM and OSV audit [#52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906): all six profiles passed and retained per-profile CycloneDX, license and exact-resolution artifacts.
 - Clean distribution build/install [#52156231924](https://github.com/AB772K/VoxRigor/actions/runs/52156231924): wheel and sdist built from checkout, metadata and checksums validated, then installed into clean environments on Ubuntu and Windows with Python 3.11–3.13. Each install ran `pip check`, import/metadata verification and CLI help smoke.
-- Linux worker integration [#52156231952](https://github.com/AB772K/VoxRigor/actions/runs/52156231952): the current job has passed the image build, non-root smoke, explicit worker protocol bootstrap, all SBOM/Grype steps and the real isolation suite; the final runner cleanup is pending at the time of this record. The retained current-head artifact is `17993959540`.
+- Linux worker integration [#52156231952](https://github.com/AB772K/VoxRigor/actions/runs/52156231952): the current job has passed the image build, non-root smoke, explicit worker protocol bootstrap, all SBOM/Grype steps and the real isolation suite; the workflow completed successfully, including the 19 live rootless-Podman integration probes. The retained current-head artifact is `17993959540`.
 
 The worker SBOM report contains 10 CPython 3.13.18 matches (7 Medium, 2 Low, 1 Negligible) and no High/Critical finding. The Linux-only applicability assessment and scope-limited residual-risk disposition are recorded in [SUPPLY_CHAIN_REVIEW.md](SUPPLY_CHAIN_REVIEW.md) and [DEPENDENCY_INVENTORY.md](DEPENDENCY_INVENTORY.md). This disposition applies only to the experimental worker with network egress disabled; it is not a claim that CPython is patched or that the worker is production-safe.
 
@@ -155,7 +164,7 @@ Added [END_TO_END_EXAMPLES.md](END_TO_END_EXAMPLES.md) with copyable workflows f
 - loopback-only protocol/API assessment against the fixed reference fixture; and
 - demo plugin metadata discovery and the experimental native-Linux isolated worker.
 
-The Python dependency-profile workflow now also runs `scripts/validate_dependency_profile.py` after installing each isolated profile. This verifies imports for core, audio, speaker, PAD/ONNX and development modules, confirms heavyweight ML packages are absent from core-only installation, and verifies the demo plugin's entry-point metadata without loading plugin code. This new step is awaiting its latest six-profile CI result before acceptance can be marked complete.
+The Python dependency-profile workflow now also runs `scripts/validate_dependency_profile.py` after installing each isolated profile. This verifies imports for core, audio, speaker, PAD/ONNX and development modules, confirms heavyweight ML packages are absent from core-only installation, and verifies the demo plugin's entry-point metadata without loading plugin code. The six-profile run [#52157651761](https://github.com/AB772K/VoxRigor/actions/runs/52157651761) passed all six import/metadata checks.
 
 
 ## 10. Model, profile and release automation validation
