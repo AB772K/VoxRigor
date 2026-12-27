@@ -181,6 +181,7 @@ jobs:
 
           syft version
           grype version
+          grype db update
           grype db status
 
       - name: Generate worker image CycloneDX, SPDX and Syft SBOMs
