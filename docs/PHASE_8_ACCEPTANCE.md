@@ -25,10 +25,10 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 
 ## Privacy and data handling
 
-- [ ] Audit raw-audio, derived-embedding, staged-input, report, log and artifact handling against the privacy model.
-- [ ] Verify secret redaction and the default exclusion of raw audio from ordinary reports.
-- [ ] Verify consent, data-provenance, retention and deletion guidance is visible in user-facing documentation.
-- [ ] Document any privacy risks that cannot be eliminated by the framework.
+- [x] Audit raw-audio, derived-embedding, staged-input, report, log and artifact handling against the privacy model; see [Privacy and Data Handling](PRIVACY_AND_DATA_HANDLING.md) and the source/test review.
+- [x] Verify that the protocol report excludes access tokens, Authorization headers and fixture proofs, and that default inference/benchmark artifacts exclude raw audio paths, waveform arrays and embedding vectors; regression tests cover these guarantees. Plugin stderr is only size-limited, not content-redacted.
+- [x] Make consent, provenance, operator-managed retention and deletion guidance visible in [Getting Started](GETTING_STARTED.md) and the privacy review.
+- [x] Document residual privacy risks, including linkable hashes/IDs/scores, plugin-generated artifacts/diagnostics, no automatic retention scheduler, no at-rest encryption and no secure erasure.
 
 ## Packaging and release engineering
 
