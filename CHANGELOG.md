@@ -9,7 +9,8 @@ All notable VoxRigor changes are documented here.
 - Started Phase 8 reliability review with an acceptance checklist, implementation plan and known-limitations register.
 - Added the supported environment matrix and direct dependency/build inventory.
 - Added a privacy/data-handling review covering audio, embeddings, scores, hashes, protocol reports, plugin staging, artifacts, consent and operator-managed deletion; added regression assertions for raw-path/waveform/embedding exclusion.
-- Added a six-profile Python SBOM and dependency-vulnerability workflow; its results and the worker-image SBOM remain subject to review.
+- Added a six-profile Python SBOM, OSV vulnerability-audit and package-license inventory workflow; post-remediation run #52107705709 passed all six profiles after fixing two setuptools advisories.
+- Added a checksum-verified Syft/Grype pipeline to produce CycloneDX/SPDX SBOMs and scan the exact worker OCI image; release-candidate scan results remain pending.
 - Pinned existing GitHub Actions dependencies to verified full commit SHAs in the reviewed workflows.
 - No stable 1.0 release or stable plugin API guarantee is implied.
 
