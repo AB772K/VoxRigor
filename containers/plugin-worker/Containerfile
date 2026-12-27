@@ -28,8 +28,24 @@ FROM ${PYTHON_BASE_IMAGE} AS runtime
 # prevents plugins from importing an FTS5 surface with outstanding advisories.
 RUN set -eux; \
     apk upgrade --no-cache; \
+    apk add --no-cache \
+        ca-certificates-bundle \
+        libbz2 \
+        libcrypto3 \
+        libffi \
+        libgdbm \
+        libncursesw \
+        libpanelw \
+        libssl3 \
+        libuuid \
+        readline \
+        tzdata \
+        xz-libs \
+        zlib; \
     rm -f /usr/local/lib/python3.13/lib-dynload/_sqlite3*.so; \
-    apk del --no-network sqlite-libs; \
+    PYTHON_RUNDPS="$(apk info | grep '^\\.python-rundeps-' || true)"; \
+    if [ -n "$PYTHON_RUNDPS" ]; then apk del --no-network "$PYTHON_RUNDPS"; fi; \
+    if apk info -e sqlite-libs >/dev/null 2>&1; then apk del --no-network sqlite-libs; fi; \
     rm -rf /var/cache/apk/*
 
 COPY --from=builder /opt/voxrigor-site-packages/ /opt/voxrigor-site-packages/
