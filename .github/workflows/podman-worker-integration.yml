@@ -37,6 +37,9 @@ on:
       - "docs/PHASE_8_ACCEPTANCE.md"
       - "docs/SUPPORTED_ENVIRONMENTS.md"
       - "docs/DEPENDENCY_INVENTORY.md"
+      - "docs/SUPPLY_CHAIN_REVIEW.md"
+      - "containers/plugin-worker/Containerfile"
+      - ".github/workflows/supply-chain.yml"
   workflow_dispatch:
 
 concurrency:
