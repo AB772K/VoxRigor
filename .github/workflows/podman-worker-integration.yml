@@ -235,7 +235,9 @@ jobs:
             --entrypoint python \
             "$VOXRIGOR_PODMAN_WORKER_IMAGE" \
             -m voxrigor.plugin_worker.worker_main \
-            < /dev/null > "$stdout_file" 2> "$stderr_file"
+            > "$stdout_file" 2> "$stderr_file" <<'WORKER_REQUEST'
+          {"kind":"describe","request_id":"00000000-0000-4000-8000-000000000001","plugin_id":"demo.voice","granted_permissions":[],"limits":{"wall_time_seconds":30,"cpu_time_seconds":30,"memory_bytes":536870912,"process_count":32,"open_file_count":256,"output_bytes":16777216}}
+          WORKER_REQUEST
           bootstrap_status=$?
           set -e
           cat "$stdout_file"
@@ -244,6 +246,8 @@ jobs:
           fi
           test "$bootstrap_status" -eq 0
           grep -Eq '"kind"[[:space:]]*:[[:space:]]*"hello"' "$stdout_file"
+          grep -Eq '"kind"[[:space:]]*:[[:space:]]*"description"' "$stdout_file"
+          grep -Eq '"plugin_id"[[:space:]]*:[[:space:]]*"demo.voice"' "$stdout_file"
           test ! -s "$stderr_file"
 
       - name: Export worker image as an OCI archive
