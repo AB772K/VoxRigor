@@ -3,6 +3,7 @@ name: Python dependency audit and SBOM
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths:
       - "pyproject.toml"
       - "src/**"
