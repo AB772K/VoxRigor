@@ -1,0 +1,77 @@
+# Phase 8 — Reliability Review and Stable Release
+
+**Status:** In progress  
+**Started:** 2026-12-27  
+**Scope:** The approved Linux-first isolated-plugin release boundary. Windows core framework support remains in scope; Windows isolated-plugin execution and the Hyper-V proposal are deferred optional platform work.
+
+## 1. Phase transition and support contract
+
+Phase 7 is complete under the approved Linux-first scope. Its 37 in-scope acceptance criteria pass. The two former Windows-only isolation criteria were removed from the Phase 7 exit gate and moved to the deferred platform register; they were not marked as passed.
+
+The current support contract is:
+- Core framework and non-isolated workflows: CI-tested on Ubuntu and Windows, Python 3.11–3.13.
+- Experimental isolated plugin execution: native Linux with rootless Podman, seccomp, cgroups v2 and digest-pinned worker image only.
+- Windows isolated plugin execution: unsupported and fail-closed.
+- The general `voxrigor run --plugin-config` command remains trusted in-process plugin execution and is not sandboxed.
+
+See [Requirements — platform and isolation support boundary](REQUIREMENTS.md), [Phase 7 acceptance](PHASE_7_ACCEPTANCE.md) and [Known limitations](KNOWN_LIMITATIONS.md).
+
+## 2. Baseline evidence recorded
+
+- Main branch commit at Phase 8 kickoff: `841116a12b2dc958641b6792f83aaf49fe4f3b22`.
+- Post-merge six-environment CI: [run #51996701832](https://github.com/AB772K/VoxRigor/actions/runs/51996701832), completed successfully.
+- Dedicated live Linux rootless-Podman worker integration: [run #51935256142](https://github.com/AB772K/VoxRigor/actions/runs/51935256142), completed successfully.
+- The CI matrix validates core framework code and Windows native primitive tests; it does not mean the Windows isolated-plugin backend is supported.
+- The Podman workflow supplies live Linux worker boundary evidence for the specific probes it runs; it is not a general production security certification.
+
+## 3. Work sequence
+
+### 3.1 Baseline and supported environments
+- Freeze the v1.0 scope and platform matrix.
+- Rerun the full CI matrix from the release-candidate commit.
+- Rerun live rootless-Podman integration and retain its evidence.
+- Check the optional extras and core-only installation separately.
+
+### 3.2 Supply-chain and dependency review
+- Resolve and inventory every dependency path: core, audio, speaker, PAD/ONNX, development, example plugin and worker image.
+- Review current upstream security advisories and transitive dependency vulnerabilities.
+- Generate CycloneDX or SPDX SBOMs for the Python distributions and container image.
+- Review source, package, model, checkpoint, dataset and container licensing.
+- Review GitHub Actions permissions and pin third-party actions to immutable revisions where feasible.
+
+### 3.3 Privacy audit
+- Trace audio and embedding data from inputs to temporary staging, reports, logs and output artifacts.
+- Confirm secrets and direct identifiers are redacted from logs/reports.
+- Verify raw audio remains excluded from ordinary reports by default.
+- Confirm retention and deletion controls and user-facing consent/data provenance guidance.
+- Document residual risks and any work that requires a separate privacy decision.
+
+### 3.4 Package and release automation
+- Build wheel and sdist from a clean checkout.
+- Install artifacts into fresh environments and run CLI smoke tests.
+- Design a least-privilege tag-triggered release workflow with test, SBOM, license and vulnerability gates.
+- Define checksums, provenance, release notes, rollback and retraction procedures.
+- Do not publish a stable plugin API or claim Windows isolated execution.
+
+### 3.5 Documentation and independent validation
+- Keep README, requirements, roadmap, threat model, plugin guide, support matrix and known limitations synchronized.
+- Add concise end-to-end examples for the framework's four research areas.
+- Seek independent review of methodology, security claims and reproducibility.
+- Resolve findings or document accepted limitations before v1.0.
+
+## 4. Current status
+
+Completed at kickoff:
+- Linux-first platform scope decision and documentation.
+- Phase 7 acceptance closure under the revised 37/37 scope.
+- Known-limitations register.
+- Baseline CI and live Podman evidence recorded.
+
+Not yet completed:
+- Full release-candidate regression and integration run.
+- Dependency/SBOM/vulnerability/license review.
+- Privacy audit.
+- Clean package/release automation.
+- Independent review and release approval.
+
+No stable 1.0 release should be created until [Phase 8 acceptance criteria](PHASE_8_ACCEPTANCE.md) pass.
