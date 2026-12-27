@@ -20,6 +20,7 @@ See [Requirements — platform and isolation support boundary](REQUIREMENTS.md),
 
 - Main branch commit at Phase 8 kickoff: `841116a12b2dc958641b6792f83aaf49fe4f3b22`.
 - Post-merge six-environment CI: [run #51996701832](https://github.com/AB772K/VoxRigor/actions/runs/51996701832), completed successfully.
+- Latest main-branch regression baseline: [run #52103473531](https://github.com/AB772K/VoxRigor/actions/runs/52103473531), completed successfully with all six Ubuntu/Windows × Python 3.11–3.13 jobs passing (lint, format, typing and tests).
 - Dedicated live Linux rootless-Podman worker integration: [run #51935256142](https://github.com/AB772K/VoxRigor/actions/runs/51935256142), completed successfully.
 - The CI matrix validates core framework code and Windows native primitive tests; it does not mean the Windows isolated-plugin backend is supported.
 - The Podman workflow supplies live Linux worker boundary evidence for the specific probes it runs; it is not a general production security certification.
@@ -75,3 +76,19 @@ Not yet completed:
 - Independent review and release approval.
 
 No stable 1.0 release should be created until [Phase 8 acceptance criteria](PHASE_8_ACCEPTANCE.md) pass.
+
+
+## 5. Phase 8 implementation record (2026-12-27)
+
+Completed in the current release-candidate branch:
+- Recorded the latest six-environment core regression result (#52103473531) and documented the supported environment boundaries in [SUPPORTED_ENVIRONMENTS.md](SUPPORTED_ENVIRONMENTS.md).
+- Added a direct-dependency/build inventory in [DEPENDENCY_INVENTORY.md](DEPENDENCY_INVENTORY.md), including the optional extras, example plugin and the current worker-image build boundary.
+- Added a per-profile Python dependency workflow for `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. The workflow uses pinned scanner versions, produces CycloneDX 1.7 JSON SBOMs, and runs strict `pip-audit` scans against the isolated profile environments.
+- Pinned the existing GitHub Actions checkout, Python setup and artifact upload actions used by the CI, Podman, model-smoke and deferred Hyper-V workflows to verified full commit SHAs. Workflow permissions remain read-only where those jobs need only repository contents.
+- Expanded the Podman integration path filters so release-candidate documentation/workflow changes also trigger a fresh live Linux worker run.
+
+Validation still required before claiming this work complete:
+- The new dependency matrix must finish; all six SBOMs and audit reports must be inspected and any findings triaged.
+- The release-candidate Podman integration must pass and its run/artifacts must be recorded.
+- This Python SBOM workflow does not yet produce a worker-container/OS-package SBOM.
+- Exact release lockfiles, complete license review, privacy audit, package builds, release automation and independent validation remain open.
