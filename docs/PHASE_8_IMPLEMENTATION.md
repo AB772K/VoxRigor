@@ -103,3 +103,29 @@ The review is documented in [PRIVACY_AND_DATA_HANDLING.md](PRIVACY_AND_DATA_HAND
 Regression coverage was strengthened so the inference sidecar and generated benchmark report are asserted not to contain source audio paths, the full local input directory, waveform data or embedding arrays. Existing protocol tests assert that serialized and written reports omit access tokens, fixture proofs and Authorization-header content; existing audio-condition tests assert that the condition sidecar omits original source paths and waveform data, and existing failure-path tests check temporary output cleanup.
 
 Privacy acceptance items are marked complete for the reviewed implementation and documented controls. This is an internal code-path review, not an external privacy audit or legal compliance determination. Residual limitations remain: consent/legal authority are not technically enforced; scores, IDs and hashes can remain linkable; plugin stderr is capped but not universally content-redacted; operator-selected outputs/caches persist until deleted; no automatic retention scheduler, at-rest encryption or secure-erasure feature is provided.
+
+
+## 7. Phase 8 supply-chain implementation and evidence (2026-12-27)
+
+### Python dependency profiles
+- Added direct dependency and resolved environment inventory for six isolated profiles: core, audio, speaker, PAD/ONNX, dev and example plugin.
+- Each profile now runs `pip check`, generates a CycloneDX 1.7 SBOM, captures exact installed versions, exports a `pip-licenses` JSON inventory and audits the exact third-party package versions against OSV without re-resolving the environment.
+- Initial scans identified two distinct setuptools issues in `79.0.1`: CVE-2026-59890 (fixed in 83.0.0) and GHSA-xmj3-9gf7-h52w (fixed in 84.1.0). The duplicated CVE alias in pip-audit's output was not counted as a third distinct issue.
+- The project, example-plugin build requirements and every scanner profile now require/upgrade `setuptools>=84.1.0`.
+- Post-remediation profile scan [#52107705709](https://github.com/AB772K/VoxRigor/actions/runs/52107705709) passed all six environments. The six artifacts resolve setuptools 84.2.1, report no OSV advisories for the exact third-party versions scanned, and include CycloneDX SBOMs and pip-licenses inventories with no blank or UNKNOWN license fields among pip-managed packages.
+- The profile artifacts are evidence of those exact resolutions/advisory results at scan time, not a guarantee that no vulnerabilities exist.
+
+### GitHub Actions workflow security review
+- Reviewed all five workflows under `.github/workflows`.
+- Each has the explicit workflow-level permission `contents: read`.
+- The referenced checkout, setup-python and upload-artifact actions use the reviewed full commit SHAs.
+- No current workflow references repository secrets or release/publishing credentials. Artifact retention is explicit where artifacts are uploaded.
+- Tag protection and release credentials remain unreviewed because no publication workflow exists.
+
+### Worker image SBOM and vulnerability pipeline
+- Extended the Linux rootless-Podman release-candidate workflow to save the exact worker image as an OCI archive and capture base-image and image digests.
+- Added checksum-verified Syft 1.58.0 and Grype 0.124.0 scanners, CycloneDX, SPDX and Syft JSON SBOM generation, and a Grype scan gate for high/critical findings.
+- Full Grype JSON and image SBOM outputs are retained as a 30-day CI artifact even when the severity gate fails. The image scan and live worker tests must complete successfully for the release-candidate Podman acceptance item to be closed. Medium/low findings also require review from the full report.
+
+### License review
+- Per-profile package-license metadata is now retained, but it is not legal clearance. NumPy wheel license text identifies bundled OpenBLAS/LAPACK components and GCC runtime libraries with their own license/exception terms. The Torch metadata includes multiple license expressions. A human must review exact upstream notices and redistribution conditions, as well as model, checkpoint, dataset and base-image terms.
