@@ -11,13 +11,13 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Approve and document the Linux-first isolated-plugin support boundary; keep Windows isolated execution and Hyper-V as deferred optional platform work.
 - [x] Record the initial green baseline: main CI run [#51996701832](https://github.com/AB772K/VoxRigor/actions/runs/51996701832) and Linux rootless-Podman integration run [#51935256142](https://github.com/AB772K/VoxRigor/actions/runs/51935256142).
 - [x] Create a known-limitations register covering plugin execution, platform support, biometric evidence, audio presentation, protocol testing, privacy and pre-alpha status.
-- [x] Verify the complete regression suite on every supported core environment: Ubuntu and Windows with Python 3.11, 3.12 and 3.13. Latest release-candidate CI [#52156231944](https://github.com/AB772K/VoxRigor/actions/runs/52156231944) passed all six jobs.
-- [x] Rerun the real Linux rootless-Podman worker integration with worker-image SBOM/Grype gates and the real boundary suite; see [run #52156231952](https://github.com/AB772K/VoxRigor/actions/runs/52156231952) and retained artifact ID `17993959540`.
+- [x] Verify the complete regression suite on every supported core environment: Ubuntu and Windows with Python 3.11, 3.12 and 3.13. Latest release-candidate CI [#52158823177](https://github.com/AB772K/VoxRigor/actions/runs/52158823177) passed all six jobs.
+- [x] Rerun the real Linux rootless-Podman worker integration with worker-image SBOM/Grype gates and the real boundary suite; see [run #52158823170](https://github.com/AB772K/VoxRigor/actions/runs/52158823170) and its current-head OCI SBOM/Grype artifact.
 - [x] Document a release environment matrix that distinguishes core framework support from isolated-worker support and optional ML extras in [SUPPORTED_ENVIRONMENTS.md](SUPPORTED_ENVIRONMENTS.md).
 
 ## Dependency, security and licensing review
 
-- [x] Inventory direct and resolved transitive Python dependencies for the core package, each optional extra, the example plugin and the development profile; see six-profile run [#52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906).
+- [x] Inventory direct and resolved transitive Python dependencies for the core package, each optional extra, the example plugin and the development profile; see six-profile run [#52158823202](https://github.com/AB772K/VoxRigor/actions/runs/52158823202).
 - [x] Inventory the worker image's OS packages and exact base/image digests from the retained OCI-image SBOM, Syft inventory and APK package listing in artifact `17993959540`.
 - [x] Produce and review CycloneDX 1.7 SBOMs for all six Python profiles; retain their artifacts from [run #52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906).
 - [x] Produce and review CycloneDX, SPDX and Syft SBOMs for the exact worker image; scan it with Grype and retain all-severity results in artifact `17993959540`.
