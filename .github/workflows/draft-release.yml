@@ -59,29 +59,80 @@ jobs:
             --jq '.workflow_runs[]
               | select(.head_sha == env.TAG_SHA)
               | select(.head_branch == env.TAG_NAME)
-              | select(.status == "completed" and .conclusion == "success")
-              | {name: .name, id: .id, html_url: .html_url, head_sha: .head_sha}' \
-            > successful-runs.ndjson
+              | {
+                  name: .name,
+                  status: .status,
+                  conclusion: (.conclusion // ""),
+                  id: .id,
+                  html_url: .html_url,
+                  head_sha: .head_sha,
+                  created_at: .created_at,
+                  run_number: .run_number,
+                  run_attempt: .run_attempt
+                }' \
+            > tag-runs.ndjson
 
-          jq -s '.' successful-runs.ndjson > required-check-runs.json
+          python - <<'PY'
+          import json
+          import os
+          from datetime import datetime
+          from pathlib import Path
 
-          required=(
-            "CI"
-            "Python dependency audit and SBOM"
-            "Build and validate Python distributions"
-            "Linux rootless Podman worker integration"
-            "Optional real-model smoke tests"
+          required = {
+              "CI",
+              "Python dependency audit and SBOM",
+              "Build and validate Python distributions",
+              "Linux rootless Podman worker integration",
+              "Optional real-model smoke tests",
+          }
+          tag = os.environ["TAG_NAME"]
+          sha = os.environ["TAG_SHA"]
+          runs = [
+              json.loads(line)
+              for line in Path("tag-runs.ndjson").read_text(encoding="utf-8").splitlines()
+              if line.strip()
+          ]
+
+          selected = []
+          for workflow in sorted(required):
+              candidates = [
+                  run for run in runs
+                  if run["name"] == workflow
+                  and run["head_branch"] == tag
+                  and run["head_sha"] == sha
+              ]
+              if not candidates:
+                  raise SystemExit(
+                      f"No tag-specific validation run exists for {workflow} ({tag}, {sha})"
+                  )
+              latest = max(
+                  candidates,
+                  key=lambda run: (
+                      run.get("created_at", ""),
+                      int(run.get("run_number") or 0),
+                      int(run.get("run_attempt") or 0),
+                  ),
+              )
+              if latest["status"] != "completed" or latest["conclusion"] != "success":
+                  raise SystemExit(
+                      f"Latest run for {workflow} is {latest['status']}/{latest['conclusion']}; "
+                      "refusing to create a draft release."
+                  )
+              selected.append({
+                  "name": workflow,
+                  "run_id": int(latest["id"]),
+                  "url": latest["html_url"],
+                  "head_sha": latest["head_sha"],
+                  "created_at": latest.get("created_at"),
+                  "run_attempt": latest.get("run_attempt"),
+              })
+              print(f"Verified latest run: {workflow} #{latest['id']}")
+
+          Path("required-check-runs.json").write_text(
+              json.dumps(selected, indent=2, sort_keys=True) + "\\n",
+              encoding="utf-8",
           )
-
-          for workflow in "${required[@]}"; do
-            count="$(jq --arg name "$workflow" '[.[] | select(.name == $name)] | length' required-check-runs.json)"
-            if [ "$count" -lt 1 ]; then
-              echo "Required successful workflow not found for tag $TAG_NAME ($TAG_SHA): $workflow" >&2
-              echo "A PR-only result is not sufficient; the tag itself must run each required workflow." >&2
-              exit 1
-            fi
-            echo "Verified: $workflow"
-          done
+          PY
 
           echo "All mandatory checks passed for the exact version tag."
 
