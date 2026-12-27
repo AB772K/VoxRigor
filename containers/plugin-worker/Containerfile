@@ -23,9 +23,13 @@ RUN set -eu; \
 
 FROM ${PYTHON_BASE_IMAGE} AS runtime
 
-# Refresh Alpine security updates at image-build time. The worker framework
-# does not use Python's sqlite3 module; removing the extension and sqlite-libs
-# prevents plugins from importing an FTS5 surface with outstanding advisories.
+# Refresh Alpine security updates at image-build time. The worker does not
+# use Python's sqlite3 module. The official Python Alpine image tracks its
+# runtime shared-library requirements in the .python-rundeps virtual package.
+# Remove the unused extension and that virtual package together so apk can
+# remove sqlite-libs instead of retaining it as a declared runtime dependency.
+# Keep the Python shared libraries required by this worker explicitly in the
+# installed world before removing the virtual package.
 RUN set -eux; \
     apk upgrade --no-cache; \
     apk add --no-cache \
@@ -43,9 +47,15 @@ RUN set -eux; \
         xz-libs \
         zlib; \
     rm -f /usr/local/lib/python3.13/lib-dynload/_sqlite3*.so; \
-    PYTHON_RUNDPS="$(apk info | grep '^\.python-rundeps-' || true)"; \
-    if [ -n "$PYTHON_RUNDPS" ]; then apk del --no-network "$PYTHON_RUNDPS"; fi; \
-    if apk info -e sqlite-libs >/dev/null 2>&1; then apk del --no-network sqlite-libs; fi; \
+    apk del --no-network .python-rundeps; \
+    if apk info -e sqlite-libs >/dev/null 2>&1; then \
+        echo "sqlite-libs unexpectedly remains in the worker image" >&2; \
+        exit 1; \
+    fi; \
+    if find /usr/local/lib/python3.13/lib-dynload -name '_sqlite3*.so' -print -quit | grep -q .; then \
+        echo "SQLite extension unexpectedly remains in the worker image" >&2; \
+        exit 1; \
+    fi; \
     rm -rf /var/cache/apk/*
 
 COPY --from=builder /opt/voxrigor-site-packages/ /opt/voxrigor-site-packages/
