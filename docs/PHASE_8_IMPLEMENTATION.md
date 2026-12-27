@@ -187,3 +187,6 @@ The draft-release workflow also parses the selected tag and the package's `pypro
 
 
 The tag verification gate now selects the latest run attempt for each required workflow on the exact tag/commit and fails when the latest attempt is not completed successfully; an older successful run cannot satisfy the gate after a later failure. The build phase also compares the PEP 440 version in the tag with the version declared in `pyproject.toml` before building the release assets.
+
+
+The draft release asset workflow now downloads the six dependency-profile artifacts from the exact successful tag-specific SBOM run. It verifies one resolution file, CycloneDX SBOM, license inventory and OSV report for each profile, then packages all profile evidence in `VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip`. The wheel, sdist, profile-evidence ZIP and `BUILD_PROVENANCE.json` are covered by the release `SHA256SUMS` file. This retains the scanned exact dependency sets with the draft, beyond the 30-day GitHub Actions artifact retention window.
