@@ -26,14 +26,22 @@ The `Python dependency audit and SBOM` workflow installs six profiles independen
 For each profile it:
 1. builds and installs the VoxRigor project as a regular wheel (not editable);
 2. creates a CycloneDX 1.7 JSON SBOM for the actual installed environment;
-3. exports the resolved exact versions of installed packages;
-4. excludes only the local, unpublished VoxRigor and example-plugin distributions from the third-party advisory query;
-5. audits all remaining exact third-party requirements using the OSV vulnerability service without re-resolving or changing the installed environment; and
-6. uploads the SBOM, full resolution, filtered audit input and machine-readable audit result as a CI artifact.
+3. runs `pip check` to validate installed package metadata consistency;
+4. exports package-license metadata with `pip-licenses`;
+5. exports the resolved exact versions of installed packages;
+6. excludes only the local, unpublished VoxRigor and example-plugin distributions from the third-party advisory query;
+7. audits all remaining exact third-party requirements using the OSV vulnerability service without re-resolving or changing the installed environment; and
+8. uploads the SBOM, license inventory, full resolution, filtered audit input and machine-readable audit result as a CI artifact.
 
 The two project-owned distributions remain present in the SBOM. They are excluded only from the third-party advisory request because VoxRigor is not published on PyPI as a public release package. The audit is strict: any advisory result or scanner resolution failure fails the job. The audit scanner is pinned separately and is not a VoxRigor runtime dependency.
 
 The OSV service provides a different advisory query path from PyPI's JSON vulnerability data. For exact versions with local build labels (for example, official PyTorch CPU wheels), the workflow retains the installed version string and sends it to OSV unchanged. An empty report means no matching advisory was returned for the exact package/version query; it does not mean the dependency is free of defects or that every OS-level vulnerability was covered.
+
+## Latest Python-profile evidence
+
+The post-remediation scan [#52107705709](https://github.com/AB772K/VoxRigor/actions/runs/52107705709) completed successfully for all six profiles. The retained artifacts include one CycloneDX 1.7 SBOM, exact resolved package list, pip-audit JSON and pip-licenses JSON report per profile. Each profile resolved `setuptools 84.2.1`; no OSV advisory was returned for the exact third-party versions in the six scanned environments. The per-profile pip-licenses reports contain no blank or `UNKNOWN` license field among the pip-managed distributions. This is package metadata evidence, not a legal opinion or guarantee that all transitive notices and redistribution conditions are satisfied.
+
+The optional speaker profile resolved the official CPU wheels `torch 2.16.0+cpu` and `torchaudio 2.11.1+cpu`. The installed build set is separately captured in the profile artifact. Do not treat the profile's CI install success as an accuracy, GPU support or cross-platform availability claim.
 
 ## Supply-chain gaps still open
 
