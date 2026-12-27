@@ -24,6 +24,7 @@ jobs:
     outputs:
       tag_sha: ${{ steps.tag.outputs.sha }}
       tag_name: ${{ steps.tag.outputs.name }}
+      supply_run_id: ${{ steps.gate-evidence.outputs.supply_run_id }}
     steps:
       - name: Check out selected tag
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -47,6 +48,7 @@ jobs:
           echo "Release tag $TAG_NAME resolves to $TAG_SHA"
 
       - name: Require successful checks for this exact tag commit
+        id: gate-evidence
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -131,6 +133,9 @@ jobs:
               json.dumps(selected, indent=2, sort_keys=True) + "\n",
               encoding="utf-8",
           )
+          supply_run = next(item for item in selected if item["name"] == "Python dependency audit and SBOM")
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+              output.write(f"supply_run_id={supply_run['run_id']}\n")
           PY
 
           echo "All mandatory checks passed for the exact version tag."
@@ -193,14 +198,13 @@ jobs:
       - name: Build wheel and source distribution
         run: python -m build --sdist --wheel --outdir dist
 
-      - name: Validate package metadata and create checksums
+      - name: Validate distribution metadata and artifact set
         shell: bash
         run: |
           set -euo pipefail
           python -m twine check --strict dist/*
           test "$(find dist -maxdepth 1 -type f -name 'voxrigor-*.whl' | wc -l)" -eq 1
           test "$(find dist -maxdepth 1 -type f -name 'voxrigor-*.tar.gz' | wc -l)" -eq 1
-          (cd dist && sha256sum voxrigor-*.whl voxrigor-*.tar.gz | tee SHA256SUMS)
 
       - name: Download successful tag-gate evidence
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -214,6 +218,7 @@ jobs:
           RELEASE_TAG: ${{ needs.verify-gates.outputs.tag_name }}
           RELEASE_SHA: ${{ needs.verify-gates.outputs.tag_sha }}
           PYTHON_VERSION: "3.13"
+          DEPENDENCY_RUN_ID: ${{ needs.verify-gates.outputs.supply_run_id }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -236,6 +241,17 @@ jobs:
                   "platform": platform.platform(),
               },
               "verified_workflows": runs,
+              "dependency_profile_evidence": {
+                  "workflow_run_id": int(os.environ["DEPENDENCY_RUN_ID"]),
+                  "archive": "VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip",
+                  "profiles": ["core", "audio", "speaker", "pad-onnx", "dev", "example-plugin"],
+                  "contains": [
+                      "CycloneDX 1.7 SBOM",
+                      "exact resolved package versions",
+                      "package license metadata",
+                      "OSV vulnerability report",
+                  ],
+              },
               "attestation": None,
               "note": (
                   "This manifest records build inputs and successful required workflow runs. "
@@ -247,6 +263,54 @@ jobs:
               encoding="utf-8",
           )
           PY
+
+      - name: Download six Python profile SBOM and audit artifacts from the verified tag run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ needs.verify-gates.outputs.supply_run_id }}
+          github-token: ${{ github.token }}
+          pattern: voxrigor-supply-chain-*-${{ needs.verify-gates.outputs.tag_sha }}
+          path: python-profile-evidence/
+
+      - name: Package dependency profile evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(find python-profile-evidence -type f -name '*-resolved-all.txt' | wc -l)" -eq 6
+          test "$(find python-profile-evidence -type f -name '*.cdx.json' | wc -l)" -eq 6
+          test "$(find python-profile-evidence -type f -name '*-licenses.json' | wc -l)" -eq 6
+          test "$(find python-profile-evidence -type f -name '*-pip-audit.json' | wc -l)" -eq 6
+          cat > python-profile-evidence/README.md <<'EOF'
+          # Python dependency evidence
+
+          This archive was collected from the tag-specific Python dependency audit workflow.
+          It contains the six installation profiles: core, audio, speaker, pad-onnx, dev and
+          example-plugin. Each profile directory contains a CycloneDX 1.7 SBOM, package
+          license metadata, exact installed-package resolution, third-party audit requirements,
+          and the machine-readable OSV report.
+
+          The resolved package list records exact versions for the scanned environment. It is
+          not, by itself, a platform-independent lockfile. The speaker profile used official
+          CPU PyTorch/TorchAudio wheels. Consult the release process and supply-chain review
+          for the remaining licensing and model/dataset restrictions.
+          EOF
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          root = Path("python-profile-evidence")
+          output = Path("dist/VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip")
+          with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
+              for item in sorted(root.rglob("*")):
+                  if item.is_file():
+                      archive.write(item, item.relative_to(root.parent))
+          PY
+
+      - name: Generate checksums for every release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum voxrigor-*.whl voxrigor-*.tar.gz VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip BUILD_PROVENANCE.json | tee SHA256SUMS)
 
       - name: Upload draft-release assets
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
