@@ -106,3 +106,19 @@ Code coverage is only one signal; it does not prove correctness or security.
 ## 5. Initial release boundary
 
 The first usable release should include FR-001 through FR-010. It should evaluate declared score/trial data and produce a reproducible report. Model inference, audio attack fixtures and target application testing are added only after their respective contracts and safety controls are implemented.
+
+## 6. Platform and isolation support boundary
+
+**Approved scope decision: 2026-12-27**
+
+VoxRigor is an open-source framework for reproducible security testing of voice-authentication systems, including speaker verification, presentation-attack detection, audio robustness and authentication-protocol security. Its core research and evaluation capabilities are not defined by the availability of a native Windows plugin sandbox.
+
+The current platform contract is:
+
+- The core Python package and non-isolated workflows are tested in CI on Ubuntu and Windows with Python 3.11, 3.12 and 3.13.
+- The experimental `voxrigor plugins run-isolated` and `run-isolated-batch` workflows are supported only on a native Linux host with rootless Podman, seccomp, cgroups v2, and a digest-pinned worker image.
+- Windows isolated-plugin execution is unsupported. The backend must continue to fail closed; it must not fall back to an ordinary subprocess or the in-process plugin loader.
+- The normal `voxrigor run --plugin-config` path executes trusted, explicitly enabled Python plugins in-process with the current user's operating-system permissions. It is not a sandbox, and permission labels do not enforce OS capabilities.
+- A native Windows isolation backend, Hyper-V guest broker and Windows-specific adversarial acceptance suite are deferred optional platform work. They are not required for Phase 7 completion or the current v1.0 reliability review. Any future Windows support requires a separately approved threat model, implementation, resource plan and live acceptance gate.
+
+This is a platform-scope decision, not a claim that Windows is secure for untrusted plugin execution. The product's security claims must describe the actual backend in use and must never imply that cross-platform core CI provides cross-platform plugin isolation.
