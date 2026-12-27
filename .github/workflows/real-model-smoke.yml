@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - phase-3-model-pipeline
+    tags: ["v*"]
     paths:
       - ".github/workflows/real-model-smoke.yml"
       - "scripts/real_model_smoke.py"
