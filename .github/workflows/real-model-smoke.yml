@@ -29,8 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.11"
           cache: pip
@@ -42,7 +42,7 @@ jobs:
         run: python -m pip install -e ".[speaker]"
       - name: Run real ECAPA checkpoint smoke test
         run: python scripts/real_model_smoke.py --model ecapa-tdnn --output smoke/ecapa.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: voxrigor-ecapa-real-model-smoke
           path: smoke/ecapa.json
@@ -52,8 +52,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.11"
           cache: pip
@@ -63,7 +63,7 @@ jobs:
           python -m pip install -e ".[pad-onnx]"
       - name: Run real AASIST-L ONNX checkpoint smoke test
         run: python scripts/real_model_smoke.py --model aasist-l-onnx --output smoke/aasist-l.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: voxrigor-aasist-l-real-model-smoke
           path: smoke/aasist-l.json
