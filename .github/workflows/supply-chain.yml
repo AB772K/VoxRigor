@@ -106,6 +106,7 @@ jobs:
           # the audit covers the patched version, including profiles whose
           # runtime extras do not otherwise depend on setuptools.
           .venv/bin/python -m pip install --upgrade "setuptools>=84.1.0"
+          .venv/bin/python -m pip check
 
       - name: Install pinned SBOM, license and vulnerability tools
         run: |
