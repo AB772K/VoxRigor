@@ -92,3 +92,14 @@ Validation still required before claiming this work complete:
 - The release-candidate Podman integration must pass and its run/artifacts must be recorded.
 - This Python SBOM workflow does not yet produce a worker-container/OS-package SBOM.
 - Exact release lockfiles, complete license review, privacy audit, package builds, release automation and independent validation remain open.
+
+
+## 6. Phase 8 privacy and data-handling review (2026-12-27)
+
+Completed a repository source and test review for local audio decoding, ECAPA/AASIST inference outputs, digital-condition generation, benchmark/report serialization, loopback protocol requests/reports and isolated-worker staging/artifact handling.
+
+The review is documented in [PRIVACY_AND_DATA_HANDLING.md](PRIVACY_AND_DATA_HANDLING.md). It records the data flow for raw recordings, embeddings, scores, hashes, pseudonymous IDs, condition WAVs, caches, protocol tokens, worker staging, diagnostics and exported plugin artifacts. It explicitly distinguishes local audio processing from explicit network fetches used for model/package/container dependencies.
+
+Regression coverage was strengthened so the inference sidecar and generated benchmark report are asserted not to contain source audio paths, the full local input directory, waveform data or embedding arrays. Existing protocol tests assert that serialized and written reports omit access tokens, fixture proofs and Authorization-header content; existing audio-condition tests assert that the condition sidecar omits original source paths and waveform data, and existing failure-path tests check temporary output cleanup.
+
+Privacy acceptance items are marked complete for the reviewed implementation and documented controls. This is an internal code-path review, not an external privacy audit or legal compliance determination. Residual limitations remain: consent/legal authority are not technically enforced; scores, IDs and hashes can remain linkable; plugin stderr is capped but not universally content-redacted; operator-selected outputs/caches persist until deleted; no automatic retention scheduler, at-rest encryption or secure-erasure feature is provided.
