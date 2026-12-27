@@ -74,7 +74,7 @@ Model files are downloaded only when a user explicitly invokes fetch or inferenc
 
 ## Safety and privacy
 
-Do not commit audio recordings, biometric embeddings, access tokens or other sensitive material to source control. Review run artifacts before sharing. Only test systems and recordings you own or are explicitly authorized to assess.
+Use recordings only with the required participant consent and authorization. Use pseudonymous trial/speaker/source IDs, keep identity mappings separate, and check model and dataset licenses. Raw audio is excluded from ordinary inference and benchmark reports, but transformed WAVs, score CSVs, hashes, plugin artifacts and diagnostic output can still be sensitive. Outputs and model caches remain on disk until you delete the configured folders; cleanup is not secure erasure and VoxRigor has no automatic retention scheduler. Do not commit recordings, embeddings, tokens or confidential evidence to source control. Read [Privacy and Data Handling](PRIVACY_AND_DATA_HANDLING.md) before using real participant data. Only test systems and recordings you own or are explicitly authorized to assess.
 
 
 ## Run model inference and produce a benchmark
