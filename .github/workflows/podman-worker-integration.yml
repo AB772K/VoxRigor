@@ -156,24 +156,22 @@ jobs:
           } > supply-chain-artifacts/container/worker-image-metadata.txt
           echo "VOXRIGOR_PODMAN_WORKER_IMAGE=$IMAGE_REF" >> "$GITHUB_ENV"
           echo "VOXRIGOR_WORKER_IMAGE_ARCHIVE=$RUNNER_TEMP/voxrigor-worker.oci.tar" >> "$GITHUB_ENV"
-          IMAGE_ID="$(podman image inspect localhost/voxrigor-worker:ci --format '{{.Id}}')"
-          IMAGE_ID="${IMAGE_ID#sha256:}"
-          [[ "$IMAGE_ID" =~ ^[0-9a-f]{64}$ ]]
-          IMAGE_REF="sha256:$IMAGE_ID"
-          podman image exists "$IMAGE_REF"
-          mkdir -p supply-chain-artifacts/container
-          podman image inspect localhost/voxrigor-worker:ci \
-            > supply-chain-artifacts/container/worker-image-inspect.json
-          {
-            echo "base_image=$BASE_IMAGE"
-            echo "image_id=$IMAGE_REF"
-            echo "image_tag=localhost/voxrigor-worker:ci"
-            echo "worker_distributions=voxrigor voxrigor-demo-voice-plugin"
-            echo "build_branch=$GITHUB_HEAD_REF"
-            echo "build_commit=$GITHUB_SHA"
-          } > supply-chain-artifacts/container/worker-image-metadata.txt
-          echo "VOXRIGOR_PODMAN_WORKER_IMAGE=$IMAGE_REF" >> "$GITHUB_ENV"
-          echo "VOXRIGOR_WORKER_IMAGE_ARCHIVE=$RUNNER_TEMP/voxrigor-worker.oci.tar" >> "$GITHUB_ENV"
+      - name: Smoke-test distroless worker runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          podman run --rm --entrypoint /usr/bin/python "$VOXRIGOR_PODMAN_WORKER_IMAGE" -c '
+          import os
+          import tempfile
+          import pydantic
+          import typer
+          import voxrigor
+          from voxrigor.plugin_worker import worker_main
+          assert os.geteuid() == 10001, f"unexpected runtime uid: {os.geteuid()}"
+          with tempfile.TemporaryFile() as stream:
+              stream.write(b"runtime-smoke")
+          print("distroless runtime imports and non-root temporary-file smoke passed")
+          '
 
       - name: Export worker image as an OCI archive
         shell: bash
