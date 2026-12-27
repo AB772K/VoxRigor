@@ -1,9 +1,11 @@
 # ADR-0001: Hyper-V-isolated Linux workers for Windows hosts
 
-- **Status:** Proposed; proof of concept required before implementation approval
-- **Date:** 2026-12-26
-- **Phase:** 7 — isolated plugin-worker backend
-- **Decision scope:** Windows-hosted execution of the existing Python plugin-worker protocol
+- **Status:** Deferred optional platform proposal; not approved for current implementation
+- **Date:** 2026-12-26 (scope reaffirmed 2026-12-27)
+- **Phase:** Future platform milestone, outside Phase 7 and the current Phase 8 release scope
+- **Decision scope:** Possible Windows-hosted execution of the existing Python plugin-worker protocol
+
+> **Deferral notice (2026-12-27):** This ADR is retained as technical research only. The approved first supported isolated-plugin scope is Linux rootless Podman. Windows isolated-plugin execution is unsupported and fail-closed. Do not provision a Hyper-V runner, implement a privileged broker, or treat this ADR as a current release blocker unless a separate future platform milestone is approved.
 
 ## Context
 
