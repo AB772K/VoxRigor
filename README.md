@@ -103,6 +103,7 @@ voxrigor research compare .\research-comparison.json --output .\runs\research-co
 - [Phase 8 acceptance gates](docs/PHASE_8_ACCEPTANCE.md)
 - [Supported environment matrix](docs/SUPPORTED_ENVIRONMENTS.md)
 - [Dependency and build inventory](docs/DEPENDENCY_INVENTORY.md)
+- [Privacy and data handling review](docs/PRIVACY_AND_DATA_HANDLING.md)
 - [Known limitations](docs/KNOWN_LIMITATIONS.md)
 - [Development roadmap](docs/ROADMAP.md)
 
