@@ -21,16 +21,19 @@ The isolated worker is built offline from a wheelhouse. Its Containerfile requir
 
 ## Automated profile coverage
 
-The `Python dependency audit and SBOM` workflow installs and scans these profiles independently on Python 3.11 / Ubuntu:
+The `Python dependency audit and SBOM` workflow installs six profiles independently on Ubuntu / Python 3.11: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`.
 
-- core;
-- audio;
-- speaker (using the official CPU PyTorch wheel index for the initial pair);
-- pad-onnx;
-- dev;
-- example-plugin.
+For each profile it:
+1. builds and installs the VoxRigor project as a regular wheel (not editable);
+2. creates a CycloneDX 1.7 JSON SBOM for the actual installed environment;
+3. exports the resolved exact versions of installed packages;
+4. excludes only the local, unpublished VoxRigor and example-plugin distributions from the third-party advisory query;
+5. audits all remaining exact third-party requirements using the OSV vulnerability service without re-resolving or changing the installed environment; and
+6. uploads the SBOM, full resolution, filtered audit input and machine-readable audit result as a CI artifact.
 
-For each profile it records a CycloneDX JSON SBOM, a machine-readable `pip-audit` report and the scanner outcome as a GitHub Actions artifact. The SBOM describes the resolved environment for that run; it should not be mistaken for a pinned release lockfile. The scanner tooling itself is pinned separately and is not included as a product dependency.
+The two project-owned distributions remain present in the SBOM. They are excluded only from the third-party advisory request because VoxRigor is not published on PyPI as a public release package. The audit is strict: any advisory result or scanner resolution failure fails the job. The audit scanner is pinned separately and is not a VoxRigor runtime dependency.
+
+The OSV service provides a different advisory query path from PyPI's JSON vulnerability data. For exact versions with local build labels (for example, official PyTorch CPU wheels), the workflow retains the installed version string and sends it to OSV unchanged. An empty report means no matching advisory was returned for the exact package/version query; it does not mean the dependency is free of defects or that every OS-level vulnerability was covered.
 
 ## Supply-chain gaps still open
 
