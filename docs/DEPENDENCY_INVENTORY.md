@@ -73,3 +73,8 @@ Do not describe the supply-chain review as a legal clearance or the image as vul
 ## Historical setuptools remediation
 
 The first Python profile scan found `setuptools 79.0.1` in all six profiles. The OSV reports identified CVE-2026-59890 (fixed upstream in 83.0.0) and GHSA-xmj3-9gf7-h52w (fixed upstream in 84.1.0). The duplicate CVE alias in pip-audit output represented one underlying CVE, not multiple distinct issues. The main project, example plugin and scanner environments now require/upgrade `setuptools>=84.1.0`; the successful follow-up profiles resolve 84.2.1. See [the upstream CVE record](https://access.redhat.com/security/cve/cve-2026-59890), [setuptools v84.1.0](https://github.com/pypa/setuptools/releases/tag/v84.1.0) and [PyPI 84.2.1](https://pypi.org/project/setuptools/84.2.1/).
+
+
+## Profile import validation
+
+The dependency workflow now also runs `scripts/validate_dependency_profile.py` in each installed profile environment. Core imports the framework and confirms optional ML frameworks are absent; audio imports NumPy/SciPy/SoundFile; speaker imports PyTorch/TorchAudio/SpeechBrain; PAD imports ONNX Runtime; development imports its test/type/lint tools; example-plugin validation checks the installed `voxrigor.plugins` entry-point metadata without importing the plugin module. The latest matrix run [#52157651761](https://github.com/AB772K/VoxRigor/actions/runs/52157651761) is still running, so this additional import/metadata evidence is not yet accepted.
