@@ -101,6 +101,12 @@ jobs:
               ;;
           esac
 
+          # GitHub-hosted virtual environments may be seeded with an older
+          # setuptools. Upgrade the bootstrap build tool in every profile so
+          # the audit covers the patched version, including profiles whose
+          # runtime extras do not otherwise depend on setuptools.
+          .venv/bin/python -m pip install --upgrade "setuptools>=84.1.0"
+
       - name: Install pinned SBOM and vulnerability tools
         run: |
           python -m pip install "pip-audit==2.10.1" "cyclonedx-bom==9.0.2"
