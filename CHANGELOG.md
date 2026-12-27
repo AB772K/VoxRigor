@@ -2,10 +2,6 @@
 
 All notable VoxRigor changes are documented here.
 
-# Changelog
-
-All notable VoxRigor changes are documented here.
-
 ## Unreleased — Phase 7 Linux-first scope completion and Phase 8 kickoff
 
 - Closed Phase 7 under the approved Linux-first isolated-plugin scope (37/37 in-scope acceptance criteria).
