@@ -20,7 +20,7 @@ The tag push triggers these validation workflows. A pull-request result on a sim
 2. Allow the tag-triggered CI, dependency/SBOM, package validation, Podman and optional real-model workflows to finish.
 3. Open Actions → **Prepare verified draft release** → Run workflow. Supply the exact tag (including its `v` prefix).
 4. The workflow checks the tag format, resolves its commit, compares the tag's PEP 440 version with `pyproject.toml`, and requires successful results from all five workflows above for that tag and SHA. If a workflow is missing, failed, still running or belongs to another commit/tag, it stops without creating a release.
-5. If gates pass, it rebuilds the wheel and source distribution, validates metadata with Twine, creates `SHA256SUMS`, and writes `BUILD_PROVENANCE.json` with tag/commit, build time, build environment and verified workflow-run references.
+5. If gates pass, it rebuilds the wheel and source distribution, downloads the six tag-specific dependency-profile artifacts (CycloneDX SBOMs, exact resolutions, license metadata and OSV results), bundles them as `VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip`, validates the distributions with Twine, creates `SHA256SUMS` covering every release asset, and writes `BUILD_PROVENANCE.json` with tag/commit, build time, build environment and verified workflow-run references.
 6. The workflow creates a **draft**, not a public release. Review the generated notes, release assets, known limitations and provenance before manually publishing it through GitHub.
 
 The workflow does not upload to PyPI or any other package index. The GitHub-hosted `GITHUB_TOKEN` is read-only in the verification/build jobs; only the final draft-creation job receives `contents: write`. No long-lived repository secret or publishing credential is configured.
@@ -30,6 +30,7 @@ The workflow does not upload to PyPI or any other package index. The GitHub-host
 The draft release assets include:
 - the wheel;
 - the source distribution;
+- the six-profile dependency evidence archive (`VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip`), containing SBOMs, exact dependency versions, license metadata and OSV audit reports;
 - `SHA256SUMS`; and
 - `BUILD_PROVENANCE.json`.
 
