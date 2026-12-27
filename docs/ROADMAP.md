@@ -1,8 +1,10 @@
 # Development Roadmap
 
-**Status:** Phase 7 — experimental plugin SDK and integrations.  
+**Status:** Phase 8 — Reliability review and stable release (in progress).  
 **Planning basis:** milestone and acceptance-gate driven; calendar estimates intentionally omitted.  
-**Current state:** Phase 1–3 and the Phase 5 local protocol/lifecycle engine are integrated into `main`. Phase 4 digital audio-condition generation and provenance are implemented; physical presentation hardware remains open. Phase 6 includes score-only cross-dataset ASV research, condition-stratified analysis, paired model comparison and nested cluster-bootstrap uncertainty, while approved representative datasets, multi-family empirical studies and justified custom-model experiments remain open. Phase 7's experimental plugin SDK, independently installable example wheel and compatibility policy are implemented. The bounded JSONL protocol, fail-closed isolation contract and experimental Linux-only rootless-Podman worker/supervisor are implemented. `voxrigor plugins run-isolated` executes one selected plugin test, and `voxrigor plugins run-isolated-batch` executes 2–16 selected tests sequentially, each through a fresh digest-pinned Linux rootless-Podman worker. Neither imports plugin code into the host or falls back in-process. Batch mode produces a parent JSON/HTML report with distinct child worker run IDs and per-test provenance links; worker failures are represented by host-created execution-error rows, later tests continue, and the command exits non-zero after writing the report. The Linux boundary has passed real rootless-Podman tests for host-file/loopback denial, cancellation, forced termination, crash/OOM, runtime loss during execution and artifact export, cleanup failures, an acknowledged-shutdown worker that does not exit, worker resource ceilings and bounded `/tmp`/`/output` storage. Staged inputs use descriptor-relative no-follow opens and are not canonicalized before the protected open. Artifacts are held in private staging until shutdown acknowledgement, zero worker exit and host-confirmed container/process/reader cleanup. The six-environment Python 3.11–3.13 Ubuntu/Windows matrix and real rootless-Podman workflow have passed for the latest merged worker changes. Windows Job Object resource controls, AppContainer profile/SID and launch-attribute helpers, native process launch, staged-runtime ACLs and a host-side supervisor exist as building blocks only. A hard per-worker open-handle ceiling, hard writable Temp/output quota and complete verified Windows worker backend remain unresolved; Windows isolated execution is intentionally fail-closed. The ordinary `voxrigor run --plugin-config` path remains in-process/unsandboxed. The new isolated batch command is a separate CLI workflow and does not change that general command. Phase 7 remains active because comprehensive recovery/adversarial acceptance and the Windows isolation gate are not complete; Phase 8 has not started. Publisher signatures are deferred for experimental plugin API 0.1 under the operator-managed distribution model and must be re-evaluated before automated distribution, automatic updates, multi-tenant execution or stable release.
+**Scope decision (2026-12-27):** Phase 7 is complete under an approved Linux-first isolated-plugin scope. Windows remains a supported CI target for the core package and non-isolated workflows, but Windows isolated-plugin execution is unsupported and fail-closed. The Windows AppContainer/Job Object and proposed Hyper-V worker paths are deferred optional platform work, not current Phase 8 release blockers.
+
+**Current state:** Phase 1–3 and the Phase 5 local protocol/lifecycle engine are integrated into `main`. Phase 4 digital audio-condition generation and provenance are implemented; physical presentation hardware remains a separately deferred extension. Phase 6 contains score-only cross-dataset ASV research, condition-stratified analysis, paired model comparison and nested cluster-bootstrap uncertainty; approved representative datasets, multi-family empirical studies and justified custom-model experiments remain research extensions. Phase 7's experimental plugin SDK, independently installable example wheel, compatibility policy, bounded JSONL protocol, fail-closed isolation contract and experimental Linux-only rootless-Podman worker/supervisor are complete for the approved scope. `voxrigor plugins run-isolated` executes one selected plugin test, and `voxrigor plugins run-isolated-batch` executes 2–16 selected tests sequentially, each through a fresh digest-pinned Linux rootless-Podman worker. Neither imports plugin code into the host or falls back in-process. Batch mode produces a parent JSON/HTML report with distinct child worker run IDs and per-test provenance links; worker failures are represented by host-created execution-error rows, later tests continue, and the command exits non-zero after writing the report. The Linux boundary has passed the documented real rootless-Podman tests for host-file/loopback denial, cancellation, forced termination, crash/OOM, runtime loss during execution and artifact export, cleanup failures, non-exiting shutdown, worker resource ceilings and bounded `/tmp`/`/output` storage. Staged inputs use descriptor-relative no-follow opens, and artifacts remain private until worker shutdown and host-confirmed cleanup. The six-environment Python 3.11–3.13 Ubuntu/Windows matrix and dedicated real rootless-Podman workflow passed for the latest merged worker changes. The Windows AppContainer/Job Object primitives remain unregistered scaffolding; Windows isolated execution is unsupported and intentionally fail-closed. The ordinary `voxrigor run --plugin-config` path remains in-process and unsandboxed. Phase 7's 37 in-scope acceptance criteria are complete; its two former Windows-only gates were explicitly moved to deferred optional platform work. Phase 8 is now active. Publisher signatures remain deferred for experimental plugin API 0.1 under the operator-managed distribution model and must be re-evaluated before automated distribution, automatic updates, multi-tenant execution or a stable plugin release.
 
 ## Phase 0 — Research, product specification and threat modeling
 
@@ -113,21 +115,30 @@ Exit gate: any proposed improvement generalizes beyond the training/development 
 
 ## Phase 7 — Plugin SDK, integrations and usability
 
-**Goal:** make third-party research extensions practical.
+**Goal:** make third-party research extensions practical with a Linux-first optional isolated worker.
+
+**Approved platform scope (2026-12-27):**
+- The framework core and non-isolated workflows are CI-tested on Ubuntu and Windows with Python 3.11–3.13.
+- Experimental isolated plugin execution is supported only on native Linux with rootless Podman, seccomp, cgroups v2 and a digest-pinned worker image.
+- Windows isolated plugin execution is unsupported and fail-closed. Windows AppContainer/Job Object prototypes and the proposed Hyper-V Linux guest are deferred to a separate optional platform milestone. They are not Phase 7 or current Phase 8 release gates.
 
 Build:
-- stable public plugin contracts;
-- plugin packaging and compatibility checks;
-- SDK examples and documentation;
-- containerized optional workers if isolation is implemented;
-- CI example and research export formats;
-- backwards-compatibility policy.
+- experimental versioned plugin contracts and strict metadata validation;
+- metadata-only plugin discovery and explicit operator allow-list;
+- independently installable SDK example and compatibility/deprecation policy;
+- bounded worker protocol, Linux rootless-Podman worker, supervisor and host-validated artifact broker;
+- single-test and sequential batch CLI workflows with execution provenance;
+- live Linux adversarial, resource-limit, artifact and failure-recovery validation;
+- CI examples and research export formats;
+- clear security boundary and platform support documentation.
 
-Exit gate: an external developer can build, install and test an example plugin using published documentation; trust and permissions are explicit.
+Exit gate: an external developer can build, install and test the example plugin using published documentation; plugin trust and permissions are explicit; the supported Linux worker has passed its documented live acceptance suite; unsupported platforms fail closed. **Status: complete for the approved Linux-first scope (37/37 in-scope acceptance criteria).**
 
-## Phase 8 — Reliability review and stable release
+## Phase 8 — Reliability review and stable release (in progress)
 
 **Goal:** release a supportable v1.0.
+
+Kickoff documents: [Phase 8 implementation plan](PHASE_8_IMPLEMENTATION.md), [Phase 8 acceptance criteria](PHASE_8_ACCEPTANCE.md), and [known limitations](KNOWN_LIMITATIONS.md).
 
 Build:
 - full regression and integration suite;

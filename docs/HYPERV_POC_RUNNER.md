@@ -2,6 +2,9 @@
 
 This page covers the first, read-only host eligibility check for [issue #64](https://github.com/AB772K/VoxRigor/issues/64). It does not install Hyper-V, change host settings, create a VM, or enable Windows plugin execution.
 
+
+> **Status: deferred optional platform work (2026-12-27).** VoxRigor's approved Phase 7 and current Phase 8 scope is Linux-first for isolated plugin execution. Windows isolated-plugin execution remains unsupported and fail-closed. Do not provision a Windows Hyper-V host or register a dedicated runner for the current release work. Keep this runbook for a separately approved future Windows platform milestone only.
+
 ## Dedicated runner
 
 Use a dedicated Windows machine or VM host that meets the Hyper-V host requirements:
@@ -48,7 +51,7 @@ A blocked result identifies one or more unmet required host prerequisites. Resol
 
 ## Explicit safety boundary
 
-The probe is read-only. It does not create VMs or disks and does not execute plugin code. A green workflow does not satisfy any of the two open Phase 7 Windows acceptance criteria. Those criteria remain open until the full backend and external adversarial acceptance suite pass on the dedicated Hyper-V host.
+The probe is read-only. It does not create VMs or disks and does not execute plugin code. A green workflow would only establish host eligibility for a future proof of concept. It does not prove that a worker is isolated or enable Windows plugin execution.
 
 ## Candidate-host checks before runner registration
 
@@ -92,5 +95,5 @@ A green result means only that the host is eligible for the next POC step. It do
 
 ## What happens after a passing host preflight
 
-The preflight artifact is the input to the engineering POC, not the finish line. The next work is to boot and attest the pinned guest, implement the narrow VM/disk lifecycle broker and run-bound Hyper-V socket service, then execute the live storage, identity, network-denial, IPC-fuzzing, concurrency and failure-recovery tests listed in [issue #64](https://github.com/AB772K/VoxRigor/issues/64). Both Phase 7 Windows acceptance items remain open until those external probes pass and their evidence is reviewed.
+If Windows isolated-plugin support is approved as a separate future platform milestone, the preflight artifact can be used to scope a new proof of concept. That work would require a pinned guest, a reviewed VM/disk lifecycle broker, run-bound Hyper-V socket service and the live storage, identity, network-denial, IPC-fuzzing, concurrency and failure-recovery tests listed in [issue #64](https://github.com/AB772K/VoxRigor/issues/64). None of this is required for the current Linux-first release review.
 
