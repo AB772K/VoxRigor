@@ -34,10 +34,12 @@ This register describes current limitations that affect installation, security c
 
 ## Data privacy and retention
 
-- Local processing is the default; VoxRigor does not require project-operated telemetry.
-- Raw audio, speaker embeddings, voiceprints, identifiers, model checkpoints and assessment artifacts may be sensitive. Users are responsible for lawful collection, informed consent, access control, storage, retention and deletion.
-- Raw audio is excluded from ordinary reports by default, but users must review staged inputs and exported artifacts before sharing them.
-- Do not place customer recordings, credentials, private biometric data or confidential assessment evidence in public issues, pull requests or public artifacts.
+- Audio/model inference paths process explicitly selected local files; checkpoint fetches, package installation and container-image retrieval are explicit network operations. The reviewed core workflows do not implement background audio capture.
+- Raw audio, derived embeddings, voiceprints, pseudonymous identifiers, score files, model checkpoints and assessment artifacts may be sensitive. Users are responsible for lawful collection, informed consent, access control, storage, retention and deletion.
+- Default inference/provenance and protocol reports omit raw waveforms, embedding arrays, full input paths, request/response bodies and authentication tokens. Digital-condition WAVs and operator-approved plugin artifacts can still contain audio or other sensitive data and must be protected.
+- Isolated-worker plugin stderr is bounded to 16 KiB but is not universally content-redacted. Do not print secrets, real identities, audio samples or private paths from plugin code; inspect diagnostics and artifacts before sharing.
+- Outputs and model caches persist in operator-selected locations until deleted. Temporary-directory cleanup is best-effort and is not secure erasure. VoxRigor does not currently provide at-rest encryption, an automatic retention scheduler or a secure-delete function.
+- Do not place customer recordings, credentials, private biometric data or confidential assessment evidence in public issues, pull requests or public artifacts. See [Privacy and Data Handling](PRIVACY_AND_DATA_HANDLING.md) for the reviewed data-flow inventory and deletion guidance.
 
 ## Release and supply chain
 
