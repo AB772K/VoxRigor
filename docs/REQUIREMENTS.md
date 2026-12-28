@@ -93,7 +93,7 @@ A requirement is not complete when code merely runs. It is complete when its acc
 These are engineering targets, not promises of defect-free software:
 
 1. All required CI jobs pass on every release candidate.
-2. Core business logic has at least 90% line coverage as a starting quality gate; scope enforcement, credential redaction and result-status logic receive explicit branch-focused tests.
+2. Core business logic has at least 90% line coverage as a starting quality gate, measured on the canonical Ubuntu CI matrix (Python 3.11–3.13). The metric covers supported core logic, including the Linux-only rootless-Podman worker. Windows jobs still run the full test suite and retain the project-wide 85% combined branch-aware coverage floor; the 90% core metric is not applied on Windows because the Linux worker cannot execute there. Scope enforcement, credential redaction and result-status logic receive explicit branch-focused tests.
 3. Metric outputs match known fixtures/reference implementations within documented numerical tolerances.
 4. Same deterministic CPU run, same inputs and same declared software stack reproduce identical sample accounting and metrics within tolerance.
 5. Invalid, missing or malformed inputs produce explicit validation or execution errors, never a success status.
