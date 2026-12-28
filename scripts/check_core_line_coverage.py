@@ -73,7 +73,10 @@ def main(argv: list[str]) -> int:
     total_statements = sum(item[1] for item in selected)
     covered_statements = sum(item[2] for item in selected)
     if total_statements == 0:
-        print("No core business-logic source files were found in the coverage report.", file=sys.stderr)
+        print(
+            "No core business-logic source files were found in the coverage report.",
+            file=sys.stderr,
+        )
         return 2
 
     percent = covered_statements * 100.0 / total_statements
