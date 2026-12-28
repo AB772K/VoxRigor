@@ -19,6 +19,7 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 ## Dependency, security and licensing review
 
 - [x] Inventory direct and resolved transitive Python dependencies for the core package, each optional extra, the example plugin and the development profile; see six-profile run [#52158823202](https://github.com/AB772K/VoxRigor/actions/runs/52158823202).
+- [ ] Commit and validate exact-version reference locks for the six canonical Ubuntu/Python 3.11 profiles. The lock files and exact-resolution workflow are implemented on the current Phase 8 branch; mark complete only after the new six-profile SBOM/OSV run succeeds. Scope is a reference version lock, not a wheel-hash or universal cross-platform lock.
 - [x] Inventory the worker image's OS packages and exact base/image digests from the retained OCI-image SBOM, Syft inventory and APK package listing in artifact `17993959540`.
 - [x] Produce and review CycloneDX 1.7 SBOMs for all six Python profiles; retain their artifacts from [run #52156231906](https://github.com/AB772K/VoxRigor/actions/runs/52156231906).
 - [x] Produce and review CycloneDX, SPDX and Syft SBOMs for the exact worker image; scan it with Grype and retain all-severity results in artifact `17993959540`.
@@ -47,7 +48,7 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Implement a manually dispatched, draft-only release workflow that requires five successful tag-specific workflows (core CI, six-profile SBOM/OSV, package validation, live Podman and real-model smoke) before rebuilding assets; only the draft-creation job receives `contents: write`. See [draft-release.yml](../.github/workflows/draft-release.yml) and [Release Process](RELEASE_PROCESS.md). A first tag-based end-to-end execution remains pending.
 - [x] Refuse to build release assets when the PEP 440 tag version differs from `pyproject.toml`.
 - [x] Define release provenance metadata, SHA-256 asset checksums, semantic version/pre-release tagging, and rollback/retraction policy in [Release Process](RELEASE_PROCESS.md). The provenance manifest is not a cryptographic attestation.
-- [x] Bundle all six tag-specific Python dependency profiles' SBOMs, exact resolutions, package-license metadata and OSV reports into the draft release assets, with SHA-256 checksums.
+- [x] Bundle all six tag-specific Python dependency profiles' SBOMs, exact resolutions, package-license metadata, OSV reports and the six committed Ubuntu/Python 3.11 reference locks into the draft release assets, with SHA-256 checksums.
 - [x] Draft release notes include links to the known-limitations register and release process; publishing remains a manual maintainer action.
 
 ## Documentation and independent validation
