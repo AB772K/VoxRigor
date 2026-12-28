@@ -266,3 +266,15 @@ PR #77 completed the committed reference-lock workflow. All six reference locks 
 All four validation workflows passed on the same PR head: six-platform CI [#52287713506](https://github.com/AB772K/VoxRigor/actions/runs/52287713506), wheel/sdist build plus 12 fresh-install combinations [#52287713482](https://github.com/AB772K/VoxRigor/actions/runs/52287713482), and live rootless-Podman image/scan/boundary validation [#52287713494](https://github.com/AB772K/VoxRigor/actions/runs/52287713494), in addition to the dependency audit. Ubuntu/Python 3.11–3.13 each passed the 90% core line-coverage threshold. Python 3.11 measured 90.44% (5,134/5,677 lines across 44 modules) and the standard whole-project combined coverage was 86.26%; its suite reported 730 passed and 25 skipped. The added lock parser now lives in `src/voxrigor/dependency_lock.py`, with its CLI wrapper in `scripts/validate_dependency_lock.py` and direct unit tests.
 
 Phase 8 remains active solely for release-governance and human-review gates: exact license/redistribution approval, the `refs/tags/v*` tag ruleset, independent security/reproducibility review, final v1.0-scope acceptance, and the first immutable tag-based validation followed by a manual draft-release dispatch. The project has not published stable v1.0 and has not started Phase 9.
+
+## 17. Authoritative post-merge main verification (2026-12-28)
+
+The merged `main` head is `93fe4d96ea329824ad25804ba1c72b712f05eecf`. All four push-triggered validation workflows completed successfully against this exact SHA:
+- [Core CI #52289100364](https://github.com/AB772K/VoxRigor/actions/runs/52289100364) — all six Ubuntu/Windows × Python 3.11–3.13 jobs.
+- [Dependency SBOM/OSV #52289100496](https://github.com/AB772K/VoxRigor/actions/runs/52289100496) — all six locked profiles.
+- [Package build/install #52289100358](https://github.com/AB772K/VoxRigor/actions/runs/52289100358) — wheel and source distribution validation.
+- [Linux rootless-Podman integration #52289100375](https://github.com/AB772K/VoxRigor/actions/runs/52289100375) — live worker boundary and cleanup validation.
+
+The merged Ubuntu/Python 3.11 run measured 90.44% core business-logic line coverage (5,134/5,677 executable lines across 44 modules); the Ubuntu/Python 3.11–3.13 jobs all passed the 90% threshold. The lock audit revalidated the six exact-version Ubuntu/Python 3.11 reference profiles on the merge commit.
+
+These green workflows close the current automated post-merge validation work only. Phase 8 remains open for human license/redistribution review, the `refs/tags/v*` ruleset, independent security/reproducibility review, final v1.0-scope acceptance and the first authorized immutable tag validation followed by draft-release inspection. PyPI publication remains out of scope. Do not start Phase 9 or create a release tag before those gates are closed.
