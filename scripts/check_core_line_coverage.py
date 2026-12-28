@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 MINIMUM_PERCENT = 90.0
@@ -47,7 +47,7 @@ def main(argv: list[str]) -> int:
         return 2
 
     try:
-        report: dict[str, Any] = json.loads(PurePosixPath(argv[1]).read_text(encoding="utf-8"))
+        report: dict[str, Any] = json.loads(Path(argv[1]).read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         print(f"Could not read coverage JSON: {exc}", file=sys.stderr)
         return 2
