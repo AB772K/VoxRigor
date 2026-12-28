@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from scripts.validate_dependency_lock import read_exact_pins
+from voxrigor.dependency_lock import read_exact_distribution_pins
 
 
 def test_read_exact_pins_ignores_comments_and_normalizes_package_names(tmp_path: Path) -> None:
@@ -13,7 +13,7 @@ def test_read_exact_pins_ignores_comments_and_normalizes_package_names(tmp_path:
         encoding="utf-8",
     )
 
-    pins = read_exact_pins(path)
+    pins = read_exact_distribution_pins(path)
 
     assert pins == {
         "pyyaml": ("PyYAML", "6.0.5"),
@@ -35,7 +35,7 @@ def test_read_exact_pins_rejects_non_exact_requirements(tmp_path: Path, line: st
     path.write_text(line + "\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="exact name==version pin"):
-        read_exact_pins(path)
+        read_exact_distribution_pins(path)
 
 
 def test_read_exact_pins_rejects_duplicate_normalized_names(tmp_path: Path) -> None:
@@ -43,7 +43,7 @@ def test_read_exact_pins_rejects_duplicate_normalized_names(tmp_path: Path) -> N
     path.write_text("typing_extensions==4.16.0\ntyping-extensions==4.16.0\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="duplicate normalized package name"):
-        read_exact_pins(path)
+        read_exact_distribution_pins(path)
 
 
 def test_read_exact_pins_rejects_empty_lock(tmp_path: Path) -> None:
@@ -51,4 +51,4 @@ def test_read_exact_pins_rejects_empty_lock(tmp_path: Path) -> None:
     path.write_text("# empty lock\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="no package pins found"):
-        read_exact_pins(path)
+        read_exact_distribution_pins(path)
