@@ -246,3 +246,14 @@ The register is an evidence index and human-review checklist only. The exact whe
 - PyPI/package-index publication remains intentionally deferred. The existing automation is draft-only and does not publish packages.
 
 Phase 8 remains active until the applicable exit gates are closed. No Phase 9 implementation is started while the stable-release phase remains incomplete.
+
+
+## 15. Audited dependency reference locks (2026-12-28)
+
+Six exact-version third-party reference locks are added under `requirements/locks/ubuntu-py311` for `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. The initial versions derive from the successful profile resolutions retained in [run #52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431). The lock files omit first-party VoxRigor distributions because the tag-specific workflow builds those wheels from the exact source checkout and installs them separately with `--no-deps`.
+
+The supply-chain workflow now installs the locked third-party versions without re-resolving dependencies, installs the first-party wheels, runs `pip check`, validates profile imports/entry-point metadata and runs `scripts/validate_dependency_lock.py` to compare every installed third-party package name/version with the committed lock before generating SBOM, license and OSV evidence. A missing package, unexpected package, unpinned entry or version mismatch fails the job. The speaker profile uses the exact CPU-only PyTorch/TorchAudio versions from the official CPU index.
+
+These are reference version locks for Ubuntu Linux x86_64 / CPython 3.11. They are not wheel-hash locks and do not force identical transitive resolutions on Windows, macOS, Python 3.12 or Python 3.13. Those environments remain covered by the full CI/package-install compatibility matrix. The tag-specific draft-release evidence archive includes the six locks with the exact per-tag SBOM/resolution/license/OSV outputs. The scope and update procedure are documented in [requirements/locks/README.md](../requirements/locks/README.md).
+
+The new lock-validation acceptance item remains open until the updated six-profile workflow has passed on this branch.
