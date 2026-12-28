@@ -69,6 +69,7 @@ jobs:
                   id: .id,
                   html_url: .html_url,
                   head_sha: .head_sha,
+                  head_branch: .head_branch,
                   created_at: .created_at,
                   run_number: .run_number,
                   run_attempt: .run_attempt
