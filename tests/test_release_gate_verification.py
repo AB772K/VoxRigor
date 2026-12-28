@@ -159,3 +159,11 @@ def test_malformed_run_evidence_is_rejected(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "Invalid JSON" in result.stderr
+
+
+def test_workflow_projects_branch_identity_for_the_verifier() -> None:
+    workflow = SCRIPT.parents[1] / ".github" / "workflows" / "draft-release.yml"
+    source = workflow.read_text(encoding="utf-8")
+
+    assert "head_branch: .head_branch" in source
+    assert "scripts/verify_release_gate_runs.py" in source
