@@ -36,9 +36,7 @@ def is_core_business_module(source_path: str) -> bool:
     filename = path.name
     if filename == "__main__.py" or filename == "cli.py" or filename.endswith("_cli.py"):
         return False
-    if "plugin_worker" in path.parts and filename.startswith("windows_"):
-        return False
-    return True
+    return not ("plugin_worker" in path.parts and filename.startswith("windows_"))
 
 
 def main(argv: list[str]) -> int:
