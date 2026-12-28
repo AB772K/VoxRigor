@@ -188,12 +188,14 @@ jobs:
                   "workflow_run_id": int(os.environ["DEPENDENCY_RUN_ID"]),
                   "archive": "VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip",
                   "profiles": ["core", "audio", "speaker", "pad-onnx", "dev", "example-plugin"],
+                  "license_materials_archive": "THIRD_PARTY_LICENSE_MATERIALS.zip",
                   "contains": [
                       "CycloneDX 1.7 SBOM",
                       "exact resolved package versions",
                       "package license metadata",
                       "OSV vulnerability report",
                       "committed Ubuntu/Python 3.11 reference version locks for all six profiles",
+                  "embedded third-party license-like files and per-file SHA-256 capture indexes for all six profiles",
                   ],
                   "lock_scope": (
                       "Ubuntu Linux x86_64 / CPython 3.11 reference locks; "
@@ -228,9 +230,27 @@ jobs:
           test "$(find python-profile-evidence -type f -name '*.cdx.json' | wc -l)" -eq 6
           test "$(find python-profile-evidence -type f -name '*-licenses.json' | wc -l)" -eq 6
           test "$(find python-profile-evidence -type f -name '*-pip-audit.json' | wc -l)" -eq 6
+          test "$(find python-profile-evidence -type f -path '*/third-party-license-materials/index.json' | wc -l)" -eq 6
           mkdir -p python-profile-evidence/committed-locks/ubuntu-py311
           cp requirements/locks/ubuntu-py311/*.txt python-profile-evidence/committed-locks/ubuntu-py311/
           test "$(find python-profile-evidence/committed-locks/ubuntu-py311 -maxdepth 1 -type f -name '*.txt' | wc -l)" -eq 6
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          root = Path("python-profile-evidence")
+          indexes = sorted(root.rglob("third-party-license-materials/index.json"))
+          if len(indexes) != 6:
+              raise SystemExit(
+                  f"Expected six per-profile third-party license indexes, found {len(indexes)}"
+              )
+          output = Path("dist/THIRD_PARTY_LICENSE_MATERIALS.zip")
+          with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
+              for item in sorted(root.rglob("*")):
+                  if item.is_file() and "third-party-license-materials" in item.parts:
+                      archive.write(item, item.relative_to(root))
+          print(f"Packaged {len(indexes)} profile license indexes into {output}")
+          PY
           cat > python-profile-evidence/README.md <<'EOF'
           # Python dependency evidence
 
@@ -238,7 +258,12 @@ jobs:
           It contains the six installation profiles: core, audio, speaker, pad-onnx, dev and
           example-plugin. Each profile directory contains a CycloneDX 1.7 SBOM, package
           license metadata, exact installed-package resolution, third-party audit requirements,
-          and the machine-readable OSV report.
+          the machine-readable OSV report, and a third-party-license-materials directory.
+          Each profile's license-material directory contains the license-like files embedded in
+          its installed distributions and an index.json with package versions and SHA-256 hashes.
+          These files are a capture aid, not legal clearance or proof that all native-component
+          notices have been collected. A separate THIRD_PARTY_LICENSE_MATERIALS.zip is included
+          for easier human review.
 
           The `committed-locks/ubuntu-py311` directory contains the six exact-version reference
           locks used by the workflow. They target Ubuntu Linux x86_64 / CPython 3.11 and were
@@ -266,7 +291,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          (cd dist && sha256sum voxrigor-*.whl voxrigor-*.tar.gz VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip BUILD_PROVENANCE.json | tee SHA256SUMS)
+          (cd dist && sha256sum voxrigor-*.whl voxrigor-*.tar.gz VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip THIRD_PARTY_LICENSE_MATERIALS.zip BUILD_PROVENANCE.json | tee SHA256SUMS)
 
       - name: Upload draft-release assets
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
