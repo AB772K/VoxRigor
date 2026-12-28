@@ -59,7 +59,7 @@ jobs:
       - name: Test
         run: pytest -vv --cov=voxrigor --cov-report=term-missing
       - name: Export line coverage JSON
-        if: always()
+        if: success()
         run: coverage json --output-file=coverage.json
       - name: Enforce 90% core business-logic line coverage
         run: python scripts/check_core_line_coverage.py coverage.json
