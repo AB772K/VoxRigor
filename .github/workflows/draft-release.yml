@@ -69,78 +69,19 @@ jobs:
                   id: .id,
                   html_url: .html_url,
                   head_sha: .head_sha,
+                  head_branch: .head_branch,
                   created_at: .created_at,
                   run_number: .run_number,
                   run_attempt: .run_attempt
                 }' \
             > tag-runs.ndjson
 
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          required = {
-              "CI",
-              "Python dependency audit and SBOM",
-              "Build and validate Python distributions",
-              "Linux rootless Podman worker integration",
-              "Optional real-model smoke tests",
-          }
-          tag = os.environ["TAG_NAME"]
-          sha = os.environ["TAG_SHA"]
-          runs = [
-              json.loads(line)
-              for line in Path("tag-runs.ndjson").read_text(encoding="utf-8").splitlines()
-              if line.strip()
-          ]
-
-          selected = []
-          for workflow in sorted(required):
-              candidates = [
-                  run for run in runs
-                  if run["name"] == workflow
-                  and run["event"] == "push"
-                  and run["head_branch"] == tag
-                  and run["head_sha"] == sha
-              ]
-              if not candidates:
-                  raise SystemExit(
-                      f"No tag-specific validation run exists for {workflow} ({tag}, {sha})"
-                  )
-              latest = max(
-                  candidates,
-                  key=lambda run: (
-                      run.get("created_at", ""),
-                      int(run.get("run_number") or 0),
-                      int(run.get("run_attempt") or 0),
-                  ),
-              )
-              if latest["status"] != "completed" or latest["conclusion"] != "success":
-                  raise SystemExit(
-                      f"Latest run for {workflow} is {latest['status']}/{latest['conclusion']}; "
-                      "refusing to create a draft release."
-                  )
-              selected.append({
-                  "name": workflow,
-                  "run_id": int(latest["id"]),
-                  "url": latest["html_url"],
-                  "head_sha": latest["head_sha"],
-                  "created_at": latest.get("created_at"),
-                  "run_attempt": latest.get("run_attempt"),
-              })
-              print(f"Verified latest run: {workflow} #{latest['id']}")
-
-          Path("required-check-runs.json").write_text(
-              json.dumps(selected, indent=2, sort_keys=True) + "\n",
-              encoding="utf-8",
-          )
-          supply_run = next(item for item in selected if item["name"] == "Python dependency audit and SBOM")
-          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-              output.write(f"supply_run_id={supply_run['run_id']}\n")
-          PY
-
-          echo "All mandatory checks passed for the exact version tag."
+          python scripts/verify_release_gate_runs.py \
+            --tag "$TAG_NAME" \
+            --sha "$TAG_SHA" \
+            --runs tag-runs.ndjson \
+            --output required-check-runs.json \
+            --github-output "$GITHUB_OUTPUT"
 
       - name: Upload tag gate evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

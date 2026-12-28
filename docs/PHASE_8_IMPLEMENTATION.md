@@ -234,7 +234,7 @@ On PR #74 [CI run #52284716626](https://github.com/AB772K/VoxRigor/actions/runs/
 
 PR #75 [CI run #52284870134](https://github.com/AB772K/VoxRigor/actions/runs/52284870134) passed all six Ubuntu/Windows × Python 3.11–3.13 jobs and merged the new [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md). It inventories 71 unique Python distributions from 176 profile-to-distribution records across the six dependency profiles, preserves the package-license metadata and identifies higher-priority review subjects, including NumPy/SciPy bundled native libraries, PyTorch's composite license expression, MPL/composite-license packages, optional models/checkpoints, datasets and the worker base image.
 
-The register is an evidence index and human-review checklist only. The exact wheel/source/native-library/model/checkpoint/dataset/base-image license texts and redistribution obligations still require human review. The Phase 8 acceptance item remains unchecked until a reviewer, revisions, notice obligations and approval decision are recorded.
+The register remains the item-level evidence index. A reviewer-prepared assessment received on 2026-12-29 gives **conditional approval** for Apache-2.0 in principle for original VoxRigor materials; the full memorandum is recorded in [LICENSE_REVIEW_2026-12-29.md](LICENSE_REVIEW_2026-12-29.md). It does not verify or authorize redistribution of the exact third-party wheels/native components, model checkpoints, datasets, third-party plugins or worker-image OS packages. The supplied copy did not identify the reviewer or exact artifact revisions, and those details are not inferred. The acceptance item therefore remains unchecked pending resolution of the individual conditions.
 
 ### Current remaining Phase 8 gates
 
@@ -287,3 +287,14 @@ PR #78 was merged as `455c1826303ebff750092ceccf053cab845751ff`, changing only f
 The six-profile SBOM/OSV validation was not repeated for this documentation-only update; the latest exact lock audit remains [run #52289100496](https://github.com/AB772K/VoxRigor/actions/runs/52289100496) on the unchanged implementation/dependency baseline.
 
 These automated checks do not close the human gates. Phase 8 remains open for license/redistribution review, the `refs/tags/v*` ruleset, independent security/reproducibility review, final v1.0-scope acceptance and the first authorized immutable tag validation followed by draft-release inspection. PyPI publication remains deferred. Do not start Phase 9 or create a release tag before those gates are closed.
+
+
+## 19. Release-gate verifier hardening and conditional licensing assessment (2026-12-29)
+
+Review of the draft-release workflow found that its GitHub API projection omitted `head_branch`, although the downstream selection logic required that field. The workflow could therefore stop with a missing-key error before evaluating otherwise successful tag-specific runs.
+
+The verification logic is now isolated in `scripts/verify_release_gate_runs.py`. The workflow explicitly includes `head_branch` in its evidence projection and calls the helper to select the latest completed run for each of the five required workflows. Selection requires all of the following to match: workflow name, `push` event, exact tag branch and exact tag commit SHA. A newer failed or in-progress run is not masked by an earlier success. The helper writes the selected evidence JSON and the dependency-audit run ID used to collect the release SBOM artifacts.
+
+Regression tests exercise successful selection, missing branch identity, wrong tag/SHA/event, a latest failed run, malformed evidence and the workflow's explicit branch-field projection. Pull-request CI is the execution gate for these changes; the result is not claimed here before the workflow completes.
+
+The licensing assessment received on this date is conditional, not a final release clearance. The exact third-party verification and redistribution conditions remain outstanding. No release tag or public release is authorized by this documentation or workflow change.
