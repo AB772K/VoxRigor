@@ -50,9 +50,7 @@ def test_write_report_removes_partial_directory_after_render_failure(
 
 
 @pytest.mark.parametrize("contents", [None, "{not-json"])
-def test_load_report_wraps_missing_or_invalid_files(
-    tmp_path: Path, contents: str | None
-) -> None:
+def test_load_report_wraps_missing_or_invalid_files(tmp_path: Path, contents: str | None) -> None:
     path = tmp_path / "report.json"
     if contents is not None:
         path.write_text(contents, encoding="utf-8")
