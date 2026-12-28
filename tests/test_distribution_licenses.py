@@ -4,7 +4,7 @@ import csv
 import json
 from pathlib import Path
 
-from scripts.collect_distribution_licenses import collect_distribution_license_material
+from voxrigor.license_material import collect_distribution_license_material
 
 
 def _write_distribution(
