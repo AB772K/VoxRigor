@@ -9,6 +9,8 @@ on:
       - "src/**"
       - "scripts/validate_dependency_profile.py"
       - "scripts/validate_dependency_lock.py"
+      - "scripts/collect_distribution_licenses.py"
+      - "scripts/collect_distribution_licenses.py"
       - "requirements/locks/**"
       - "examples/plugins/demo-voice/**"
       - ".github/workflows/supply-chain.yml"
@@ -134,6 +136,17 @@ jobs:
             --output-file "supply-chain-artifacts/voxrigor-${{ matrix.profile }}-licenses.json"
           python -m json.tool \
             "supply-chain-artifacts/voxrigor-${{ matrix.profile }}-licenses.json" \
+            > /dev/null
+
+      - name: Capture embedded third-party license materials
+        shell: bash
+        run: |
+          set -euo pipefail
+          .venv/bin/python scripts/collect_distribution_licenses.py \
+            --profile "${{ matrix.profile }}" \
+            --output-dir "supply-chain-artifacts/third-party-license-materials"
+          python -m json.tool \
+            "supply-chain-artifacts/third-party-license-materials/index.json" \
             > /dev/null
 
       - name: Export exact third-party dependency set
