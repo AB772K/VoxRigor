@@ -252,7 +252,12 @@ jobs:
                       "exact resolved package versions",
                       "package license metadata",
                       "OSV vulnerability report",
+                      "committed Ubuntu/Python 3.11 reference version locks for all six profiles",
                   ],
+                  "lock_scope": (
+                      "Ubuntu Linux x86_64 / CPython 3.11 reference locks; "
+                      "version pins, not wheel-hash locks or universal cross-platform locks"
+                  ),
               },
               "attestation": None,
               "note": (
@@ -282,6 +287,9 @@ jobs:
           test "$(find python-profile-evidence -type f -name '*.cdx.json' | wc -l)" -eq 6
           test "$(find python-profile-evidence -type f -name '*-licenses.json' | wc -l)" -eq 6
           test "$(find python-profile-evidence -type f -name '*-pip-audit.json' | wc -l)" -eq 6
+          mkdir -p python-profile-evidence/committed-locks/ubuntu-py311
+          cp requirements/locks/ubuntu-py311/*.txt python-profile-evidence/committed-locks/ubuntu-py311/
+          test "$(find python-profile-evidence/committed-locks/ubuntu-py311 -maxdepth 1 -type f -name '*.txt' | wc -l)" -eq 6
           cat > python-profile-evidence/README.md <<'EOF'
           # Python dependency evidence
 
@@ -291,10 +299,15 @@ jobs:
           license metadata, exact installed-package resolution, third-party audit requirements,
           and the machine-readable OSV report.
 
-          The resolved package list records exact versions for the scanned environment. It is
-          not, by itself, a platform-independent lockfile. The speaker profile used official
-          CPU PyTorch/TorchAudio wheels. Consult the release process and supply-chain review
-          for the remaining licensing and model/dataset restrictions.
+          The `committed-locks/ubuntu-py311` directory contains the six exact-version reference
+          locks used by the workflow. They target Ubuntu Linux x86_64 / CPython 3.11 and were
+          checked against the complete installed third-party version set before the SBOM/OSV
+          scan. They are version locks, not wheel-hash locks or universal Windows/macOS and
+          Python 3.12/3.13 locks. The wider OS/Python matrix independently tests compatibility.
+          The speaker profile uses the official CPU-only PyTorch/TorchAudio wheels.
+
+          Consult the release process and supply-chain review for the remaining licensing,
+          model/checkpoint, dataset and redistribution restrictions.
           EOF
           python - <<'PY'
           from pathlib import Path

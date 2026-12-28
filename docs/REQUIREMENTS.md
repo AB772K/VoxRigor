@@ -50,7 +50,7 @@ A requirement is not complete when code merely runs. It is complete when its acc
 - Network access MUST be disabled unless a target adapter and scope explicitly enable it.
 - Plugin loading MUST be explicit and documented. Python in-process plugins are arbitrary code; they are not sandboxed.
 - Untrusted model checkpoints MUST NOT be loaded automatically. Checkpoint provenance, hashes, formats and upstream security advisories MUST be checked. Prefer safer model formats where available; `weights_only=True` alone must not be treated as a universal security guarantee.
-- Dependency versions MUST be pinned for reproducible releases, scanned and updated through reviewed changes.
+- The canonical release-audit dependency profiles MUST use committed exact-version locks, be scanned, and be updated through reviewed changes. Other supported OS/Python combinations MUST be exercised in compatibility CI; each additional independent release target requires its own reviewed resolution lock.
 
 ### NFR-PRIV — Privacy
 

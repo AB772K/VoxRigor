@@ -246,3 +246,23 @@ The register is an evidence index and human-review checklist only. The exact whe
 - PyPI/package-index publication remains intentionally deferred. The existing automation is draft-only and does not publish packages.
 
 Phase 8 remains active until the applicable exit gates are closed. No Phase 9 implementation is started while the stable-release phase remains incomplete.
+
+
+## 15. Audited dependency reference locks (2026-12-28)
+
+Six exact-version third-party reference locks are added under `requirements/locks/ubuntu-py311` for `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. The initial versions derive from the successful profile resolutions retained in [run #52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431). The lock files omit first-party VoxRigor distributions because the tag-specific workflow builds those wheels from the exact source checkout and installs them separately with `--no-deps`.
+
+The supply-chain workflow now installs the locked third-party versions without re-resolving dependencies, installs the first-party wheels, runs `pip check`, validates profile imports/entry-point metadata and runs `scripts/validate_dependency_lock.py` to compare every installed third-party package name/version with the committed lock before generating SBOM, license and OSV evidence. A missing package, unexpected package, unpinned entry or version mismatch fails the job. The speaker profile uses the exact CPU-only PyTorch/TorchAudio versions from the official CPU index.
+
+These are reference version locks for Ubuntu Linux x86_64 / CPython 3.11. They are not wheel-hash locks and do not force identical transitive resolutions on Windows, macOS, Python 3.12 or Python 3.13. Those environments remain covered by the full CI/package-install compatibility matrix. The tag-specific draft-release evidence archive includes the six locks with the exact per-tag SBOM/resolution/license/OSV outputs. The scope and update procedure are documented in [requirements/locks/README.md](../requirements/locks/README.md).
+
+The lock-validation acceptance item passed in [six-profile dependency SBOM/OSV run #52287713529](https://github.com/AB772K/VoxRigor/actions/runs/52287713529); all six exact lock comparisons and OSV scans succeeded. The same PR passed [six-environment CI #52287713506](https://github.com/AB772K/VoxRigor/actions/runs/52287713506), [package validation #52287713482](https://github.com/AB772K/VoxRigor/actions/runs/52287713482) and [live Podman integration #52287713494](https://github.com/AB772K/VoxRigor/actions/runs/52287713494).
+
+
+## 16. Locked profile validation and release-candidate checks (2026-12-28)
+
+PR #77 completed the committed reference-lock workflow. All six reference locks matched the exact third-party resolution in [run #52287713529](https://github.com/AB772K/VoxRigor/actions/runs/52287713529): core 14 packages, audio 19, PAD/ONNX 36, example plugin 14, dev 36 and speaker 50. Each job generated its CycloneDX SBOM and license report; all six OSV audits returned no known vulnerability for the exact queried versions. This is time-scoped scanner evidence, not a guarantee against future advisories.
+
+All four validation workflows passed on the same PR head: six-platform CI [#52287713506](https://github.com/AB772K/VoxRigor/actions/runs/52287713506), wheel/sdist build plus 12 fresh-install combinations [#52287713482](https://github.com/AB772K/VoxRigor/actions/runs/52287713482), and live rootless-Podman image/scan/boundary validation [#52287713494](https://github.com/AB772K/VoxRigor/actions/runs/52287713494), in addition to the dependency audit. Ubuntu/Python 3.11–3.13 each passed the 90% core line-coverage threshold. Python 3.11 measured 90.44% (5,134/5,677 lines across 44 modules) and the standard whole-project combined coverage was 86.26%; its suite reported 730 passed and 25 skipped. The added lock parser now lives in `src/voxrigor/dependency_lock.py`, with its CLI wrapper in `scripts/validate_dependency_lock.py` and direct unit tests.
+
+Phase 8 remains active solely for release-governance and human-review gates: exact license/redistribution approval, the `refs/tags/v*` tag ruleset, independent security/reproducibility review, final v1.0-scope acceptance, and the first immutable tag-based validation followed by a manual draft-release dispatch. The project has not published stable v1.0 and has not started Phase 9.
