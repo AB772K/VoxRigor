@@ -23,7 +23,9 @@ def read_run_records(path: Path) -> list[dict[str, Any]]:
         try:
             record = json.loads(line)
         except json.JSONDecodeError as exc:
-            raise ValueError(f"Invalid JSON in workflow-run evidence line {line_number}: {exc}") from exc
+            raise ValueError(
+                f"Invalid JSON in workflow-run evidence line {line_number}: {exc}"
+            ) from exc
         if not isinstance(record, dict):
             raise ValueError(f"Workflow-run evidence line {line_number} must be a JSON object.")
         records.append(record)
@@ -103,8 +105,12 @@ def main() -> int:
     )
     parser.add_argument("--tag", required=True, help="Exact version tag, including leading v.")
     parser.add_argument("--sha", required=True, help="Exact 40-character tag commit SHA.")
-    parser.add_argument("--runs", type=Path, required=True, help="NDJSON workflow-run evidence file.")
-    parser.add_argument("--output", type=Path, required=True, help="Path for selected run evidence JSON.")
+    parser.add_argument(
+        "--runs", type=Path, required=True, help="NDJSON workflow-run evidence file."
+    )
+    parser.add_argument(
+        "--output", type=Path, required=True, help="Path for selected run evidence JSON."
+    )
     parser.add_argument(
         "--github-output",
         type=Path,
@@ -116,7 +122,9 @@ def main() -> int:
     if not args.tag.startswith("v"):
         print("Release tag must begin with 'v'.", file=sys.stderr)
         return 2
-    if len(args.sha) != 40 or any(character not in "0123456789abcdef" for character in args.sha.lower()):
+    if len(args.sha) != 40 or any(
+        character not in "0123456789abcdef" for character in args.sha.lower()
+    ):
         print("Release commit SHA must be exactly 40 hexadecimal characters.", file=sys.stderr)
         return 2
 
