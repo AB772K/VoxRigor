@@ -311,3 +311,12 @@ Both fresh push-triggered checks passed on that exact commit:
 The release-gate helper and its regression tests are therefore merged and validated. This does not mean the draft-release process itself has been executed: no version tag has been created, the repository tag ruleset is still unconfigured, and the first tag-specific five-workflow validation plus manual draft-release inspection remain pending.
 
 The conditional licensing assessment is recorded in [LICENSE_REVIEW_2026-12-29.md](LICENSE_REVIEW_2026-12-29.md). Its unresolved third-party verification conditions remain open. Independent security/reproducibility review and explicit v1.0 scope acceptance are also still required. Phase 8 remains active; Phase 9 has not started.
+
+
+## 21. Distribution-embedded license material capture (2026-12-29)
+
+The licensing assessment recommends consolidating upstream notices. To make the remaining human review more evidence-based, this follow-up adds `scripts/collect_distribution_licenses.py`. It inspects the installed Python environment for each locked dependency profile, captures license-like files inside the distribution file lists, and writes a per-profile manifest containing distribution identity, version, license metadata, source/archive paths, sizes and SHA-256 values. It explicitly records distributions where no matching license file was captured instead of treating that absence as approval.
+
+The six-profile supply-chain workflow is extended to retain the capture folder with each profile artifact. The draft-release builder is extended to require six per-profile indexes and package the captured materials as `THIRD_PARTY_LICENSE_MATERIALS.zip`, with the archive included in `SHA256SUMS` and the provenance manifest. The original six-profile evidence archive will also retain these files.
+
+This is an evidence-collection improvement only. It does not establish completeness for native-library notices, source distributions, pretrained models, datasets, plugins or the worker image, and it does not grant redistribution rights. Keep the human licensing gate open until the exact outputs are reviewed and the conditional assessment's outstanding conditions are resolved.
