@@ -28,15 +28,19 @@ class OnnxSession:
         run_result: list[np.ndarray] | None = None,
         run_error: Exception | None = None,
     ) -> None:
-        self.inputs = inputs if inputs is not None else [
-            SimpleNamespace(name="wav", type="tensor(float)", shape=["batch", 64600])
-        ]
-        self.outputs = outputs if outputs is not None else [
-            SimpleNamespace(name="logits", type="tensor(float)", shape=["batch", 2])
-        ]
-        self.run_result = run_result if run_result is not None else [
-            np.asarray([[0.2, 1.5]], dtype=np.float32)
-        ]
+        self.inputs = (
+            inputs
+            if inputs is not None
+            else [SimpleNamespace(name="wav", type="tensor(float)", shape=["batch", 64600])]
+        )
+        self.outputs = (
+            outputs
+            if outputs is not None
+            else [SimpleNamespace(name="logits", type="tensor(float)", shape=["batch", 2])]
+        )
+        self.run_result = (
+            run_result if run_result is not None else [np.asarray([[0.2, 1.5]], dtype=np.float32)]
+        )
         self.run_error = run_error
         self.run_calls = 0
 
@@ -289,18 +293,30 @@ def test_aasist_load_reports_missing_onnx_runtime(
     ("inputs", "outputs", "message"),
     [
         ([], [SimpleNamespace(name="out", type="tensor(float)", shape=[1, 2])], "one input"),
-        ([SimpleNamespace(name="wav", type="tensor(double)", shape=[1, 64600])],
-         [SimpleNamespace(name="out", type="tensor(float)", shape=[1, 2])], "float32"),
-        ([SimpleNamespace(name="wav", type="tensor(float)", shape=[1, 100])],
-         [SimpleNamespace(name="out", type="tensor(float)", shape=[1, 2])], "shape"),
+        (
+            [SimpleNamespace(name="wav", type="tensor(double)", shape=[1, 64600])],
+            [SimpleNamespace(name="out", type="tensor(float)", shape=[1, 2])],
+            "float32",
+        ),
+        (
+            [SimpleNamespace(name="wav", type="tensor(float)", shape=[1, 100])],
+            [SimpleNamespace(name="out", type="tensor(float)", shape=[1, 2])],
+            "shape",
+        ),
         ([SimpleNamespace(name="wav", type="tensor(float)", shape=[1, 64600])], [], "one input"),
-        ([SimpleNamespace(name="wav", type="tensor(float)", shape=[1, 64600])],
-         [SimpleNamespace(name="out", type="tensor(float)", shape=[1, 1])], "exactly one"),
-        ([SimpleNamespace(name="wav", type="tensor(float)", shape=[1, 64600])],
-         [
-             SimpleNamespace(name="one", type="tensor(float)", shape=[1, 2]),
-             SimpleNamespace(name="two", type="tensor(float)", shape=[1, 2]),
-         ], "exactly one"),
+        (
+            [SimpleNamespace(name="wav", type="tensor(float)", shape=[1, 64600])],
+            [SimpleNamespace(name="out", type="tensor(float)", shape=[1, 1])],
+            "exactly one",
+        ),
+        (
+            [SimpleNamespace(name="wav", type="tensor(float)", shape=[1, 64600])],
+            [
+                SimpleNamespace(name="one", type="tensor(float)", shape=[1, 2]),
+                SimpleNamespace(name="two", type="tensor(float)", shape=[1, 2]),
+            ],
+            "exactly one",
+        ),
     ],
 )
 def test_aasist_load_rejects_invalid_graph_metadata(
