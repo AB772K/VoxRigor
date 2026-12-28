@@ -1,7 +1,7 @@
 # Dependency and Build Inventory
 
 **Reviewed:** 2026-12-27  
-**Status:** Six Python profiles scanned; worker-image inventory and Grype triage recorded. Full license clearance and release lockfiles remain open.
+**Status:** Six Python profiles scanned; worker-image inventory and Grype triage recorded. The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) consolidates 71 unique Python distributions from 176 profile entries. Full human license clearance and release lockfiles remain open.
 
 This document records declared dependencies and the concrete package profiles used for Phase 8. It is not a lockfile. The project currently declares version ranges in `pyproject.toml`; pip may resolve different transitive versions over time and across Python/platform markers.
 
