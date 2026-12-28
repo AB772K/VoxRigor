@@ -1,11 +1,16 @@
 # Third-party license and redistribution review register
 
-**Inventory date:** 2026-12-28  
+**Inventory date:** 2026-12-29  
 **Initial inventory evidence:** [Python dependency audit and SBOM run #52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431)  
 **Latest locked-profile verification:** [six-profile dependency SBOM/OSV run #52289100496](https://github.com/AB772K/VoxRigor/actions/runs/52289100496), on implementation/dependency baseline `93fe4d96ea329824ad25804ba1c72b712f05eecf`.  
-**Status:** Inventory captured; human license and redistribution review remains **pending**.
+**Conditional human assessment:** [Copyright, Licensing and Redistribution Review (2026-12-29)](LICENSE_REVIEW_2026-12-29.md).  
+**Status:** Conditional assessment received; item-level third-party verification and redistribution review remain **open**.
 
 ## Purpose and limits
+
+A reviewer-prepared assessment was supplied to the project owner on 2026-12-29. It found Apache-2.0 appropriate for VoxRigor's original project materials and gave **conditional approval** for the intended distribution model. The report expressly leaves dependency notices, native components, optional model artifacts, datasets, third-party plugins and worker-image licensing for item-level verification. See the [recorded assessment](LICENSE_REVIEW_2026-12-29.md). The copy received did not identify the reviewer by name or qualifications, or enumerate the exact artifact revisions inspected; those details are not inferred here. This report is not blanket permission to redistribute third-party materials.
+
+
 
 This register summarizes the `pip-licenses` metadata collected from six isolated installation profiles: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. The artifacts contain 176 profile-to-distribution records covering 71 unique distributions. Versions and license metadata below describe those exact CI environments at scan time.
 
@@ -105,7 +110,7 @@ The six CycloneDX SBOMs, exact resolutions, `pip-licenses` JSON and OSV reports 
 
 ## Review record
 
-No legal or redistribution approval is recorded here. A human reviewer should record:
+A conditional assessment is now recorded in [LICENSE_REVIEW_2026-12-29.md](LICENSE_REVIEW_2026-12-29.md). It supports Apache-2.0 in principle for original VoxRigor materials, but it does not close the third-party conditions listed above. The supplied copy did not include the reviewer's identity, qualifications or exact artifact revisions, and this register does not invent those details. For each item, retain:
 - reviewer and review date;
 - exact package/wheel/source/checkpoint/image revision reviewed;
 - license text and notice locations;
@@ -114,4 +119,4 @@ No legal or redistribution approval is recorded here. A human reviewer should re
 - any incompatibility, exception or permission request; and
 - approval decision and evidence link.
 
-Keep the Phase 8 acceptance item for human license/redistribution review unchecked until this record contains an actual review and resolution. The machine-generated inventory is a preparation aid, not a substitute for that review.
+Keep the Phase 8 acceptance item unchecked until the remaining third-party conditions have been checked against the exact materials and the required notices, permissions and source obligations are documented. The conditional assessment is meaningful review evidence, but it is not unconditional legal advice or complete redistribution clearance.
