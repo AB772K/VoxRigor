@@ -16,7 +16,6 @@ from voxrigor.benchmarking.dataset import (
 from voxrigor.benchmarking.errors import DatasetManifestError, ScoreFileError
 from voxrigor.benchmarking.models import ScoreProducer
 
-
 VALID_CSV = (
     "trial_id,label,score,split\n"
     "d1,target,0.9,dev\n"
@@ -207,6 +206,4 @@ def test_score_producer_rejects_unsafe_condition_provenance_paths(path: str) -> 
 
 def test_score_producer_requires_condition_provenance_file_and_hash_together() -> None:
     with pytest.raises(ValueError, match="must be provided together"):
-        ScoreProducer.model_validate(
-            valid_producer(condition_provenance_sha256="d" * 64)
-        )
+        ScoreProducer.model_validate(valid_producer(condition_provenance_sha256="d" * 64))
