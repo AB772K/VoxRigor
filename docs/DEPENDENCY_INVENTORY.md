@@ -3,7 +3,7 @@
 **Reviewed:** 2026-12-27  
 **Status:** Six Python profiles scanned; worker-image inventory and Grype triage recorded. Full license clearance and release lockfiles remain open.
 
-This document records declared dependencies and the concrete package profiles used for Phase 8. It is not a lockfile. The project currently declares version ranges in `pyproject.toml`; pip may resolve different transitive versions over time and across Python/platform markers.
+This document records declared dependencies and the concrete package profiles used for Phase 8. The project declares compatibility ranges in `pyproject.toml`; the six audited Ubuntu/Python 3.11 reference profiles are version-pinned separately in [`requirements/locks/ubuntu-py311`](../requirements/locks/ubuntu-py311). Those locks do not claim to freeze every OS/Python combination in the support matrix.
 
 ## Python package dependencies
 
@@ -42,6 +42,14 @@ Syft `1.58.0` produced CycloneDX 1.7, SPDX JSON and Syft JSON. Grype `0.124.0` s
 The report contains 10 matches, all against the Python `3.13.18` binary: 7 Medium, 2 Low and 1 Negligible. No High or Critical findings were returned, so the workflow's `--fail-on high` threshold passed. No Alpine APK package was reported as vulnerable in this scan. The ten Python matches and their experimental-worker risk disposition are documented in [SUPPLY_CHAIN_REVIEW.md](SUPPLY_CHAIN_REVIEW.md). This is not a statement that the image is vulnerability-free.
 
 The image is non-root (`10001:10001`), read-only at its root filesystem, has no network interface/egress, drops all Linux capabilities, uses no-new-privileges, and receives bounded `/tmp` and `/output` tmpfs mounts. Those settings reduce the applicability and impact of the network-client findings; they do not patch CPython or make the image appropriate for production multi-tenant workloads.
+
+## Committed reference version locks
+
+The repository commits six third-party version locks under `requirements/locks/ubuntu-py311`: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. They were derived from the exact profile resolutions retained by [run #52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431), targeting Ubuntu Linux x86_64 / CPython 3.11.
+
+The supply-chain workflow installs each third-party package at the locked version, installs first-party wheels built from the checkout with `--no-deps`, runs `pip check`, validates the selected profile and compares the complete installed third-party version set with the corresponding committed lock before generating SBOM/license/OSV evidence. The speaker profile installs the exact CPU-only PyTorch/TorchAudio pair from the official PyTorch CPU index.
+
+These are exact-version reference locks, not artifact-hash locks and not universal Windows/macOS or Python 3.12/3.13 locks. Those other supported environments remain covered by the full test and package-install matrix, which validates compatibility rather than forcing identical transitive resolutions. See [the lockfile scope and update procedure](../requirements/locks/README.md).
 
 ## Automated Python profile coverage
 
