@@ -1,7 +1,7 @@
 # Phase 8 Supply-Chain Review
 
 **Review date:** 2026-12-27  
-**Status:** Python dependency audits and image SBOM scans complete; worker findings triaged for the experimental scope. Legal license clearance, lockfiles and independent release review remain open.
+**Status:** Python dependency audits and image SBOM scans complete; worker findings triaged for the experimental scope. The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) now consolidates 71 unique Python distributions and review prompts. Legal license clearance, lockfiles and independent release review remain open.
 
 ## Scope and evidence
 
@@ -60,7 +60,7 @@ This risk disposition does **not** authorize a production multi-tenant sandbox c
 
 ## Package-license report review
 
-The `pip-licenses` reports provide package license metadata, not legal clearance. The optional audio profiles report NumPy and SciPy under BSD-family upstream licenses. NumPy wheel notices identify bundled or dynamically linked OpenBLAS (BSD-3-Clause), LAPACK (BSD-3-Clause-Open-MPI), libgfortran (GPL-3.0-or-later with GCC Runtime Library Exception 3.1) and libquadmath (LGPL-2.1-or-later). PyTorch metadata includes Apache-2.0, Apache-2.0 with LLVM exception, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT and Zlib; TorchAudio reports BSD.
+The `pip-licenses` reports provide package license metadata, not legal clearance. The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) preserves the exact profile versions and maps the outstanding human review areas; it does not approve redistribution. The optional audio profiles report NumPy and SciPy under BSD-family upstream licenses. NumPy wheel notices identify bundled or dynamically linked OpenBLAS (BSD-3-Clause), LAPACK (BSD-3-Clause-Open-MPI), libgfortran (GPL-3.0-or-later with GCC Runtime Library Exception 3.1) and libquadmath (LGPL-2.1-or-later). PyTorch metadata includes Apache-2.0, Apache-2.0 with LLVM exception, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT and Zlib; TorchAudio reports BSD.
 
 Source documentation records SpeechBrain ECAPA-TDNN and AASIST-L ONNX model license metadata, immutable model revisions and checkpoint hashes. Model weights are not bundled in VoxRigor. A human still needs to check exact upstream license files/notices, transitive package terms, native-library redistribution conditions, model/checkpoint commercial-use and redistribution terms, dataset permissions, and the base-image/OS-package license set. Metadata scanners cannot determine legal compatibility or replace counsel.
 

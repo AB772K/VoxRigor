@@ -203,7 +203,7 @@ The release workflow now packages all six tag-specific Python dependency profile
 The release gate now explicitly requires tag-push event runs (`event == push`) for all five required workflows, in addition to matching tag ref name and exact commit SHA. Pull-request, manual and unrelated branch runs cannot satisfy the tag gate.
 
 
-## 13. Current main-branch status (2026-12-28)
+## 13. Main-branch status before PRs #74 and #75 (2026-12-28)
 
 Phase 8 remains active. PR #72 was merged to `main` as commit `5e5cf3d43b920c7e0bd277b51b4fc75d92114e53`. Current main-branch validation is green:
 - Core CI: [#52160217464](https://github.com/AB772K/VoxRigor/actions/runs/52160217464).
@@ -220,3 +220,29 @@ The current remaining gates are:
 - The first authorized version-tag validation run followed by a manual draft-release dispatch.
 
 The project has deliberately deferred PyPI/package-index publishing. The release workflow remains draft-only, and no stable release is created by this phase until all applicable acceptance gates pass. Do not start Phase 9 while these Phase 8 exit gates remain open.
+
+
+## 14. Coverage gate and license-review register (2026-12-28)
+
+### Core business-logic coverage
+
+PR #74 added `scripts/check_core_line_coverage.py`, a dedicated line-only coverage gate for supported core business logic. It runs on the canonical Ubuntu matrix for Python 3.11, 3.12 and 3.13. CLI entry-point wrappers and the unregistered, fail-closed Windows isolation prototypes are excluded from this *core logic* metric; all source remains in the ordinary project-wide test/coverage report. The existing 85% combined branch-aware project coverage floor is unchanged and continues to run across Ubuntu and Windows.
+
+On PR #74 [CI run #52284716626](https://github.com/AB772K/VoxRigor/actions/runs/52284716626), all six Ubuntu/Windows × Python 3.11–3.13 jobs passed. The three Ubuntu reports each measured 90.40% (5,111/5,654 executable lines across 43 modules). Each Ubuntu run reported 723 passed, 25 skipped and 14 warnings; the existing whole-repository combined coverage result was 86.21–86.22%. Windows jobs passed the full suite and project-wide coverage floor. This platform split reflects the supported product boundary: the experimental isolated worker is Linux-only, and Windows isolation remains unsupported and fail-closed.
+
+### License inventory and human review boundary
+
+PR #75 [CI run #52284870134](https://github.com/AB772K/VoxRigor/actions/runs/52284870134) passed all six Ubuntu/Windows × Python 3.11–3.13 jobs and merged the new [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md). It inventories 71 unique Python distributions from 176 profile-to-distribution records across the six dependency profiles, preserves the package-license metadata and identifies higher-priority review subjects, including NumPy/SciPy bundled native libraries, PyTorch's composite license expression, MPL/composite-license packages, optional models/checkpoints, datasets and the worker base image.
+
+The register is an evidence index and human-review checklist only. The exact wheel/source/native-library/model/checkpoint/dataset/base-image license texts and redistribution obligations still require human review. The Phase 8 acceptance item remains unchecked until a reviewer, revisions, notice obligations and approval decision are recorded.
+
+### Current remaining Phase 8 gates
+
+- Complete human license and redistribution approval using the new register.
+- Configure and verify a repository ruleset protecting `refs/tags/v*`; no ruleset was present in the December 28 review.
+- Obtain independent security/reproducibility review and record findings/resolutions.
+- Confirm all requirements applicable to the declared v1.0 scope pass and public claims remain within tested limits.
+- Run the five tag-specific validation workflows on an authorized immutable pre-release tag, then dispatch and inspect the draft-release workflow.
+- PyPI/package-index publication remains intentionally deferred. The existing automation is draft-only and does not publish packages.
+
+Phase 8 remains active until the applicable exit gates are closed. No Phase 9 implementation is started while the stable-release phase remains incomplete.
