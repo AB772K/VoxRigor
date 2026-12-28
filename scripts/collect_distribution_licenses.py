@@ -68,7 +68,7 @@ def _distribution_record(
         key=lambda item: str(item).casefold(),
     )
     base = site_packages.resolve()
-        package_root = (
+    package_root = (
         output_dir / "licenses" / _safe_component(normalized_name) / _safe_component(version)
     )
 
