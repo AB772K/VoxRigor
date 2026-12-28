@@ -1,9 +1,9 @@
 # Dependency and Build Inventory
 
 **Reviewed:** 2026-12-27  
-**Status:** Six Python profiles scanned; worker-image inventory and Grype triage recorded. The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) consolidates 71 unique Python distributions from 176 profile entries. Full human license clearance and release lockfiles remain open.
+**Status:** Six Python profiles scanned; worker-image inventory and Grype triage recorded. Six canonical Ubuntu/Python 3.11 reference version locks are committed. The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) consolidates 71 unique Python distributions from 176 profile entries. Full human license clearance remains open.
 
-This document records declared dependencies and the concrete package profiles used for Phase 8. It is not a lockfile. The project currently declares version ranges in `pyproject.toml`; pip may resolve different transitive versions over time and across Python/platform markers.
+This document records declared dependencies and the concrete package profiles used for Phase 8. The project declares compatibility ranges in `pyproject.toml`; the six audited Ubuntu/Python 3.11 reference profiles are version-pinned separately in [`requirements/locks/ubuntu-py311`](../requirements/locks/ubuntu-py311). Those locks do not claim to freeze every OS/Python combination in the support matrix.
 
 ## Python package dependencies
 
@@ -43,6 +43,14 @@ The report contains 10 matches, all against the Python `3.13.18` binary: 7 Mediu
 
 The image is non-root (`10001:10001`), read-only at its root filesystem, has no network interface/egress, drops all Linux capabilities, uses no-new-privileges, and receives bounded `/tmp` and `/output` tmpfs mounts. Those settings reduce the applicability and impact of the network-client findings; they do not patch CPython or make the image appropriate for production multi-tenant workloads.
 
+## Committed reference version locks
+
+The repository commits six third-party version locks under `requirements/locks/ubuntu-py311`: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. They were derived from the exact profile resolutions retained by [run #52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431), targeting Ubuntu Linux x86_64 / CPython 3.11.
+
+The supply-chain workflow installs each third-party package at the locked version, installs first-party wheels built from the checkout with `--no-deps`, runs `pip check`, validates the selected profile and compares the complete installed third-party version set with the corresponding committed lock before generating SBOM/license/OSV evidence. The speaker profile installs the exact CPU-only PyTorch/TorchAudio pair from the official PyTorch CPU index.
+
+These are exact-version reference locks, not artifact-hash locks and not universal Windows/macOS or Python 3.12/3.13 locks. Those other supported environments remain covered by the full test and package-install matrix, which validates compatibility rather than forcing identical transitive resolutions. See [the lock scope and update procedure](../requirements/locks/README.md).
+
 ## Automated Python profile coverage
 
 The `Python dependency audit and SBOM` workflow installs six profiles independently on Ubuntu / Python 3.11: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`.
@@ -62,7 +70,7 @@ The optional speaker profile resolved the official CPU wheels `torch 2.16.0+cpu`
 
 ## Supply-chain gaps still open
 
-- No committed lockfile freezes every direct and transitive dependency for every release profile.
+- The committed locks cover the six canonical Ubuntu/Python 3.11 audit profiles; other supported OS/Python combinations are tested for compatibility but do not share identical transitive dependency pins. The locks pin package versions, not artifact hashes.
 - Human review of exact package license texts, bundled native-library notices, model/checkpoint terms, dataset terms, base-image license and redistribution conditions is not complete.
 - The worker image's Grype output has been triaged for the experimental, network-disabled worker scope; the remaining CPython standard-library matches are documented residual risks, not remediated code.
 - GitHub Actions workflow permissions and first-party action references are reviewed and use full SHAs; that does not replace source/input review of every action.
