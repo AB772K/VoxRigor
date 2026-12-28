@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+
 from voxrigor.dependency_lock import read_exact_distribution_pins
 
 
