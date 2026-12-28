@@ -1,7 +1,8 @@
 # Third-party license and redistribution review register
 
-**Inventory date:** 2026-12-27  
-**Evidence:** [Python dependency audit and SBOM run #52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431)  
+**Inventory date:** 2026-12-28  
+**Initial inventory evidence:** [Python dependency audit and SBOM run #52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431)  
+**Latest locked-profile verification:** [six-profile dependency SBOM/OSV run #52289100496](https://github.com/AB772K/VoxRigor/actions/runs/52289100496), on implementation/dependency baseline `93fe4d96ea329824ad25804ba1c72b712f05eecf`.  
 **Status:** Inventory captured; human license and redistribution review remains **pending**.
 
 ## Purpose and limits
@@ -10,7 +11,7 @@ This register summarizes the `pip-licenses` metadata collected from six isolated
 
 The metadata is not a substitute for reading the license text actually shipped with each wheel or source distribution. License names may be non-SPDX labels, composite expressions or full license text. They do not establish that all bundled native libraries, notices, model weights, datasets or redistribution conditions have been identified. No item in this document should be read as legal clearance.
 
-The six CycloneDX SBOMs, exact resolutions, `pip-licenses` JSON and OSV reports are retained by the linked workflow. The scan returned no OSV advisory for the exact third-party versions queried at that time; this is not a guarantee against vulnerabilities discovered later.
+The six CycloneDX SBOMs, exact resolutions, `pip-licenses` JSON and OSV reports are retained by the linked workflows. The later locked-profile verification confirmed the committed six reference locks against the exact installed third-party package sets; it did not provide legal review or redistribution approval. The scan returned no OSV advisory for the exact third-party versions queried at that time; this is not a guarantee against vulnerabilities discovered later.
 
 ## Python distribution inventory
 
