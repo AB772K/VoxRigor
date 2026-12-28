@@ -1,7 +1,7 @@
 # Phase 8 Supply-Chain Review
 
 **Review date:** 2026-12-27  
-**Status:** Python dependency audits and image SBOM scans complete; worker findings triaged for the experimental scope. The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) now consolidates 71 unique Python distributions and review prompts. Legal license clearance, lockfiles and independent release review remain open.
+**Status:** Python dependency audits and image SBOM scans complete; worker findings triaged for the experimental scope. Six exact-version reference locks now cover the canonical Ubuntu/Python 3.11 profile matrix. The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) consolidates 71 unique Python distributions and review prompts. Human legal license clearance and independent release review remain open.
 
 ## Scope and evidence
 
@@ -58,6 +58,10 @@ The following findings were reviewed against the described standard-library beha
 
 This risk disposition does **not** authorize a production multi-tenant sandbox claim, internet-enabled worker, relaxed permissions, Windows isolated execution or general security certification. If the worker boundary changes, or a fixed supported CPython 3.13 security release becomes available, repeat the image build, SBOM, full-severity Grype review and all live Podman tests before accepting the changed image. Do not suppress these CVEs from the report.
 
+## Committed dependency reference locks
+
+The six canonical Ubuntu/Python 3.11 dependency profiles are version-pinned in [`requirements/locks/ubuntu-py311`](../requirements/locks/ubuntu-py311). The supply-chain workflow installs the locked third-party versions, installs project-built wheels separately, runs `pip check`, and compares the exact installed third-party version set against the lock before generating the SBOM and OSV report. This is a reproducible reference resolution for the audit runner, not a universal Windows/macOS or Python 3.12/3.13 lock, and it does not pin wheel hashes. The full supported-environment matrix remains the cross-platform compatibility check. See [the lock scope and update procedure](../requirements/locks/README.md).
+
 ## Package-license report review
 
 The `pip-licenses` reports provide package license metadata, not legal clearance. The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) preserves the exact profile versions and maps the outstanding human review areas; it does not approve redistribution. The optional audio profiles report NumPy and SciPy under BSD-family upstream licenses. NumPy wheel notices identify bundled or dynamically linked OpenBLAS (BSD-3-Clause), LAPACK (BSD-3-Clause-Open-MPI), libgfortran (GPL-3.0-or-later with GCC Runtime Library Exception 3.1) and libquadmath (LGPL-2.1-or-later). PyTorch metadata includes Apache-2.0, Apache-2.0 with LLVM exception, BSD-2-Clause, BSD-3-Clause, BSL-1.0, ISC, MIT and Zlib; TorchAudio reports BSD.
@@ -74,4 +78,4 @@ Source documentation records SpeechBrain ECAPA-TDNN and AASIST-L ONNX model lice
 
 ## Current release decision
 
-Phase 8 is still in progress. Do not publish or tag stable v1.0 until the exact license/redistribution review, reproducible dependency lockfiles or an explicitly reviewed resolution strategy, release automation, artifact provenance/checksums/rollback procedures, documentation consistency review and independent security/reproducibility review are completed. The experimental worker's documented risk disposition must not be generalized into a production sandbox claim.
+Phase 8 is still in progress. The six audited reference profiles now have committed exact-version locks, but those locks do not claim identical dependency closure on every supported OS/Python combination. Do not publish or tag stable v1.0 until the exact license/redistribution review, tag protection, first tag-specific draft execution and independent security/reproducibility review are complete. The experimental worker's documented risk disposition must not be generalized into a production sandbox claim.
