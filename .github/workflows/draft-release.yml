@@ -195,7 +195,7 @@ jobs:
                       "package license metadata",
                       "OSV vulnerability report",
                       "committed Ubuntu/Python 3.11 reference version locks for all six profiles",
-                  "embedded third-party license-like files and per-file SHA-256 capture indexes for all six profiles",
+                      "embedded third-party license-like files and per-file SHA-256 capture indexes for all six profiles",
                   ],
                   "lock_scope": (
                       "Ubuntu Linux x86_64 / CPython 3.11 reference locks; "
