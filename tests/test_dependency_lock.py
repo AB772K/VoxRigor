@@ -9,10 +9,7 @@ from scripts.validate_dependency_lock import read_exact_pins
 def test_read_exact_pins_ignores_comments_and_normalizes_package_names(tmp_path: Path) -> None:
     path = tmp_path / "lock.txt"
     path.write_text(
-        "# reference lock\n"
-        "\n"
-        "PyYAML==6.0.5\n"
-        "typing_extensions==4.16.0\n",
+        "# reference lock\n\nPyYAML==6.0.5\ntyping_extensions==4.16.0\n",
         encoding="utf-8",
     )
 
