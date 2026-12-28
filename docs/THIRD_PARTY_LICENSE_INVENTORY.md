@@ -1,0 +1,116 @@
+# Third-party license and redistribution review register
+
+**Inventory date:** 2026-12-27  
+**Evidence:** [Python dependency audit and SBOM run #52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431)  
+**Status:** Inventory captured; human license and redistribution review remains **pending**.
+
+## Purpose and limits
+
+This register summarizes the `pip-licenses` metadata collected from six isolated installation profiles: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. The artifacts contain 176 profile-to-distribution records covering 71 unique distributions. Versions and license metadata below describe those exact CI environments at scan time.
+
+The metadata is not a substitute for reading the license text actually shipped with each wheel or source distribution. License names may be non-SPDX labels, composite expressions or full license text. They do not establish that all bundled native libraries, notices, model weights, datasets or redistribution conditions have been identified. No item in this document should be read as legal clearance.
+
+The six CycloneDX SBOMs, exact resolutions, `pip-licenses` JSON and OSV reports are retained by the linked workflow. The scan returned no OSV advisory for the exact third-party versions queried at that time; this is not a guarantee against vulnerabilities discovered later.
+
+## Python distribution inventory
+
+| Distribution | Resolved version(s) | License metadata reported by pip-licenses | Profiles |
+|---|---|---|---|
+| annotated-doc | 0.0.7 | MIT | audio, core, dev, example-plugin, pad-onnx, speaker |
+| annotated-types | 0.8.0 | MIT | audio, core, dev, example-plugin, pad-onnx, speaker |
+| anyio | 4.16.0 | MIT | pad-onnx, speaker |
+| attrs | 26.1.0 | MIT | dev |
+| certifi | 2026.11.20 | MPL-2.0; Mozilla Public License 2.0 (MPL 2.0) | pad-onnx, speaker |
+| cffi | 2.1.1 | MIT-0 | audio, dev, pad-onnx, speaker |
+| charset-normalizer | 3.5.3 | MIT | speaker |
+| click | 8.5.1 | BSD-3-Clause | pad-onnx, speaker |
+| cloudpickle | 3.1.3 | BSD-3-Clause | speaker |
+| coverage | 7.18.1 | Apache-2.0 | dev |
+| filelock | 4.6.1; 4.7.0 | MIT | pad-onnx, speaker |
+| flatbuffers | 26.12.11 | Apache 2.0 | pad-onnx |
+| fsspec | 2026.9.0 | BSD-3-Clause | pad-onnx, speaker |
+| h11 | 0.16.0 | MIT; MIT License | pad-onnx, speaker |
+| hf-xet | 1.8.2 | Apache-2.0 | pad-onnx, speaker |
+| httpcore | 1.0.9 | BSD-3-Clause | pad-onnx, speaker |
+| httpx | 0.29.0 | BSD-3-Clause | pad-onnx, speaker |
+| huggingface_hub | 1.33.0 | Apache Software License; Apache-2.0 | pad-onnx, speaker |
+| HyperPyYAML | 1.2.3 | Apache Software License | speaker |
+| idna | 3.22 | BSD-3-Clause | pad-onnx, speaker |
+| iniconfig | 2.3.1 | MIT | dev |
+| Jinja2 | 3.1.6 | BSD License | speaker |
+| joblib | 1.6.0 | BSD-3-Clause | speaker |
+| jsonschema | 4.26.0 | MIT | dev |
+| jsonschema-specifications | 2025.9.1 | MIT | dev |
+| librt | 0.17.0 | MIT | dev |
+| markdown-it-py | 4.4.0 | MIT License | audio, core, dev, example-plugin, pad-onnx, speaker |
+| MarkupSafe | 3.0.3 | BSD-3-Clause | speaker |
+| mdurl | 0.1.2 | MIT License | audio, core, dev, example-plugin, pad-onnx, speaker |
+| mpmath | 1.3.0 | BSD; BSD License | speaker |
+| mypy | 1.20.2 | MIT | dev |
+| mypy_extensions | 1.2.0 | MIT | dev |
+| networkx | 3.6.1 | BSD-3-Clause | speaker |
+| numpy | 2.3.5 | BSD License (full notice and bundled-component text are present in the metadata) | audio, dev, pad-onnx, speaker |
+| onnxruntime | 1.32.0 | MIT License | pad-onnx |
+| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | dev, pad-onnx, speaker |
+| pathspec | 1.1.1 | Mozilla Public License 2.0 (MPL 2.0) | dev |
+| pip | 26.3.1 | MIT | audio, core, dev, example-plugin, pad-onnx, speaker |
+| pluggy | 1.7.0 | MIT; MIT License | dev |
+| protobuf | 7.37.1 | BSD-3-Clause | pad-onnx |
+| pycparser | 3.12 | BSD-3-Clause | audio, dev, pad-onnx, speaker |
+| pydantic | 2.14.4 | MIT | audio, core, dev, example-plugin, pad-onnx, speaker |
+| pydantic_core | 2.50.5 | MIT | audio, core, dev, example-plugin, pad-onnx, speaker |
+| Pygments | 2.21.1 | BSD-2-Clause | audio, core, dev, example-plugin, pad-onnx, speaker |
+| pytest | 9.2.0 | MIT | dev |
+| pytest-cov | 7.1.0 | MIT | dev |
+| PyYAML | 6.0.5 | MIT; MIT License | pad-onnx, speaker |
+| referencing | 0.37.0 | MIT | dev |
+| requests | 2.34.2 | Apache Software License; Apache-2.0 | speaker |
+| rich | 15.0.0 | MIT; MIT License | audio, core, dev, example-plugin, pad-onnx, speaker |
+| rpds-py | 2026.9.1 | MIT | dev |
+| ruamel.yaml | 0.18.17 | MIT; MIT License | speaker |
+| ruamel.yaml.clib | 0.2.15 | MIT; MIT License | speaker |
+| ruff | 0.17.8 | MIT | dev |
+| scipy | 1.17.1 | BSD License (full notice and bundled-component text are present in the metadata) | audio, dev, pad-onnx, speaker |
+| sentencepiece | 0.2.3 | Apache-2.0 | speaker |
+| setuptools | 84.2.1 | MIT | audio, core, dev, example-plugin, pad-onnx, speaker |
+| shellingham | 1.5.4 | ISC License; ISC License (ISCL) | audio, core, dev, example-plugin, pad-onnx, speaker |
+| soundfile | 0.14.0 | BSD 3-Clause License; BSD License | audio, dev, pad-onnx, speaker |
+| speechbrain | 1.1.2 | Apache Software License; Apache-2.0 | speaker |
+| sympy | 1.14.0 | BSD; BSD License | speaker |
+| torch | 2.16.0+cpu | Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib | speaker |
+| torchaudio | 2.11.1+cpu | BSD License | speaker |
+| tqdm | 4.70.2 | MPL-2.0 AND MIT | pad-onnx, speaker |
+| typer | 0.30.1 | MIT | audio, core, dev, example-plugin, pad-onnx, speaker |
+| typing-inspection | 0.4.5 | MIT | audio, core, dev, example-plugin, pad-onnx, speaker |
+| typing_extensions | 4.16.0 | PSF-2.0 | audio, core, dev, example-plugin, pad-onnx, speaker |
+| urllib3 | 2.8.1 | MIT | speaker |
+| voxrigor | 0.2.0.dev0 | Apache-2.0 (first-party project distribution) | audio, core, dev, example-plugin, pad-onnx, speaker |
+| voxrigor-demo-voice-plugin | 0.1.0 | Apache-2.0 (first-party example distribution) | example-plugin |
+| wheel | 0.48.0 | MIT | dev |
+
+## Priority human review items
+
+| Area | Evidence captured | Required human review | Status |
+|---|---|---|---|
+| All Python distributions | Exact versions, CycloneDX components, resolved package lists and package-license metadata for six profiles | Compare package metadata with the exact license files and copyright notices shipped in each wheel/sdist; verify attribution, notice placement, source/binary redistribution and any exceptions. | Pending |
+| NumPy native components | NumPy 2.3.5 metadata includes notices for LAPACK-lite, dragon4, libdivide, OpenBLAS, LAPACK and the GCC runtime library (libgfortran). The metadata references BSD-3-Clause, MIT, Zlib, BSD-3-Clause-Open-MPI and GPL-3.0-or-later WITH GCC-exception-3.1 terms. | Inspect the exact installed wheel's `numpy.libs` and `.dist-info` notices, confirm which components are present in the distributed binaries, and confirm all required notices and exception texts are retained. | Pending |
+| SciPy native components | SciPy 1.17.1 metadata includes notices for OpenBLAS/LAPACK, libgfortran and libquadmath; the metadata references LGPL-2.1-or-later for libquadmath. | Inspect exact wheel contents and notices; review linking/redistribution obligations and compatibility with the project's distribution model. | Pending |
+| PyTorch and TorchAudio | `torch 2.16.0+cpu` reports a composite license expression; `torchaudio 2.11.1+cpu` reports BSD. | Review the exact CPU wheel license files, bundled native/runtime components and all included third-party notices; do not rely on the top-level expression alone. | Pending |
+| MPL and composite-license packages | Certifi and pathspec report MPL-2.0; tqdm reports MPL-2.0 AND MIT; packaging reports Apache-2.0 OR BSD-2-Clause. | Verify exact source/binary license texts, attribution and any source-disclosure obligations triggered by modifications or redistribution. | Pending |
+| Optional models and checkpoints | Pinned ECAPA-TDNN and AASIST-L revisions and model-card metadata are recorded in [Third-Party Models](THIRD_PARTY_MODELS.md). | Confirm exact upstream repository notices, model/checkpoint terms, upstream source/subcomponent licenses, model weights' redistribution permissions and runtime terms. Smoke tests do not establish redistribution rights. | Pending |
+| Datasets | Candidate dataset terms and access restrictions are listed in [Dataset and Model Policy](DATASET_AND_MODEL_POLICY.md); the repository does not bundle benchmark datasets. | Verify the exact dataset releases and signed/click-through terms used by any published example or study. Do not infer redistribution permission from a public download. | Pending |
+| Worker base image | Exact image digest, OCI SBOMs, OS package inventory and Grype output are recorded in [Supply-Chain Review](SUPPLY_CHAIN_REVIEW.md). | Verify the exact Python/Alpine base-image license and OS package notices and confirm how those notices are provided with any redistributed worker image. | Pending |
+| GitHub Actions | Workflows use pinned full-SHA first-party actions and the workflow permission review is recorded in Phase 8 docs. | Review each action's source and inputs, transitive action dependencies, notices and any new action permissions before release. | Pending |
+
+## Review record
+
+No legal or redistribution approval is recorded here. A human reviewer should record:
+- reviewer and review date;
+- exact package/wheel/source/checkpoint/image revision reviewed;
+- license text and notice locations;
+- required attribution/notice/source-offer actions;
+- commercial/research redistribution scope;
+- any incompatibility, exception or permission request; and
+- approval decision and evidence link.
+
+Keep the Phase 8 acceptance item for human license/redistribution review unchecked until this record contains an actual review and resolution. The machine-generated inventory is a preparation aid, not a substitute for that review.
