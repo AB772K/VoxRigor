@@ -1,7 +1,7 @@
 # Phase 8 Supply-Chain Review
 
 **Review date:** 2026-12-27  
-**Status:** Python dependency audits and image SBOM scans complete; worker findings triaged for the experimental scope. Six exact-version reference locks now cover the canonical Ubuntu/Python 3.11 profile matrix. The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) consolidates 71 unique Python distributions and review prompts. Human legal license clearance and independent release review remain open.
+**Status:** Python dependency audits and image SBOM scans complete; worker findings triaged for the experimental scope. Six exact-version reference locks cover the canonical Ubuntu/Python 3.11 profile matrix and passed their exact-resolution/OSV verification in [run #52287713529](https://github.com/AB772K/VoxRigor/actions/runs/52287713529). The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) consolidates 71 unique Python distributions and review prompts. Human legal license clearance and independent release review remain open.
 
 ## Scope and evidence
 
