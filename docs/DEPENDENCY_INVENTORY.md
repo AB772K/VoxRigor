@@ -1,7 +1,7 @@
 # Dependency and Build Inventory
 
 **Reviewed:** 2026-12-27  
-**Status:** Six Python profiles scanned; worker-image inventory and Grype triage recorded. Six canonical Ubuntu/Python 3.11 reference version locks are committed. The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) consolidates 71 unique Python distributions from 176 profile entries. Full human license clearance remains open.
+**Status:** Six Python profiles scanned; worker-image inventory and Grype triage recorded. Six canonical Ubuntu/Python 3.11 reference version locks are committed and verified in [run #52287713529](https://github.com/AB772K/VoxRigor/actions/runs/52287713529). The [Third-Party License and Redistribution Review Register](THIRD_PARTY_LICENSE_INVENTORY.md) consolidates 71 unique Python distributions from 176 profile entries. Full human license clearance remains open.
 
 This document records declared dependencies and the concrete package profiles used for Phase 8. The project declares compatibility ranges in `pyproject.toml`; the six audited Ubuntu/Python 3.11 reference profiles are version-pinned separately in [`requirements/locks/ubuntu-py311`](../requirements/locks/ubuntu-py311). Those locks do not claim to freeze every OS/Python combination in the support matrix.
 
