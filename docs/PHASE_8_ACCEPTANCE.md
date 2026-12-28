@@ -14,6 +14,7 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Verify the complete regression suite on every supported core environment: Ubuntu and Windows with Python 3.11, 3.12 and 3.13. Latest release-candidate CI [#52158823177](https://github.com/AB772K/VoxRigor/actions/runs/52158823177) passed all six jobs.
 - [x] Rerun the real Linux rootless-Podman worker integration with worker-image SBOM/Grype gates and the real boundary suite; see [run #52158823170](https://github.com/AB772K/VoxRigor/actions/runs/52158823170) and its current-head OCI SBOM/Grype artifact.
 - [x] Document a release environment matrix that distinguishes core framework support from isolated-worker support and optional ML extras in [SUPPORTED_ENVIRONMENTS.md](SUPPORTED_ENVIRONMENTS.md).
+- [x] Enforce at least 90% core business-logic line coverage on the canonical Ubuntu/Python 3.11–3.13 CI matrix. PR #74 [run #52284716626](https://github.com/AB772K/VoxRigor/actions/runs/52284716626) passed all six OS/Python jobs; each Ubuntu job measured 90.40% (5,111/5,654 executable lines across 43 modules). Windows keeps the full test matrix and existing 85% combined branch-aware coverage gate; the Linux-only worker paths are not included in a Windows-only 90% metric.
 
 ## Dependency, security and licensing review
 
@@ -26,7 +27,7 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Generate per-profile package-license JSON inventories; all six retained `pip-licenses` reports had no blank or `UNKNOWN` license fields. This is metadata inventory only.
 - [x] Validate imports for all six dependency profiles, confirm the core-only profile excludes optional ML frameworks, and validate example-plugin entry-point metadata without importing plugin code; [run #52157651761](https://github.com/AB772K/VoxRigor/actions/runs/52157651761) passed all six jobs.
 - [x] Run the optional real ECAPA-TDNN and AASIST-L checkpoint smoke workflow on the release-candidate code; [run #52157651727](https://github.com/AB772K/VoxRigor/actions/runs/52157651727) passed both jobs with generated non-human audio. This validates runtime execution only, not biometric accuracy.
-- [ ] Complete the human review of exact license texts, bundled native-library notices, transitive package terms, optional model/runtime terms, checkpoints, datasets, base image and redistribution requirements.
+- [ ] Complete the human review of exact license texts, bundled native-library notices, transitive package terms, optional model/runtime terms, checkpoints, datasets, base image and redistribution requirements. The inventory and review checklist are now recorded in [THIRD_PARTY_LICENSE_INVENTORY.md](THIRD_PARTY_LICENSE_INVENTORY.md); this is preparation evidence, not legal or redistribution approval.
 - [x] Review all current GitHub Actions workflows: workflow-level token permission is limited to `contents: read` except separately scoped release work; used first-party actions are pinned to full commit SHAs and artifact retention is explicit.
 - [ ] Configure and verify a GitHub repository tag ruleset for `refs/tags/v*` before creating a version tag. No tag ruleset was present on the December 28, 2026 repository review.
 - [x] Decide package-index publishing scope: PyPI/package-index publication is deferred and is not part of the current Phase 8 release path. The implemented workflow creates GitHub drafts only; no package-index credentials or publisher are configured.
@@ -65,7 +66,7 @@ Phase 8 is complete only when every applicable item above is checked, release ar
 
 ## Current main-branch validation (2026-12-28)
 
-The latest merged main commit is `5e5cf3d43b920c7e0bd277b51b4fc75d92114e53`. Its completed push workflows report:
+The latest merged main commit at this historical evidence point was `5e5cf3d43b920c7e0bd277b51b4fc75d92114e53`. Its completed push workflows report:
 - Core CI, all six Ubuntu/Windows × Python 3.11–3.13 jobs: [run #52160217464](https://github.com/AB772K/VoxRigor/actions/runs/52160217464).
 - Six-profile dependency SBOM/OSV and import/metadata checks: [run #52160217431](https://github.com/AB772K/VoxRigor/actions/runs/52160217431).
 - Wheel/sdist packaging and clean installation checks: [run #52160217486](https://github.com/AB772K/VoxRigor/actions/runs/52160217486).
@@ -73,4 +74,14 @@ The latest merged main commit is `5e5cf3d43b920c7e0bd277b51b4fc75d92114e53`. Its
 
 The optional real-model smoke workflow passed both ECAPA-TDNN and AASIST-L jobs on the release-candidate PR head in [run #52159673277](https://github.com/AB772K/VoxRigor/actions/runs/52159673277), using generated non-human audio. This is runtime-only evidence; it does not establish biometric accuracy or generalization. The run's PR head was subsequently merged through PR #72.
 
-The remaining unchecked items are deliberate release gates, not known failing CI: exact human license/redistribution review; repository tag protection; independent review; final v1.0 requirement confirmation; and the first tag-specific gate plus draft-release execution. No stable release or package-index publication is authorized by these passing checks.
+The remaining unchecked items at this historical evidence point were deliberate release gates, not known failing CI: exact human license/redistribution review; repository tag protection; independent review; final v1.0 requirement confirmation; and the first tag-specific gate plus draft-release execution. No stable release or package-index publication is authorized by these passing checks.
+
+
+## Current merged-main evidence after PRs #74 and #75 (2026-12-28)
+
+The current main branch includes the documentation reconciliation, the 90% core-coverage gate and its regression tests, and the third-party license review register:
+- PR #73 — [reconcile Phase 8 release status](https://github.com/AB772K/VoxRigor/pull/73), merged as `d17e62bae886f5d7fba4a3b905f826fdc9b7a8db`.
+- PR #74 — [enforce 90% core business-logic line coverage](https://github.com/AB772K/VoxRigor/pull/74), merged as `74ac583e59ee48422b960a90cb5ef896cc2f9521`. All six Ubuntu/Windows × Python 3.11–3.13 jobs passed in [run #52284716626](https://github.com/AB772K/VoxRigor/actions/runs/52284716626). The three Ubuntu jobs each measured 90.40% (5,111/5,654 executable lines across 43 modules); the full project suite reported 723 passed and 25 skipped per Ubuntu job. Windows jobs passed the full tests and existing combined coverage threshold.
+- PR #75 — [add the third-party license review register](https://github.com/AB772K/VoxRigor/pull/75), merged as `f2dede2b508f2cbafefc6bb626f0c26bde6d3b2c`. Its six-job CI matrix passed in [run #52284870134](https://github.com/AB772K/VoxRigor/actions/runs/52284870134). The register inventories 71 unique Python distributions across six installation profiles and highlights native-library, model/checkpoint, dataset and container notice review. Human approval remains outstanding.
+
+The latest repository commit is `f2dede2b508f2cbafefc6bb626f0c26bde6d3b2c`. Phase 8 remains in progress. The remaining release blockers are human license/redistribution approval, a `refs/tags/v*` repository ruleset, independent security/reproducibility review, final v1.0-scope confirmation and the first successful tag-specific validation followed by a manually dispatched draft release. Package-index publication is deferred; no stable release is authorized.
