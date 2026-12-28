@@ -295,6 +295,19 @@ Review of the draft-release workflow found that its GitHub API projection omitte
 
 The verification logic is now isolated in `scripts/verify_release_gate_runs.py`. The workflow explicitly includes `head_branch` in its evidence projection and calls the helper to select the latest completed run for each of the five required workflows. Selection requires all of the following to match: workflow name, `push` event, exact tag branch and exact tag commit SHA. A newer failed or in-progress run is not masked by an earlier success. The helper writes the selected evidence JSON and the dependency-audit run ID used to collect the release SBOM artifacts.
 
-Regression tests exercise successful selection, missing branch identity, wrong tag/SHA/event, a latest failed run, malformed evidence and the workflow's explicit branch-field projection. Pull-request CI is the execution gate for these changes; the result is not claimed here before the workflow completes.
+Regression tests exercise successful selection, missing branch identity, wrong tag/SHA/event, a latest failed run, malformed evidence and the workflow's explicit branch-field projection. PR #81 was merged to `main` as `569fca7336097f3c66ced83760533fbbd4301dd1` after all six pre-merge CI jobs and the live Podman boundary workflow passed. Fresh post-merge validation on that exact merge commit also passed: [CI #52373257995](https://github.com/AB772K/VoxRigor/actions/runs/52373257995) (all six Ubuntu/Windows × Python 3.11–3.13 jobs) and [rootless Podman integration #52373258039](https://github.com/AB772K/VoxRigor/actions/runs/52373258039) (worker build, SBOM/Grype and live isolation-boundary probe).
 
-The licensing assessment received on this date is conditional, not a final release clearance. The exact third-party verification and redistribution conditions remain outstanding. No release tag or public release is authorized by this documentation or workflow change.
+The licensing assessment received on this date is conditional, not a final release clearance. The exact third-party verification and redistribution conditions remain outstanding. No release tag or public release is authorized by this workflow change.
+
+
+## 20. Post-merge verification of PR #81 (2026-12-29)
+
+PR #81 merged the conditional licensing review record and the corrected tag-specific release-gate verifier into `main` as `569fca7336097f3c66ced83760533fbbd4301dd1`.
+
+Both fresh push-triggered checks passed on that exact commit:
+- [CI #52373257995](https://github.com/AB772K/VoxRigor/actions/runs/52373257995) — all six Ubuntu/Windows × Python 3.11–3.13 jobs succeeded.
+- [Linux rootless Podman integration #52373258039](https://github.com/AB772K/VoxRigor/actions/runs/52373258039) — digest-pinned worker image build, non-root runtime smoke, worker protocol bootstrap, CycloneDX/SPDX/Syft SBOM generation, Grype scan and actual isolation-boundary probe succeeded.
+
+The release-gate helper and its regression tests are therefore merged and validated. This does not mean the draft-release process itself has been executed: no version tag has been created, the repository tag ruleset is still unconfigured, and the first tag-specific five-workflow validation plus manual draft-release inspection remain pending.
+
+The conditional licensing assessment is recorded in [LICENSE_REVIEW_2026-12-29.md](LICENSE_REVIEW_2026-12-29.md). Its unresolved third-party verification conditions remain open. Independent security/reproducibility review and explicit v1.0 scope acceptance are also still required. Phase 8 remains active; Phase 9 has not started.

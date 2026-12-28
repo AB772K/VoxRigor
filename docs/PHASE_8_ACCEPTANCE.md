@@ -117,3 +117,10 @@ These green runs complete the automated validation work for the current document
 ## Conditional licensing assessment received (2026-12-29)
 
 A reviewer-prepared repository licensing assessment was supplied to the project owner. It concludes that Apache-2.0 is appropriate in principle for original VoxRigor code and project-authored materials, subject to Apache-2.0 conditions and third-party notices. It explicitly leaves package/native-library notices, model and checkpoint redistribution, dataset terms, independently licensed plugins and worker-image operating-system package notices for further verification. The assessment copy did not provide reviewer identity/qualifications or exact artifact revision identifiers. The license acceptance item remains unchecked pending resolution of those conditions. No model, dataset or third-party artifact redistribution permission is inferred from this conditional decision.
+
+
+## Post-merge validation of PR #81 (2026-12-29)
+
+PR #81 merged as `569fca7336097f3c66ced83760533fbbd4301dd1`. The post-merge six-environment CI matrix passed in [run #52373257995](https://github.com/AB772K/VoxRigor/actions/runs/52373257995), and the live Linux rootless-Podman image/SBOM/Grype/isolation-boundary workflow passed in [run #52373258039](https://github.com/AB772K/VoxRigor/actions/runs/52373258039). The release-gate verifier fix is merged and validated.
+
+These results do not close the remaining release-gate items. The third-party licensing conditions in the conditional assessment, `refs/tags/v*` tag protection, independent security/reproducibility review, explicit final v1.0 scope acceptance, and the first immutable tag-specific validation plus manual draft-release inspection remain open. No version tag, public release or package-index publication has been created. Phase 9 remains blocked.
