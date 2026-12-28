@@ -1,6 +1,6 @@
 # Supported Environment Matrix
 
-**Reviewed:** 2026-12-27  
+**Reviewed:** 2026-12-28  
 **Release scope:** Phase 8; pre-alpha until all release gates pass.
 
 This matrix distinguishes the core framework from optional integrations. A green core CI job does not imply that every optional ML runtime or isolated-worker path is supported on that same environment.
@@ -9,8 +9,8 @@ This matrix distinguishes the core framework from optional integrations. A green
 
 | Component | Declared range | CI evidence | Scope |
 |---|---|---|---|
-| Core package and ordinary, non-isolated commands | Python 3.11, 3.12, 3.13 | CI run [#52103473531](https://github.com/AB772K/VoxRigor/actions/runs/52103473531) passed on Ubuntu and Windows for all three Python versions | Supported for the tested CI environments |
-| Development/test dependencies | Installed through `.[dev]` | Same six-job CI run | CI tooling and test environment; not an end-user runtime extra |
+| Core package and ordinary, non-isolated commands | Python 3.11, 3.12, 3.13 | CI run [#52331789592](https://github.com/AB772K/VoxRigor/actions/runs/52331789592) passed on Ubuntu and Windows for all three Python versions | Supported for the tested CI environments |
+| Development/test dependencies | Installed through `.[dev]` | Same six-job CI run #52331789592 | CI tooling and test environment; not an end-user runtime extra |
 | Audio extra | Python 3.11–3.13 per package metadata | Separate Phase 8 dependency-profile audit/SBOM job | Optional; profile resolution and audit results are retained per run. Not a promise of identical binary availability on every OS |
 | Speaker extra (ECAPA-TDNN / SpeechBrain) | Python 3.11–3.13 per package metadata | Optional real-model smoke workflow uses Ubuntu and Python 3.11; generated non-human audio only | Optional ML integration. Real-model smoke is not an accuracy or generalization evaluation |
 | PAD extra (AASIST-L / ONNX Runtime) | Python 3.11–3.13 per package metadata | Optional real-model smoke workflow uses Ubuntu and Python 3.11; generated non-human audio only | Optional ML integration. Real-model smoke is not an accuracy or generalization evaluation |
