@@ -57,7 +57,7 @@ def test_load_report_wraps_missing_or_invalid_files(
     if contents is not None:
         path.write_text(contents, encoding="utf-8")
 
-    with pytest.raises(ReportError, match="Could not load run report"):
+    with pytest.raises(ReportError, match="Could not load report"):
         reporting.load_report(path)
 
 
