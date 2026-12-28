@@ -68,7 +68,9 @@ def _distribution_record(
         key=lambda item: str(item).casefold(),
     )
     base = site_packages.resolve()
-    package_root = (\n        output_dir / "licenses" / _safe_component(normalized_name) / _safe_component(version)\n    )
+        package_root = (
+        output_dir / "licenses" / _safe_component(normalized_name) / _safe_component(version)
+    )
 
     for package_file in selected:
         relative = PurePosixPath(str(package_file))
@@ -123,7 +125,9 @@ def collect_distribution_license_material(
             continue
         records.append(_distribution_record(distribution, site_packages, output_dir))
     if not records:
-        raise ValueError(\n            "No third-party distributions were found in the selected site-packages directory."\n        )
+        raise ValueError(
+            "No third-party distributions were found in the selected site-packages directory."
+        )
 
     captured = sum(bool(record["captured_files"]) for record in records)
     manifest: dict[str, Any] = {
