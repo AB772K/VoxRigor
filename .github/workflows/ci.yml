@@ -58,10 +58,11 @@ jobs:
 
       - name: Test
         run: pytest -vv --cov=voxrigor --cov-report=term-missing
-      - name: Export line coverage JSON
-        if: success()
+      - name: Export line coverage JSON (canonical Linux baseline)
+        if: success() && matrix.os == 'ubuntu-latest'
         run: coverage json -o coverage.json
       - name: Enforce 90% core business-logic line coverage
+        if: matrix.os == 'ubuntu-latest'
         run: python scripts/check_core_line_coverage.py coverage.json
       - name: Upload core line-coverage evidence
         if: always() && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11'
