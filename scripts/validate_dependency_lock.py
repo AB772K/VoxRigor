@@ -1,37 +1,12 @@
 from __future__ import annotations
 
-import re
 import sys
 from pathlib import Path
 
+from voxrigor.dependency_lock import read_exact_distribution_pins
+
 LOCK_ROOT = Path("requirements/locks/ubuntu-py311")
 PROFILES = {"core", "audio", "speaker", "pad-onnx", "dev", "example-plugin"}
-NAME_PATTERN = re.compile(r"^([A-Za-z0-9_.-]+)==([^=\s]+)$")
-
-
-def canonical_name(name: str) -> str:
-    return re.sub(r"[-_.]+", "-", name).lower()
-
-
-def read_exact_pins(path: Path) -> dict[str, tuple[str, str]]:
-    pins: dict[str, tuple[str, str]] = {}
-    for line_number, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        match = NAME_PATTERN.fullmatch(line)
-        if match is None:
-            raise ValueError(
-                f"{path}:{line_number}: expected an exact name==version pin, got {line!r}"
-            )
-        name, version = match.groups()
-        normalized = canonical_name(name)
-        if normalized in pins:
-            raise ValueError(f"{path}:{line_number}: duplicate normalized package name {name!r}")
-        pins[normalized] = (name, version)
-    if not pins:
-        raise ValueError(f"{path}: no package pins found")
-    return pins
 
 
 def main(argv: list[str]) -> int:
@@ -47,8 +22,8 @@ def main(argv: list[str]) -> int:
     lock_path = LOCK_ROOT / f"{profile}.txt"
     resolution_path = Path(argv[2])
     try:
-        locked = read_exact_pins(lock_path)
-        resolved = read_exact_pins(resolution_path)
+        locked = read_exact_distribution_pins(lock_path)
+        resolved = read_exact_distribution_pins(resolution_path)
     except (OSError, UnicodeError, ValueError) as exc:
         print(f"Could not validate dependency lock: {exc}", file=sys.stderr)
         return 2
