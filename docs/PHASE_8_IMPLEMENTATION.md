@@ -320,3 +320,12 @@ The licensing assessment recommends consolidating upstream notices. To make the 
 The six-profile supply-chain workflow is extended to retain the capture folder with each profile artifact. The draft-release builder is extended to require six per-profile indexes and package the captured materials as `THIRD_PARTY_LICENSE_MATERIALS.zip`, with the archive included in `SHA256SUMS` and the provenance manifest. The original six-profile evidence archive will also retain these files.
 
 This is an evidence-collection improvement only. It does not establish completeness for native-library notices, source distributions, pretrained models, datasets, plugins or the worker image, and it does not grant redistribution rights. Keep the human licensing gate open until the exact outputs are reviewed and the conditional assessment's outstanding conditions are resolved.
+
+
+## 22. Separately sourced SentencePiece upstream license notice (2026-12-29)
+
+The speaker-profile capture records `sentencepiece 0.2.3` as the only distribution without an embedded license document. The package metadata reports the SPDX expression `Apache-2.0`. The upstream `google/sentencepiece` tag `v0.2.3` declares project version `0.2.3` and license `Apache-2.0` in `python/pyproject.toml`; its `LICENSE` file was retrieved at Git blob SHA-1 `d645695673349e3947e8e5ae42332d0ac3164cd7`.
+
+A byte-for-byte copy of that upstream `LICENSE` and a provenance note are stored in `docs/third_party_notices/sentencepiece-0.2.3/`. The draft-release workflow places them in the explicitly named `manual-notices/sentencepiece-0.2.3/` directory and includes them in `THIRD_PARTY_LICENSE_MATERIALS.zip`, its SHA-256 manifest and the profile-evidence archive. This copy supplements the missing wheel-embedded notice; it is not described as part of the installed wheel.
+
+The PyPI 0.2.3 release page reports no provenance metadata. The source tag therefore provides an upstream license reference, not cryptographic proof that the exact binary wheel in the lockfile was built from that source tag. The exact wheel/source relationship and any bundled native-component notices remain in the qualified human review scope. No redistribution clearance is inferred from this engineering change.
