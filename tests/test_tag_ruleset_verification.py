@@ -72,6 +72,7 @@ def test_layered_active_version_tag_rulesets_are_accepted(tmp_path: Path) -> Non
 
     assert result.returncode == 0, result.stderr
     assert "Verified layered tag protection" in result.stdout
+    assert "Maintainer check required" in result.stdout
 
 
 def test_single_ruleset_cannot_combine_creation_bypass_and_immutability(
