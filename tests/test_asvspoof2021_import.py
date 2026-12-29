@@ -35,6 +35,7 @@ def test_la_import_joins_by_trial_id_and_preserves_split_provenance(tmp_path: Pa
         protocol,
         scores,
         tmp_path / "imported",
+        score_direction=ScoreDirection.HIGHER_IS_GENUINE,
         track="la",
         subset="eval",
         operating_threshold=0.0,
@@ -71,6 +72,7 @@ def test_pa_import_maps_physical_access_conditions(tmp_path: Path) -> None:
         protocol,
         scores,
         tmp_path / "imported",
+        score_direction=ScoreDirection.HIGHER_IS_GENUINE,
         track="PA",
         subset="eval",
         operating_threshold=0.1,
@@ -78,7 +80,7 @@ def test_pa_import_maps_physical_access_conditions(tmp_path: Path) -> None:
     dataset = load_score_dataset(result.manifest_path)
 
     assert result.selected_trials == 2
-    assert dataset.records[1].attack_species == "physical-access"
+    assert dataset.records[1].attack_species == "replay"
     assert "asv_room=R3" in dataset.records[1].condition
     assert "attacker_device=s4" in dataset.records[1].condition
     assert dataset.manifest.threshold_source is ThresholdSource.EXTERNAL
@@ -100,6 +102,7 @@ def test_df_import_preserves_source_and_attack_metadata(tmp_path: Path) -> None:
         protocol,
         scores,
         tmp_path / "imported",
+        score_direction=ScoreDirection.HIGHER_IS_GENUINE,
         track="DF",
         subset="eval",
         operating_threshold=0.0,
@@ -128,6 +131,7 @@ def test_protocol_score_join_rejects_missing_and_unexpected_trials(tmp_path: Pat
             protocol,
             scores,
             tmp_path / "imported",
+            score_direction=ScoreDirection.HIGHER_IS_GENUINE,
             track="LA",
             subset="eval",
             operating_threshold=0.0,
@@ -149,6 +153,7 @@ def test_duplicate_protocol_trial_ids_are_rejected(tmp_path: Path) -> None:
             protocol,
             scores,
             tmp_path / "imported",
+            score_direction=ScoreDirection.HIGHER_IS_GENUINE,
             track="LA",
             subset="eval",
             operating_threshold=0.0,
@@ -170,6 +175,7 @@ def test_duplicate_score_trial_ids_are_rejected(tmp_path: Path) -> None:
             protocol,
             scores,
             tmp_path / "imported",
+            score_direction=ScoreDirection.HIGHER_IS_GENUINE,
             track="LA",
             subset="eval",
             operating_threshold=0.0,
@@ -192,6 +198,7 @@ def test_non_finite_scores_are_rejected(tmp_path: Path, score: str) -> None:
             protocol,
             scores,
             tmp_path / "imported",
+            score_direction=ScoreDirection.HIGHER_IS_GENUINE,
             track="LA",
             subset="eval",
             operating_threshold=0.0,
@@ -213,6 +220,7 @@ def test_track_specific_protocol_column_count_is_enforced(tmp_path: Path) -> Non
             protocol,
             scores,
             tmp_path / "imported",
+            score_direction=ScoreDirection.HIGHER_IS_GENUINE,
             track="PA",
             subset="eval",
             operating_threshold=0.0,
@@ -234,6 +242,7 @@ def test_subset_must_exist_and_threshold_must_not_use_evaluation_subset(tmp_path
             protocol,
             scores,
             tmp_path / "missing",
+            score_direction=ScoreDirection.HIGHER_IS_GENUINE,
             track="LA",
             subset="hidden",
             operating_threshold=0.0,
@@ -243,6 +252,7 @@ def test_subset_must_exist_and_threshold_must_not_use_evaluation_subset(tmp_path
             protocol,
             scores,
             tmp_path / "same-split",
+            score_direction=ScoreDirection.HIGHER_IS_GENUINE,
             track="LA",
             subset="eval",
             operating_threshold=0.0,
@@ -268,6 +278,7 @@ def test_import_refuses_to_overwrite_existing_output(tmp_path: Path) -> None:
             protocol,
             scores,
             output_dir,
+            score_direction=ScoreDirection.HIGHER_IS_GENUINE,
             track="LA",
             subset="eval",
             operating_threshold=0.0,
@@ -289,6 +300,7 @@ def test_output_manifest_is_explicit_about_unverified_dataset_terms(tmp_path: Pa
         protocol,
         scores,
         tmp_path / "imported",
+        score_direction=ScoreDirection.HIGHER_IS_GENUINE,
         track="LA",
         subset="eval",
         operating_threshold=0.0,
@@ -298,3 +310,28 @@ def test_output_manifest_is_explicit_about_unverified_dataset_terms(tmp_path: Pa
     assert "operator must verify" in manifest["license_name"]
     assert manifest["source_url"].startswith("https://")
     assert manifest["score_file_sha256"] == result.score_file_sha256
+
+
+def test_score_direction_is_explicit_and_preserved_in_manifest(tmp_path: Path) -> None:
+    protocol, scores = _write_inputs(
+        tmp_path,
+        (
+            "SPK1 LA_E_01 alaw ita_tx A07 bonafide notrim eval\n"
+            "SPK2 LA_E_02 gsm loc_tx A08 spoof notrim eval\n"
+        ),
+        "LA_E_01 -0.2\nLA_E_02 0.8\n",
+    )
+
+    result = import_asvspoof2021_cm(
+        protocol,
+        scores,
+        tmp_path / "lower-is-genuine",
+        track="LA",
+        subset="eval",
+        operating_threshold=0.0,
+        score_direction=ScoreDirection.LOWER_IS_GENUINE,
+    )
+    dataset = load_score_dataset(result.manifest_path)
+
+    assert result.score_direction is ScoreDirection.LOWER_IS_GENUINE
+    assert dataset.manifest.score_direction is ScoreDirection.LOWER_IS_GENUINE
