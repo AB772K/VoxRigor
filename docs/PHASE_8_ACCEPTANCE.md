@@ -57,7 +57,7 @@ Phase 8 reviews the reliability and release quality of the approved Linux-first 
 - [x] Review installation, getting-started, platform support, plugin security, research workflows and known limitations for consistency. The December 28, 2026 pass reconciled the README, roadmap, getting-started guide, supported-environment matrix, known-limitations register, end-to-end examples and plugin worker security-boundary wording.
 - [x] Add end-to-end examples for score evaluation, audio robustness, local protocol testing and the experimental Linux isolated-plugin path in [END_TO_END_EXAMPLES.md](END_TO_END_EXAMPLES.md).
 - [ ] Obtain independent review of the security boundary, reproducibility and release claims; record feedback and resolutions.
-- [ ] Confirm all requirements applicable to the declared v1.0 scope pass and that deferred capabilities are not represented as supported.
+- [x] Repository owner explicitly accepted the candidate v1.0 supported scope and limitations on 2026-12-30; see [V1.0 Scope Acceptance](V1_0_SCOPE_ACCEPTANCE.md). This closes the owner scope-decision item only; it is not legal clearance, independent security review or release authorization.
 
 - [ ] Run the first end-to-end draft-release workflow with an authorized pre-release tag after the tag-triggered gate workflows pass.
 
@@ -146,3 +146,12 @@ The six-profile notice-capture implementation is complete and merged. The pull-r
 - Only after those gates: create an authorized immutable pre-release tag, validate all five tag-specific workflows on its exact SHA, then manually dispatch and inspect the unpublished draft release.
 
 No version tag or GitHub release exists. PyPI/package-index publication remains deferred. Phase 9 remains blocked until the Phase 8 exit gates are closed.
+
+
+## Owner scope decision and Phase 9 authorization (2026-12-30)
+
+The repository owner approved the candidate v1.0 scope and documented limitations in [V1_0_SCOPE_ACCEPTANCE.md](V1_0_SCOPE_ACCEPTANCE.md), based on main commit `b3dd3e8abe30865286fe1f728be2130aad51f214`. The explicit scope-acceptance checkbox above is therefore complete.
+
+The owner also authorized internal Phase 9 research/engineering to proceed in parallel with the remaining Phase 8 publication gates. This changes the previous internal-development sequencing rule only. It does not close the qualified third-party licensing review, activate tag protection, replace independent security/reproducibility review, or authorize version tagging or public release.
+
+The latest merged-main post-merge checks both passed on that base commit: six-environment CI [#52492602212](https://github.com/AB772K/VoxRigor/actions/runs/52492602212) and live Linux rootless-Podman integration [#52492602076](https://github.com/AB772K/VoxRigor/actions/runs/52492602076).

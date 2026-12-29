@@ -3,6 +3,12 @@
 **Status:** Draft-only automation implemented; first end-to-end tag run remains pending.  
 **Scope:** GitHub draft releases for reviewed tags. PyPI publishing and stable v1.0 publication are not enabled.
 
+## 0. Development sequencing versus publication
+
+The repository owner accepted the candidate v1.0 product scope on 2026-12-30 and authorized internal Phase 9 research while Phase 8 public-release governance remains open. This does not waive the licensing/redistribution, tag-protection or independent-review requirements below. Do not create a version tag, draft release or public release until the stated publication preconditions are satisfied.
+
+See [V1.0 Scope Acceptance](V1_0_SCOPE_ACCEPTANCE.md) and [Phase 9 Plan](PHASE_9_PLAN.md).
+
 ## 1. Preconditions
 
 A release tag must point to a single immutable commit that has passed all required workflows for that exact tag:

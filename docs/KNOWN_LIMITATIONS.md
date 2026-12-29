@@ -1,7 +1,7 @@
 # VoxRigor known limitations
 
-**Reviewed:** 2026-12-27  
-**Project status:** pre-alpha research software; Phase 8 reliability review in progress.
+**Reviewed:** 2026-12-30  
+**Project status:** pre-alpha research software; Phase 9 research work active, with Phase 8 public-release gates still open.
 
 This register describes current limitations that affect installation, security claims, research interpretation and release readiness. It is intentionally explicit: passing automated tests does not turn a research tool into a certified biometric evaluator or make every execution path a sandbox.
 
@@ -44,7 +44,7 @@ This register describes current limitations that affect installation, security c
 ## Release and supply chain
 
 - VoxRigor is pre-alpha research software. A stable `1.0` release has not been published.
-- Phase 8 has completed the supported-environment matrix, six-profile Python SBOM/OSV and import checks, worker-image SBOM/Grype review, privacy code-path review, package build/install validation and optional checkpoint runtime smoke tests. Remaining release gates are human review of exact license and redistribution terms, version-tag protection, the first tag-specific draft-release execution, independent security/reproducibility review and final confirmation of the declared v1.0 scope. See [Phase 8 acceptance](PHASE_8_ACCEPTANCE.md) for current evidence and open gates.
+- Phase 8 engineering and post-merge automated validation are complete for the owner-approved candidate scope. Public release remains blocked on qualified review of exact third-party licensing/redistribution obligations, activation and verification of version-tag rulesets, independent security/reproducibility review, and the first tag-specific draft-release validation/inspection. The owner accepted the candidate v1.0 scope on 2026-12-30; that scope decision does not close the other gates. Internal Phase 9 research may proceed in parallel. See [Phase 8 acceptance](PHASE_8_ACCEPTANCE.md), [scope acceptance](V1_0_SCOPE_ACCEPTANCE.md) and [Phase 9 plan](PHASE_9_PLAN.md).
 - CI coverage thresholds are quality signals, not proof of correctness or isolation.
 - Third-party datasets, models, checkpoints and containers retain their own license and security constraints. VoxRigor does not bundle restricted biometric datasets or pretrained weights by default.
 

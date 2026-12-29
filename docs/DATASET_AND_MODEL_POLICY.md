@@ -16,7 +16,7 @@ Every integration must have a recorded provenance and license review before it i
 | ASVspoof 5 | Stand-alone deepfake detection and spoofing-aware ASV | High-priority benchmark adapter | Follow official registration/download instructions and evaluation rules. Do not redistribute the data. Verify current dataset terms directly with organizers before use. |
 | ASVspoof 2019 LA/PA | Historical logical/physical access anti-spoofing benchmark | Compatibility adapter after ASVspoof 5 path | Official database page directs users to a license process for at least some data. Do not assume a third-party mirror's helper-code license applies to the audio. |
 | ASVspoof 2021 LA/DF/PA | Cross-dataset/generalization testing | Candidate external evaluation | Verify original source terms and exact protocol; any third-party repackaging may have a separate license only for the repackaging code or derived files. |
-| In-The-Wild | Realistic audio-deepfake generalization | Candidate external evaluation | Official Fraunhofer page states the dataset and documentation are Apache-2.0; verify current source package and attribution requirements. Public-figure audio still requires ethical handling. |
+| In-The-Wild | Realistic audio-deepfake generalization | Candidate only; rights unresolved | The original Fraunhofer page states CC BY-NC 4.0, while a later Hugging Face repackaging labels its derivative Apache-2.0. Do not assume the derivative label overrides original audio rights. Reconcile exact provenance and terms before use or redistribution. Public-figure audio still requires ethical handling. |
 | MLAAD | Multilingual audio anti-spoofing | Optional research-only adapter | Dataset card states CC BY-NC 4.0 and non-commercial academic research only. Do not bundle it or use it in commercial tests without permission/appropriate legal review. |
 | VoxCeleb 1/2 | Speaker verification training/evaluation | Candidate only after terms review | Check dataset and source-video licensing, redistribution and research restrictions separately. |
 | Consented local recordings | Reference app/test fixtures | Preferred for local functional tests | Obtain informed consent, document purpose/retention, avoid recording bystanders and support deletion. |
@@ -88,7 +88,11 @@ Candidate only after a separate review of source license, checkpoint license, tr
 
 ## 8. Dataset/model inventory
 
-Maintain a machine-readable inventory in a later phase with fields such as:
+The Phase 9 registry model is now implemented in [Dataset Registry](DATASET_REGISTRY.md) and `schemas/dataset-registry-entry-0.1.schema.json`. It records a dataset release, source/access method, terms/review state, protocol/splits and privacy/consent metadata. This is a metadata contract only; no actual dataset record is accepted yet.
+
+The registry requires qualified-review evidence before it can declare commercial use or redistribution permitted. It does not authenticate reviewers or infer rights from public availability.
+
+The following remains a schema illustration only:
 
 ```yaml
 id: example-model
