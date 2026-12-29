@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -12,6 +13,8 @@ from voxrigor.benchmarking.registry import (
     DatasetProtocolRecord,
     DatasetRedistributionPermission,
     DatasetRegistryEntry,
+    DatasetUsePermission,
+    LicenseReviewStatus,
 )
 
 VALID_ENTRY = {
