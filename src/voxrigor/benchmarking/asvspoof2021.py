@@ -86,6 +86,7 @@ class ASVspoofImportResult:
     score_path: Path
     track: str
     subset: str
+    score_direction: ScoreDirection
     input_trials: int
     selected_trials: int
     label_counts: dict[str, int]
@@ -156,8 +157,8 @@ def _attack_species(track: str, row: dict[str, str]) -> str | None:
     if row["label"] == "bonafide":
         return None
     if track == "PA":
-        # The official PA track is the physical-access / replay condition.
-        return "physical-access"
+        # PA is the physical replay-attack track; capture conditions remain in metadata.
+        return "replay"
     attack = row.get("attack", "").strip()
     return attack if attack and attack != "-" else "unknown"
 
@@ -170,6 +171,7 @@ def import_asvspoof2021_cm(
     track: str,
     subset: str,
     operating_threshold: float,
+    score_direction: ScoreDirection,
     threshold_selection_split: str | None = None,
     access_date: date | None = None,
 ) -> ASVspoofImportResult:
@@ -184,6 +186,12 @@ def import_asvspoof2021_cm(
     if normalized_track not in _TRACK_COLUMNS:
         raise ScoreFileError("ASVspoof 2021 track must be LA, PA or DF")
     normalized_subset = subset.strip()
+    try:
+        normalized_score_direction = ScoreDirection(score_direction)
+    except (TypeError, ValueError) as exc:
+        raise ScoreFileError(
+            "Score direction must be higher_is_genuine or lower_is_genuine"
+        ) from exc
     if not normalized_subset:
         raise ScoreFileError("ASVspoof evaluation subset must not be blank")
     if not math.isfinite(operating_threshold):
@@ -301,7 +309,7 @@ def import_asvspoof2021_cm(
             score_file="scores.csv",
             score_file_sha256=score_hash,
             evaluation_split=normalized_subset,
-            score_direction=ScoreDirection.HIGHER_IS_GENUINE,
+            score_direction=normalized_score_direction,
             operating_threshold=operating_threshold,
             threshold_source=threshold_source,
             threshold_selection_split=threshold_selection_split,
@@ -326,6 +334,7 @@ def import_asvspoof2021_cm(
             score_path=normalized_score_path,
             track=normalized_track,
             subset=normalized_subset,
+            score_direction=normalized_score_direction,
             input_trials=dataset.input_rows,
             selected_trials=len(dataset.records),
             label_counts=dataset.label_counts,
