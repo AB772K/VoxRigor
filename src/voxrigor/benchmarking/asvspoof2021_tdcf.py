@@ -18,9 +18,7 @@ from voxrigor.benchmarking.dataset import ScoreDataset, ScoreTrial
 from voxrigor.benchmarking.errors import MetricError
 from voxrigor.benchmarking.models import BenchmarkTask, ScoreDirection
 
-ASVSPOOF2021_EVALUATION_PACKAGE_COMMIT = (
-    "9b33f5eca887bd3bf629e3fb79428cd9bb7ac972"
-)
+ASVSPOOF2021_EVALUATION_PACKAGE_COMMIT = "9b33f5eca887bd3bf629e3fb79428cd9bb7ac972"
 
 
 class ASVspoofC012Provenance(BaseModel):
@@ -45,9 +43,9 @@ class ASVspoofC012Provenance(BaseModel):
     ]
     source_name: str = Field(min_length=1, max_length=240)
     source_url: str = Field(min_length=1, max_length=1000)
-    evaluation_package_commit: Literal[
-        "9b33f5eca887bd3bf629e3fb79428cd9bb7ac972"
-    ] = ASVSPOOF2021_EVALUATION_PACKAGE_COMMIT
+    evaluation_package_commit: Literal["9b33f5eca887bd3bf629e3fb79428cd9bb7ac972"] = (
+        ASVSPOOF2021_EVALUATION_PACKAGE_COMMIT
+    )
     coefficient_artifact_name: str = Field(min_length=1, max_length=240)
     coefficient_artifact_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
@@ -60,16 +58,12 @@ class ASVspoofC012Provenance(BaseModel):
         return value
 
 
-def validate_c012_provenance(
-    dataset: ScoreDataset, provenance: ASVspoofC012Provenance
-) -> None:
+def validate_c012_provenance(dataset: ScoreDataset, provenance: ASVspoofC012Provenance) -> None:
     """Bind coefficients to the imported track, protocol, subset and exact score file."""
 
     manifest = dataset.manifest
     expected_dataset_id = f"asvspoof2021-{provenance.track.lower()}-cm"
-    expected_protocol_id = (
-        f"asvspoof2021-{provenance.track.lower()}-cm-{provenance.subset}"
-    )
+    expected_protocol_id = f"asvspoof2021-{provenance.track.lower()}-cm-{provenance.subset}"
     if manifest.task is not BenchmarkTask.PAD:
         raise MetricError("ASVspoof 2021 min t-DCF requires a PAD score manifest")
     if manifest.dataset_id != expected_dataset_id:
@@ -158,13 +152,9 @@ def compute_asvspoof2021_min_tdcf(
     min_index = min(range(len(normalized_costs)), key=normalized_costs.__getitem__)
     eer_index = min(
         range(len(false_rejection_rates)),
-        key=lambda index: abs(
-            false_rejection_rates[index] - false_acceptance_rates[index]
-        ),
+        key=lambda index: abs(false_rejection_rates[index] - false_acceptance_rates[index]),
     )
-    eer = (
-        false_rejection_rates[eer_index] + false_acceptance_rates[eer_index]
-    ) / 2
+    eer = (false_rejection_rates[eer_index] + false_acceptance_rates[eer_index]) / 2
 
     return {
         "metric": "ASVspoof 2021 pooled normalized min t-DCF",
