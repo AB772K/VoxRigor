@@ -77,9 +77,7 @@ class DatasetLicenseRecord(BaseModel):
             raise ValueError("license_name must not be blank")
         return cleaned
 
-    @field_validator(
-        "reviewer_name", "reviewer_qualifications", "reviewed_artifact_revision"
-    )
+    @field_validator("reviewer_name", "reviewer_qualifications", "reviewed_artifact_revision")
     @classmethod
     def normalize_review_identity(cls, value: str | None) -> str | None:
         if value is None:
@@ -103,9 +101,7 @@ class DatasetLicenseRecord(BaseModel):
     def validate_review_evidence(self) -> DatasetLicenseRecord:
         if self.review_status is LicenseReviewStatus.QUALIFIED_REVIEWED:
             if self.license_name.lower() == "unspecified" or self.terms_url is None:
-                raise ValueError(
-                    "qualified review requires an identified license and terms URL"
-                )
+                raise ValueError("qualified review requires an identified license and terms URL")
             required = {
                 "reviewer_name": self.reviewer_name,
                 "reviewer_qualifications": self.reviewer_qualifications,
@@ -263,9 +259,7 @@ class DatasetPrivacyRecord(BaseModel):
     @model_validator(mode="after")
     def validate_identifiable_voice_consent(self) -> DatasetPrivacyRecord:
         if self.contains_identifiable_voice and self.consent_status == "not_applicable":
-            raise ValueError(
-                "identifiable voice data cannot use consent_status='not_applicable'"
-            )
+            raise ValueError("identifiable voice data cannot use consent_status='not_applicable'")
         return self
 
 
