@@ -1,6 +1,6 @@
 # Phase 9 — Empirical Validation and Research Expansion
 
-**Status:** Active — planning baseline accepted; implementation not yet validated.  
+**Status:** Active — P9.1 dataset approval is blocked; P9.2 ASVspoof 2021 CM importer is implemented on a validation branch and awaiting CI/reference checks.  
 **Started:** 30 December 2026  
 **Authorization:** Repository-owner direction recorded in [v1.0 Candidate Scope Acceptance](V1_0_SCOPE_ACCEPTANCE.md).  
 **Release relationship:** Phase 9 internal research may proceed in parallel with Phase 8 publication gates. It does not authorize a version tag, stable release, package-index publication or redistribution of restricted third-party materials.
@@ -52,7 +52,7 @@ Phase 9 addresses documented gaps carried forward from Phases 2–6. It does not
 ## Milestones and exit criteria
 
 - [ ] **P9.1 — Dataset registry:** model/schema/tests and a first In-The-Wild candidate metadata record are present. The candidate pins the repackaging commit but exposes conflicting original/repackaged license statements; rights, provenance and original audio hashes remain unresolved. P9.1 stays incomplete until one exact candidate release has verified terms, permissions and protocol evidence.
-- [ ] **P9.2 — Reference adapters:** each newly supported score format has deterministic fixtures, strict validation and reference comparisons.
+- [ ] **P9.2 — Reference adapters:** an initial ASVspoof 2021 LA/PA/DF countermeasure score importer is implemented with strict trial-ID matching and regression fixtures. It remains pending CI and explicit reference/protocol reconciliation; official min t-DCF parity is not implemented.
 - [ ] **P9.3 — Empirical baseline:** at least one approved ASV dataset/protocol and one approved PAD dataset/protocol have reproducible baseline results, or a documented blocker if suitable permissions/data are unavailable.
 - [ ] **P9.4 — Cross-dataset study:** compatible experiments quantify transfer/calibration/condition effects with uncertainty and complete sample accounting.
 - [ ] **P9.5 — Capture-path study:** publish a controlled physical-presentation protocol and prototype only when suitable equipment, consent and safe data handling are available. Otherwise retain this as a deferred optional extension.
@@ -77,4 +77,4 @@ Phase 9 addresses documented gaps carried forward from Phases 2–6. It does not
 
 ## Progress accounting
 
-The Phase 9 plan and first dataset-registry model, JSON Schema and tests have been added on the kickoff branch. No Phase 9 milestone is complete yet: P9.1 remains pending passing CI and a real candidate dataset record with verified source/terms/protocol metadata. Milestone acceptance is currently **0/7**; this is not the same as saying no code has been written.
+The Phase 9 plan and first dataset-registry model, JSON Schema and tests are merged. P9.1 remains blocked because the candidate dataset's original/repackaged license claims, source-audio provenance and access conditions have not been reconciled. An ASVspoof 2021 CM score importer with LA/PA/DF fixtures is being developed under `phase9/p9-2-asvspoof2021-cm-importer`; it consumes local score/protocol files only and does not clear dataset rights or implement official min t-DCF. No Phase 9 milestone is accepted complete yet; P9.2 awaits CI and reference reconciliation. Milestone acceptance remains **0/7**.
