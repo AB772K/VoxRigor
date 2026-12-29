@@ -1,7 +1,7 @@
 """Strict importer for official-format ASVspoof 2021 CM score files.
 
 The importer consumes operator-supplied local files. It does not download data,
-authenticate dataset access rights, or implement the official ASVspoof min t-DCF.
+authenticate dataset access rights, or reproduce the complete official ASVspoof evaluation package.
 """
 
 from __future__ import annotations
@@ -170,7 +170,7 @@ def import_asvspoof2021_cm(
     *,
     track: str,
     subset: str,
-    operating_threshold: float,
+    operating_threshold: float | None = None,
     score_direction: ScoreDirection,
     threshold_selection_split: str | None = None,
     access_date: date | None = None,
@@ -179,7 +179,8 @@ def import_asvspoof2021_cm(
 
     The protocol and score records are joined by exact trial ID, not line order.
     All protocol rows must have exactly one matching score and vice versa.
-    A threshold is mandatory for VoxRigor's PAD operating-point metrics.
+    A threshold is optional; generic PAD operating-point metrics require one,
+    while the pooled ASVspoof min t-DCF command does not.
     """
 
     normalized_track = track.strip().upper()
@@ -194,8 +195,10 @@ def import_asvspoof2021_cm(
         ) from exc
     if not normalized_subset:
         raise ScoreFileError("ASVspoof evaluation subset must not be blank")
-    if not math.isfinite(operating_threshold):
+    if operating_threshold is not None and not math.isfinite(operating_threshold):
         raise ScoreFileError("The operating threshold must be finite")
+    if threshold_selection_split is not None and operating_threshold is None:
+        raise ScoreFileError("A threshold-selection split requires an operating threshold")
     if threshold_selection_split is not None:
         threshold_selection_split = threshold_selection_split.strip()
         if not threshold_selection_split:
@@ -296,9 +299,13 @@ def import_asvspoof2021_cm(
 
         score_hash = sha256_file(temporary_score_path)
         threshold_source = (
-            ThresholdSource.DEVELOPMENT_SPLIT
-            if threshold_selection_split is not None
-            else ThresholdSource.EXTERNAL
+            ThresholdSource.NOT_PROVIDED
+            if operating_threshold is None
+            else (
+                ThresholdSource.DEVELOPMENT_SPLIT
+                if threshold_selection_split is not None
+                else ThresholdSource.EXTERNAL
+            )
         )
         manifest = DatasetManifest(
             dataset_id=f"asvspoof2021-{normalized_track.lower()}-cm",
