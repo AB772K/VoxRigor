@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
+from typing import Literal
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -75,6 +76,18 @@ class DatasetLicenseRecord(BaseModel):
         cleaned = value.strip()
         if not cleaned:
             raise ValueError("license_name must not be blank")
+        return cleaned
+
+    @field_validator(
+        "reviewer_name", "reviewer_qualifications", "reviewed_artifact_revision"
+    )
+    @classmethod
+    def normalize_review_identity(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("review identity fields must not be blank")
         return cleaned
 
     @field_validator("terms_url")
