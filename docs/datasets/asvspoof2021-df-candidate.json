@@ -11,7 +11,7 @@
     "release_revision": "Zenodo record 4835108, version 1.0, DOI 10.5281/zenodo.4835108; page/metadata checked 2026-12-30, audio archive not downloaded"
   },
   "license": {
-    "license_name": "CONFLICT: official ASVspoof index lists ODC Attribution; Zenodo DF record lists Open Data Commons Open Database License (ODbL) v1.0",
+    "license_name": "Conflict: official index ODC-By; Zenodo record ODbL v1.0",
     "terms_url": "https://zenodo.org/records/4835108",
     "review_status": "not_reviewed",
     "use_permission": "permission_required",
