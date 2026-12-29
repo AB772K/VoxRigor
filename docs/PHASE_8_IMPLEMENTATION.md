@@ -329,3 +329,20 @@ The speaker-profile capture records `sentencepiece 0.2.3` as the only distributi
 A byte-for-byte copy of that upstream `LICENSE` and a provenance note are stored in `docs/third_party_notices/sentencepiece-0.2.3/`. The draft-release workflow places them in the explicitly named `manual-notices/sentencepiece-0.2.3/` directory and includes them in `THIRD_PARTY_LICENSE_MATERIALS.zip`, its SHA-256 manifest and the profile-evidence archive. This copy supplements the missing wheel-embedded notice; it is not described as part of the installed wheel.
 
 The PyPI 0.2.3 release page reports no provenance metadata. The source tag therefore provides an upstream license reference, not cryptographic proof that the exact binary wheel in the lockfile was built from that source tag. The exact wheel/source relationship and any bundled native-component notices remain in the qualified human review scope. No redistribution clearance is inferred from this engineering change.
+
+
+## 23. License capture and upstream notice follow-up merged and verified (2026-12-29)
+
+PR #83 added the per-distribution license-material collector and release-evidence archive integration. It merged to `main` as `c5c812582fb998e69d5f93acb820b257c6c98122`. All four post-merge workflows on that exact SHA passed:
+- [Six-environment CI #52481119879](https://github.com/AB772K/VoxRigor/actions/runs/52481119879).
+- [Six-profile dependency/SBOM capture #52481119807](https://github.com/AB772K/VoxRigor/actions/runs/52481119807).
+- [Distribution build and 12 wheel/sdist installation checks #52481119823](https://github.com/AB772K/VoxRigor/actions/runs/52481119823).
+- [Linux rootless-Podman worker and isolation-boundary validation #52481119819](https://github.com/AB772K/VoxRigor/actions/runs/52481119819).
+
+The six-profile notice capture comprises 169 profile-to-distribution records and 581 captured embedded license/notice files. Inspection confirmed the collector omitted Python source and bytecode. The one distribution without an embedded notice is `sentencepiece 0.2.3` in the speaker profile.
+
+PR #84 added the separately sourced upstream SentencePiece `v0.2.3` Apache-2.0 `LICENSE`, with source tag/blob metadata and an explicit warning that the PyPI binary's build provenance is not established. The draft-release builder places this file and its README under a separate `manual-notices` path inside `THIRD_PARTY_LICENSE_MATERIALS.zip`; it does not represent the file as embedded in the installed wheel. PR #84 merged as `955708ed332d348151da8f4c8f7201e93a4c3c2f`. Both post-merge workflows on that exact SHA passed:
+- [Six-environment CI #52483129031](https://github.com/AB772K/VoxRigor/actions/runs/52483129031).
+- [Linux rootless-Podman integration and actual boundary probe #52483129084](https://github.com/AB772K/VoxRigor/actions/runs/52483129084).
+
+These changes improve notice collection and draft-release evidence only. The conditional licensing assessment's remaining native-component, exact wheel/source, model/checkpoint, dataset, plugin and worker-image obligations still require qualified human review. The `refs/tags/v*` ruleset, independent security/reproducibility review and explicit v1.0 scope acceptance remain open. No version tag or release exists; Phase 9 remains blocked by the Phase 8 exit gates.
