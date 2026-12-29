@@ -51,7 +51,7 @@ Phase 9 addresses documented gaps carried forward from Phases 2–6. It does not
 
 ## Milestones and exit criteria
 
-- [ ] **P9.1 — Dataset registry:** model/schema/tests and a first In-The-Wild candidate metadata record are present. The candidate pins the repackaging commit but exposes conflicting original/repackaged license statements; rights, provenance and original audio hashes remain unresolved. P9.1 stays incomplete until one exact candidate release has verified terms, permissions and protocol evidence.
+- [ ] **P9.1 — Dataset registry:** model/schema/tests and candidate metadata records for In-The-Wild plus ASVspoof 2021 PA and DF are present. PA has a database-level ODC-By declaration, but individual audio-content rights/consent remain unverified; DF has an ODC-By vs ODbL metadata discrepancy. No candidate audio archive has been downloaded or hash-pinned. P9.1 stays incomplete until a specific exact release has verified access, content-level permission, privacy/consent and protocol evidence.
 - [ ] **P9.2 — Reference adapters:** an initial ASVspoof 2021 LA/PA/DF countermeasure score importer is implemented with strict trial-ID matching and regression fixtures. It remains pending CI and explicit reference/protocol reconciliation; official min t-DCF parity is not implemented.
 - [ ] **P9.3 — Empirical baseline:** at least one approved ASV dataset/protocol and one approved PAD dataset/protocol have reproducible baseline results, or a documented blocker if suitable permissions/data are unavailable.
 - [ ] **P9.4 — Cross-dataset study:** compatible experiments quantify transfer/calibration/condition effects with uncertainty and complete sample accounting.
