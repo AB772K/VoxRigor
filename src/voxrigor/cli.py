@@ -442,7 +442,9 @@ def benchmark_asvspoof2021_min_tdcf(
             output.parent.mkdir(parents=True, exist_ok=True)
             with output.open("x", encoding="utf-8", newline="\n") as handle:
                 handle.write(serialized)
-            typer.secho(f"ASVspoof pooled min t-DCF report written: {output}", fg=typer.colors.GREEN)
+            typer.secho(
+                f"ASVspoof pooled min t-DCF report written: {output}", fg=typer.colors.GREEN
+            )
     except (BenchmarkError, OSError, ValueError) as exc:
         _handle_error(exc)
 
