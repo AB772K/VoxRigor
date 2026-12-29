@@ -21,9 +21,7 @@ from voxrigor.benchmarking.models import (
     ThresholdSource,
 )
 
-ASVSPOOF2021_EVAL_PACKAGE_URL = (
-    "https://github.com/asvspoof-challenge/2021/tree/main/eval-package"
-)
+ASVSPOOF2021_EVAL_PACKAGE_URL = "https://github.com/asvspoof-challenge/2021/tree/main/eval-package"
 ASVSPOOF2021_DATASET_URL = "https://www.asvspoof.org/index2021.html"
 
 _TRACK_COLUMNS: dict[str, tuple[str, ...]] = {
@@ -129,9 +127,7 @@ def _read_score_map(path: Path) -> dict[str, float]:
     for row_number, row in enumerate(rows, start=1):
         trial_id = row["trial_id"]
         if trial_id in scores:
-            raise ScoreFileError(
-                f"ASVspoof score file contains duplicate trial ID {trial_id!r}"
-            )
+            raise ScoreFileError(f"ASVspoof score file contains duplicate trial ID {trial_id!r}")
         try:
             score = float(row["score"])
         except ValueError as exc:
@@ -139,9 +135,7 @@ def _read_score_map(path: Path) -> dict[str, float]:
                 f"ASVspoof score record {row_number} has a non-numeric score"
             ) from exc
         if not math.isfinite(score):
-            raise ScoreFileError(
-                f"ASVspoof score record {row_number} has a non-finite score"
-            )
+            raise ScoreFileError(f"ASVspoof score record {row_number} has a non-finite score")
         scores[trial_id] = score
     return scores
 
@@ -214,9 +208,7 @@ def import_asvspoof2021_cm(
     for row in protocol_rows:
         trial_id = row["trial_id"]
         if trial_id in protocol_by_id:
-            raise ScoreFileError(
-                f"ASVspoof protocol contains duplicate trial ID {trial_id!r}"
-            )
+            raise ScoreFileError(f"ASVspoof protocol contains duplicate trial ID {trial_id!r}")
         if row["label"] not in {"bonafide", "spoof"}:
             raise ScoreFileError(
                 f"ASVspoof protocol trial {trial_id!r} has unsupported label "
@@ -250,10 +242,7 @@ def import_asvspoof2021_cm(
         raise ScoreFileError(
             f"Subset {normalized_subset!r} is absent from the protocol; available: {choices}"
         )
-    if (
-        threshold_selection_split is not None
-        and threshold_selection_split not in available_subsets
-    ):
+    if threshold_selection_split is not None and threshold_selection_split not in available_subsets:
         choices = ", ".join(sorted(available_subsets))
         raise ScoreFileError(
             "Threshold-selection split "
@@ -305,14 +294,10 @@ def import_asvspoof2021_cm(
         )
         manifest = DatasetManifest(
             dataset_id=f"asvspoof2021-{normalized_track.lower()}-cm",
-            dataset_name=(
-                f"ASVspoof 2021 {normalized_track} countermeasure score import"
-            ),
+            dataset_name=(f"ASVspoof 2021 {normalized_track} countermeasure score import"),
             dataset_version="2021",
             task=BenchmarkTask.PAD,
-            protocol_id=(
-                f"asvspoof2021-{normalized_track.lower()}-cm-{normalized_subset.lower()}"
-            ),
+            protocol_id=(f"asvspoof2021-{normalized_track.lower()}-cm-{normalized_subset.lower()}"),
             score_file="scores.csv",
             score_file_sha256=score_hash,
             evaluation_split=normalized_subset,
