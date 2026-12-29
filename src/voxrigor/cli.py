@@ -13,6 +13,10 @@ from pydantic import ValidationError
 
 from voxrigor import __version__
 from voxrigor.benchmarking.asvspoof2021 import import_asvspoof2021_cm
+from voxrigor.benchmarking.asvspoof2021_tdcf import (
+    ASVspoofC012Provenance,
+    evaluate_asvspoof2021_min_tdcf,
+)
 from voxrigor.benchmarking.dataset import load_score_dataset, sha256_file
 from voxrigor.benchmarking.errors import BenchmarkError, DatasetManifestError, ScoreFileError
 from voxrigor.benchmarking.models import (
@@ -306,9 +310,12 @@ def benchmark_import_asvspoof2021_cm(
     ],
     score_file: Annotated[Path, typer.Argument(help="Local two-column ASVspoof CM score file.")],
     threshold: Annotated[
-        float,
-        typer.Option("--threshold", help="Predeclared CM threshold in the score's original scale."),
-    ],
+        float | None,
+        typer.Option(
+            "--threshold",
+            help="Optional predeclared CM threshold; needed only for generic PAD operating-point metrics.",
+        ),
+    ] = None,
     score_direction: Annotated[
         ScoreDirection,
         typer.Option(
@@ -364,6 +371,11 @@ def benchmark_import_asvspoof2021_cm(
     typer.echo(f"Track: {result.track}")
     typer.echo(f"Subset: {result.subset}")
     typer.echo(f"Score direction: {result.score_direction.value}")
+    typer.echo(
+        "Threshold: not supplied (threshold-free min t-DCF path)"
+        if threshold is None
+        else f"Threshold: {threshold}"
+    )
     typer.echo(f"Trials matched: {result.input_trials}")
     typer.echo(f"Selected evaluation trials: {result.selected_trials}")
     typer.echo(f"Labels: {json.dumps(result.label_counts, sort_keys=True)}")
@@ -373,6 +385,66 @@ def benchmark_import_asvspoof2021_cm(
     typer.echo(
         "Rights note: this importer does not verify dataset access, use, consent or redistribution terms."
     )
+
+
+@benchmark_app.command("asvspoof2021-min-tdcf")
+def benchmark_asvspoof2021_min_tdcf(
+    manifest_path: Annotated[
+        Path, typer.Argument(help="Imported ASVspoof LA/PA benchmark.json manifest.")
+    ],
+    provenance_path: Annotated[
+        Path, typer.Argument(help="C012 provenance JSON matching the pinned schema.")
+    ],
+    coefficient_artifact: Annotated[
+        Path, typer.Argument(help="Original coefficient artifact whose SHA-256 is recorded.")
+    ],
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", help="Optional JSON report path; omitted writes JSON to stdout."),
+    ] = None,
+) -> None:
+    """Compute pooled ASVspoof 2021 LA/PA normalized min t-DCF from supplied C012 values."""
+
+    try:
+        dataset = load_score_dataset(manifest_path)
+        provenance = ASVspoofC012Provenance.model_validate_json(
+            provenance_path.read_text(encoding="utf-8")
+        )
+        artifact_sha256 = sha256_file(coefficient_artifact)
+        if artifact_sha256 != provenance.coefficient_artifact_sha256:
+            raise ScoreFileError(
+                "Coefficient artifact SHA-256 does not match its provenance manifest"
+            )
+        metrics = evaluate_asvspoof2021_min_tdcf(dataset, provenance)
+        report = {
+            **metrics,
+            "dataset": {
+                "dataset_id": dataset.manifest.dataset_id,
+                "protocol_id": dataset.manifest.protocol_id,
+                "evaluation_split": dataset.manifest.evaluation_split,
+                "score_direction": dataset.manifest.score_direction.value,
+                "score_file_sha256": dataset.score_file_sha256,
+                "manifest_sha256": dataset.manifest_sha256,
+                "input_rows": dataset.input_rows,
+                "evaluated_rows": len(dataset.records),
+                "label_counts": dataset.label_counts,
+            },
+            "provenance": {
+                **provenance.model_dump(mode="json"),
+                "coefficient_artifact_verified_sha256": artifact_sha256,
+                "provenance_file_sha256": sha256_file(provenance_path),
+            },
+        }
+        serialized = json.dumps(report, indent=2, sort_keys=True) + "\n"
+        if output is None:
+            typer.echo(serialized, nl=False)
+        else:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with output.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(serialized)
+            typer.secho(f"ASVspoof pooled min t-DCF report written: {output}", fg=typer.colors.GREEN)
+    except (BenchmarkError, OSError, ValueError) as exc:
+        _handle_error(exc)
 
 
 @benchmark_app.command("validate")
