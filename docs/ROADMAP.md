@@ -1,6 +1,6 @@
 # Development Roadmap
 
-**Status:** Phase 8 — Reliability review and stable release (in progress).  
+**Status:** Phase 9 — Empirical validation and research expansion (active). Phase 8 public-release governance remains open in parallel.  
 **Planning basis:** milestone and acceptance-gate driven; calendar estimates intentionally omitted.  
 **Scope decision (2026-12-27):** Phase 7 is complete under an approved Linux-first isolated-plugin scope. Windows remains a supported CI target for the core package and non-isolated workflows, but Windows isolated-plugin execution is unsupported and fail-closed. The Windows AppContainer/Job Object and proposed Hyper-V worker paths are deferred optional platform work, not current Phase 8 release blockers.
 
@@ -142,7 +142,9 @@ The established release candidate has passed the six-environment Ubuntu/Windows 
 
 PR #83 merged the per-distribution notice collector and release-evidence integration as `c5c812582fb998e69d5f93acb820b257c6c98122`; all four post-merge workflows passed on that exact SHA: CI [#52481119879](https://github.com/AB772K/VoxRigor/actions/runs/52481119879), six-profile dependency/SBOM [#52481119807](https://github.com/AB772K/VoxRigor/actions/runs/52481119807), package build/install [#52481119823](https://github.com/AB772K/VoxRigor/actions/runs/52481119823) and live Podman [#52481119819](https://github.com/AB772K/VoxRigor/actions/runs/52481119819). The collector captured 581 embedded notice files across 169 profile-to-distribution records and did not copy Python source or bytecode. PR #84 merged the separately sourced upstream SentencePiece notice and draft-release archive integration as `955708ed332d348151da8f4c8f7201e93a4c3c2f`; post-merge CI [#52483129031](https://github.com/AB772K/VoxRigor/actions/runs/52483129031) and rootless-Podman actual boundary validation [#52483129084](https://github.com/AB772K/VoxRigor/actions/runs/52483129084) both passed.
 
-Phase 8 remains open for qualified human confirmation of exact third-party/native/model/dataset/plugin/worker-image license and redistribution obligations, the missing `refs/tags/v*` ruleset, independent security/reproducibility review, explicit final v1.0 scope acceptance, and finally the authorized tag-specific five-workflow run plus manual inspection of the unpublished draft release. The license assessment remains conditional, not blanket clearance. PyPI/package-index publication remains deferred; no version tag or release has been created, and Phase 9 has not started.
+The engineering and automated validation work for Phase 8 is complete for the approved candidate scope. The repository owner accepted the candidate v1.0 scope and known limitations on 2026-12-30; see [V1.0 Scope Acceptance](V1_0_SCOPE_ACCEPTANCE.md). Phase 8 remains open **for public release** because qualified human verification of exact third-party/native/model/dataset/plugin/worker-image license and redistribution obligations, activation and verification of the two `refs/tags/v*` rulesets, independent security/reproducibility review, and the authorized tag-specific five-workflow run plus manual inspection of the unpublished draft release remain outstanding. The licensing assessment remains conditional, not blanket clearance. PyPI/package-index publication remains deferred; no version tag or release has been created.
+
+By explicit owner authorization dated 2026-12-30, internal Phase 9 research and engineering may proceed in parallel with these Phase 8 publication gates. This is not a waiver of third-party rights, independent-review evidence or release controls.
 
 Build:
 - full regression and integration suite;
@@ -154,6 +156,18 @@ Build:
 - independent validation and feedback.
 
 Exit gate: all release-governance items in [issue #79](https://github.com/AB772K/VoxRigor/issues/79) and [Phase 8 acceptance](PHASE_8_ACCEPTANCE.md) pass, supported capabilities are documented, and the release makes no unsupported security or compliance claims.
+
+## Phase 9 — Empirical validation and research expansion (active)
+
+**Goal:** strengthen the framework's research evidence with approved datasets, compatible protocols, reproducible ASV/PAD baselines, cross-dataset analysis and a separately controlled physical presentation path.
+
+The Phase 9 plan is recorded in [PHASE_9_PLAN.md](PHASE_9_PLAN.md). It carries forward explicit research gaps from earlier phases: representative approved-dataset comparisons for Phase 3, official/reference score-format validation where available, physical presentation/capture-path validation from Phase 4, and multi-dataset/model-family generalization studies from Phase 6.
+
+Phase 9 begins with dataset/protocol governance before loaders or experiments. Each dataset must have a versioned provenance and permissions record; public availability is not treated as redistribution permission. ASV and PAD evaluations remain separate. No biometric accuracy or generalization claim may be made from generated smoke audio or a single incompatible protocol.
+
+**Owner authorization:** internal Phase 9 work is authorized from 2026-12-30 while Phase 8 public-release governance remains open. No stable release, version tag or package-index publication is authorized by this sequencing decision.
+
+**Initial status:** planning baseline committed; implementation acceptance 0/7.
 
 ## Release policy
 
