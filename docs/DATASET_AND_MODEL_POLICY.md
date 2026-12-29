@@ -88,7 +88,11 @@ Candidate only after a separate review of source license, checkpoint license, tr
 
 ## 8. Dataset/model inventory
 
-Maintain a machine-readable inventory in a later phase with fields such as:
+The Phase 9 registry model is now implemented in [Dataset Registry](DATASET_REGISTRY.md) and `schemas/dataset-registry-entry-0.1.schema.json`. It records a dataset release, source/access method, terms/review state, protocol/splits and privacy/consent metadata. This is a metadata contract only; no actual dataset record is accepted yet.
+
+The registry requires qualified-review evidence before it can declare commercial use or redistribution permitted. It does not authenticate reviewers or infer rights from public availability.
+
+The following remains a schema illustration only:
 
 ```yaml
 id: example-model
