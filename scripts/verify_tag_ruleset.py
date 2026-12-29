@@ -151,11 +151,14 @@ def main() -> int:
         f"creation ruleset {verified['creation_ruleset']['name']!r}; "
         f"immutability ruleset {verified['immutability_ruleset']['name']!r}."
     )
+    print(
+        "Maintainer check required: confirm the creation bypass list contains only "
+        "authorized accounts and the immutability ruleset has no bypass actors."
+    )
     if not verified["bypass_actors_visible"]:
         print(
-            "GitHub did not expose all bypass_actors to this read-only check. "
-            "A maintainer must confirm the creation allowlist is limited to "
-            "authorized maintainers and the immutability ruleset has no bypass actors."
+            "GitHub did not expose all bypass_actors to this read-only check; "
+            "complete the confirmation in repository Settings."
         )
     return 0
 
