@@ -122,6 +122,22 @@ A conditional assessment is now recorded in [LICENSE_REVIEW_2026-12-29.md](LICEN
 Keep the Phase 8 acceptance item unchecked until the remaining third-party conditions have been checked against the exact materials and the required notices, permissions and source obligations are documented. The conditional assessment is meaningful review evidence, but it is not unconditional legal advice or complete redistribution clearance.
 
 
-## Current machine-capture implementation status
+## Machine-capture result (2026-12-29)
 
-The collector and workflow integration are being added in the Phase 8 follow-up branch. Until the pull-request and six-profile workflow runs pass, no claim is made that the new per-package files have already been captured. Once the workflow has completed, cite its exact run ID and review each profile's index for distributions without captured documents before human approval.
+The six-profile capture completed successfully in [Python dependency audit and SBOM run #52479840755](https://github.com/AB772K/VoxRigor/actions/runs/52479840755), on candidate commit `2344f16b64e829509be0e6c85ee7f2dc43ae33f3`. The run retained a separate artifact for each profile. Inspection of all six `index.json` files and archives produced the following results:
+
+| Profile | Third-party distributions | With captured files | Captured files |
+|---|---:|---:|---:|
+| `core` | 14 | 14 | 66 |
+| `audio` | 19 | 19 | 80 |
+| `speaker` | 50 | 49 | 171 |
+| `pad-onnx` | 36 | 36 | 97 |
+| `dev` | 36 | 36 | 101 |
+| `example-plugin` | 14 | 14 | 66 |
+| **Total profile records/files** | **169** | **168** | **581** |
+
+The sole distribution without a captured document is `sentencepiece 0.2.3` in the `speaker` profile. Its SPDX license expression is `Apache-2.0`, but its installed distribution metadata has no `License` text and the collector found no matching notice file. This must be checked against the exact upstream wheel/source distribution and the relevant upstream license before any redistribution decision.
+
+Archive inspection confirmed that the tightened collector did not include `.py`, `.pyc` or `__pycache__` entries. The collector captures named license/notice documents and text-like documents under `*.dist-info/licenses`; it is not a guarantee that every native component notice is present. It does not cover source-distribution differences, external checkpoints, datasets, plugins or the worker image's OS packages, and it grants no redistribution permission.
+
+The machine-capture engineering item can be considered complete. Keep the separate human licensing and redistribution acceptance item open until all remaining conditions are resolved by the reviewer.
