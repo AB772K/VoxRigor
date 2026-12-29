@@ -113,5 +113,7 @@ def test_asvspoof2021_import_cli_requires_score_direction(tmp_path: Path) -> Non
     )
 
     assert result.exit_code != 0
-    assert "score-direction" in result.output
+    assert "Missing option" in result.output
+    assert "higher_is_genuine" in result.output
+    assert "lower_is_genuine" in result.output
     assert not (tmp_path / "asvspoof2021-import" / "benchmark.json").exists()
