@@ -62,9 +62,7 @@ class DatasetLicenseRecord(BaseModel):
     terms_url: str | None = Field(default=None, max_length=1000)
     review_status: LicenseReviewStatus = LicenseReviewStatus.NOT_REVIEWED
     use_permission: DatasetUsePermission = DatasetUsePermission.UNKNOWN
-    redistribution: DatasetRedistributionPermission = (
-        DatasetRedistributionPermission.NOT_ASSUMED
-    )
+    redistribution: DatasetRedistributionPermission = DatasetRedistributionPermission.NOT_ASSUMED
     reviewer_name: str | None = Field(default=None, max_length=160)
     reviewer_qualifications: str | None = Field(default=None, max_length=1000)
     reviewed_on: date | None = None
