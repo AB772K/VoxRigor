@@ -91,3 +91,42 @@ def test_excludes_first_party_and_requested_distribution_names(tmp_path: Path) -
     assert [item["normalized_name"] for item in manifest["distributions"]] == [
         "example-third-party"
     ]
+
+
+def test_does_not_capture_source_code_from_a_package_named_licenses(tmp_path: Path) -> None:
+    site_packages = tmp_path / "site-packages"
+    site_packages.mkdir()
+    _write_distribution(
+        site_packages,
+        "license-parser",
+        "1.0.0",
+        {
+            "license_parser/licenses/__init__.py": b"PACKAGE_CODE = True\\n",
+            "license_parser/licenses/_spdx.py": b"SPDX_DATA = {}\\n",
+            "license_parser/licenses/__pycache__/__init__.cpython-311.pyc": b"bytecode",
+            "license_parser/LICENSE.txt": b"Actual license notice",
+        },
+    )
+
+    manifest = collect_distribution_license_material(site_packages, tmp_path / "capture", "core")
+    files = manifest["distributions"][0]["captured_files"]
+    assert [Path(item["source_path"]).name for item in files] == ["LICENSE.txt"]
+
+
+def test_captures_declared_style_text_file_below_dist_info_licenses(tmp_path: Path) -> None:
+    site_packages = tmp_path / "site-packages"
+    site_packages.mkdir()
+    _write_distribution(
+        site_packages,
+        "named-license",
+        "1.0.0",
+        {
+            "named_license-1.0.0.dist-info/licenses/Apache-2.0.txt": b"Apache license text",
+            "named_license-1.0.0.dist-info/licenses/helper.py": b"not a notice",
+        },
+    )
+
+    manifest = collect_distribution_license_material(site_packages, tmp_path / "capture", "core")
+    files = manifest["distributions"][0]["captured_files"]
+    assert len(files) == 1
+    assert files[0]["source_path"].endswith("Apache-2.0.txt")
