@@ -260,3 +260,28 @@ def test_qualified_license_review_requires_terms_url() -> None:
                 "reviewed_artifact_revision": "release-1",
             }
         )
+
+
+def test_split_manifest_path_rejects_blank_value() -> None:
+    with pytest.raises(ValidationError, match="safe relative path"):
+        DatasetProtocolRecord.model_validate(
+            {
+                "protocol_id": "eval",
+                "protocol_version": "1",
+                "split_names": ["eval"],
+                "split_manifest_file": " ",
+                "split_manifest_sha256": "a" * 64,
+            }
+        )
+
+
+def test_in_the_wild_candidate_is_conservatively_unapproved() -> None:
+    candidate_path = Path(__file__).parents[1] / "docs" / "datasets" / "in-the-wild-candidate.json"
+    candidate = DatasetRegistryEntry.model_validate_json(candidate_path.read_text(encoding="utf-8"))
+
+    assert candidate.license.review_status is LicenseReviewStatus.NOT_REVIEWED
+    assert candidate.license.use_permission is DatasetUsePermission.PERMISSION_REQUIRED
+    assert (
+        candidate.license.redistribution is DatasetRedistributionPermission.NOT_ASSUMED
+    )
+    assert "CONFLICT" in candidate.license.license_name
