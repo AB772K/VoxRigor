@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from voxrigor.license_material import main
+import runpy
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    runpy.run_module("voxrigor.license_material", run_name="__main__")
