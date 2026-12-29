@@ -309,6 +309,13 @@ def benchmark_import_asvspoof2021_cm(
         float,
         typer.Option("--threshold", help="Predeclared CM threshold in the score's original scale."),
     ],
+    score_direction: Annotated[
+        ScoreDirection,
+        typer.Option(
+            "--score-direction",
+            help="Required score orientation: higher_is_genuine or lower_is_genuine.",
+        ),
+    ],
     track: Annotated[
         str, typer.Option("--track", help="ASVspoof 2021 countermeasure track: LA, PA or DF.")
     ] = "LA",
@@ -346,6 +353,7 @@ def benchmark_import_asvspoof2021_cm(
             track=track,
             subset=subset,
             operating_threshold=threshold,
+            score_direction=score_direction,
             threshold_selection_split=threshold_selection_split,
             access_date=access_date,
         )
@@ -355,6 +363,7 @@ def benchmark_import_asvspoof2021_cm(
     typer.secho("ASVspoof 2021 CM import validated.", fg=typer.colors.GREEN)
     typer.echo(f"Track: {result.track}")
     typer.echo(f"Subset: {result.subset}")
+    typer.echo(f"Score direction: {result.score_direction.value}")
     typer.echo(f"Trials matched: {result.input_trials}")
     typer.echo(f"Selected evaluation trials: {result.selected_trials}")
     typer.echo(f"Labels: {json.dumps(result.label_counts, sort_keys=True)}")
