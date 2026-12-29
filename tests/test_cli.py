@@ -50,11 +50,11 @@ def test_asvspoof2021_import_cli_creates_normalized_manifest(tmp_path: Path) -> 
     scores = tmp_path / "score.txt"
     output_dir = tmp_path / "imported"
     protocol.write_text(
-        "SPK1 LA_E_01 alaw ita_tx A07 bonafide notrim eval\\n"
-        "SPK2 LA_E_02 gsm loc_tx A08 spoof notrim eval\\n",
+        "SPK1 LA_E_01 alaw ita_tx A07 bonafide notrim eval\n"
+        "SPK2 LA_E_02 gsm loc_tx A08 spoof notrim eval\n",
         encoding="utf-8",
     )
-    scores.write_text("LA_E_02 -0.4\\nLA_E_01 0.9\\n", encoding="utf-8")
+    scores.write_text("LA_E_02 -0.4\nLA_E_01 0.9\n", encoding="utf-8")
 
     result = runner.invoke(
         app,
@@ -88,11 +88,11 @@ def test_asvspoof2021_import_cli_requires_threshold(tmp_path: Path) -> None:
     protocol = tmp_path / "trial_metadata.txt"
     scores = tmp_path / "score.txt"
     protocol.write_text(
-        "SPK1 LA_E_01 alaw ita_tx A07 bonafide notrim eval\\n"
-        "SPK2 LA_E_02 gsm loc_tx A08 spoof notrim eval\\n",
+        "SPK1 LA_E_01 alaw ita_tx A07 bonafide notrim eval\n"
+        "SPK2 LA_E_02 gsm loc_tx A08 spoof notrim eval\n",
         encoding="utf-8",
     )
-    scores.write_text("LA_E_01 0.9\\nLA_E_02 -0.4\\n", encoding="utf-8")
+    scores.write_text("LA_E_01 0.9\nLA_E_02 -0.4\n", encoding="utf-8")
 
     result = runner.invoke(
         app,
