@@ -95,7 +95,8 @@
             "null"
           ],
           "maxLength": 1000,
-          "format": "uri"
+          "format": "uri",
+          "pattern": "^https?://"
         },
         "access_method": {
           "enum": [
@@ -169,7 +170,8 @@
             "null"
           ],
           "maxLength": 1000,
-          "format": "uri"
+          "format": "uri",
+          "pattern": "^https?://"
         },
         "review_status": {
           "enum": [
@@ -326,6 +328,32 @@
               "reviewed_artifact_revision"
             ]
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "use_permission": {
+                "const": "commercial_allowed"
+              }
+            },
+            "required": [
+              "use_permission"
+            ]
+          },
+          "then": {
+            "properties": {
+              "review_status": {
+                "const": "qualified_reviewed"
+              }
+            },
+            "required": [
+              "review_status",
+              "reviewer_name",
+              "reviewer_qualifications",
+              "reviewed_on",
+              "reviewed_artifact_revision"
+            ]
+          }
         }
       ]
     },
@@ -378,7 +406,8 @@
             "null"
           ],
           "maxLength": 1000,
-          "format": "uri"
+          "format": "uri",
+          "pattern": "^https?://"
         },
         "notes": {
           "type": [
