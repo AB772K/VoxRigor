@@ -77,4 +77,4 @@ Phase 9 addresses documented gaps carried forward from Phases 2–6. It does not
 
 ## Progress accounting
 
-The Phase 9 planning baseline is documented, but no Phase 9 implementation acceptance criterion has passed yet. Initial implementation progress is therefore **0%**.
+The Phase 9 plan and first dataset-registry model, JSON Schema and tests have been added on the kickoff branch. No Phase 9 milestone is complete yet: P9.1 remains pending passing CI and a real candidate dataset record with verified source/terms/protocol metadata. Milestone acceptance is currently **0/7**; this is not the same as saying no code has been written.
