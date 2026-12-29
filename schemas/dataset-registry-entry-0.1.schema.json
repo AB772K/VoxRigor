@@ -140,12 +140,17 @@
           },
           "then": {
             "required": [
-              "source_url"
+              "source_url",
+              "accessed_on"
             ],
             "properties": {
               "source_url": {
                 "type": "string",
                 "format": "uri"
+              },
+              "accessed_on": {
+                "type": "string",
+                "format": "date"
               }
             }
           }
@@ -255,7 +260,8 @@
               "reviewer_name",
               "reviewer_qualifications",
               "reviewed_on",
-              "reviewed_artifact_revision"
+              "reviewed_artifact_revision",
+              "terms_url"
             ],
             "properties": {
               "reviewer_name": {
@@ -273,6 +279,11 @@
               "reviewed_artifact_revision": {
                 "type": "string",
                 "minLength": 1
+              },
+              "terms_url": {
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https?://"
               }
             }
           }
@@ -318,6 +329,11 @@
             "properties": {
               "review_status": {
                 "const": "qualified_reviewed"
+              },
+              "terms_url": {
+                "type": "string",
+                "format": "uri",
+                "pattern": "^https?://"
               }
             },
             "required": [
@@ -325,7 +341,8 @@
               "reviewer_name",
               "reviewer_qualifications",
               "reviewed_on",
-              "reviewed_artifact_revision"
+              "reviewed_artifact_revision",
+              "terms_url"
             ]
           }
         },
