@@ -177,6 +177,7 @@ def import_asvspoof2021_cm(
     subset: str,
     operating_threshold: float,
     threshold_selection_split: str | None = None,
+    access_date: date | None = None,
 ) -> ASVspoofImportResult:
     """Convert an ASVspoof 2021 CM protocol and score file to VoxRigor format.
 
@@ -324,7 +325,7 @@ def import_asvspoof2021_cm(
                 "ASVspoof 2021 challenge dataset; cite the official challenge and "
                 "dataset according to its terms."
             ),
-            access_date=date.today(),
+            access_date=access_date,
         )
         with temporary_manifest_path.open("x", encoding="utf-8", newline="\n") as handle:
             handle.write(manifest.model_dump_json(indent=2) + "\n")
