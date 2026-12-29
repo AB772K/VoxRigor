@@ -196,6 +196,7 @@ jobs:
                       "OSV vulnerability report",
                       "committed Ubuntu/Python 3.11 reference version locks for all six profiles",
                       "embedded third-party license-like files and per-file SHA-256 capture indexes for all six profiles",
+                  "separately sourced upstream license notice documents, identified by source tag and blob hash",
                   ],
                   "lock_scope": (
                       "Ubuntu Linux x86_64 / CPython 3.11 reference locks; "
@@ -234,6 +235,10 @@ jobs:
           mkdir -p python-profile-evidence/committed-locks/ubuntu-py311
           cp requirements/locks/ubuntu-py311/*.txt python-profile-evidence/committed-locks/ubuntu-py311/
           test "$(find python-profile-evidence/committed-locks/ubuntu-py311 -maxdepth 1 -type f -name '*.txt' | wc -l)" -eq 6
+          mkdir -p python-profile-evidence/manual-notices/sentencepiece-0.2.3
+          cp docs/third_party_notices/sentencepiece-0.2.3/LICENSE \
+            docs/third_party_notices/sentencepiece-0.2.3/README.md \
+            python-profile-evidence/manual-notices/sentencepiece-0.2.3/
           python - <<'PY'
           from pathlib import Path
           from zipfile import ZIP_DEFLATED, ZipFile
@@ -247,7 +252,10 @@ jobs:
           output = Path("dist/THIRD_PARTY_LICENSE_MATERIALS.zip")
           with ZipFile(output, "w", compression=ZIP_DEFLATED, compresslevel=9) as archive:
               for item in sorted(root.rglob("*")):
-                  if item.is_file() and "third-party-license-materials" in item.parts:
+                  if item.is_file() and (
+                      "third-party-license-materials" in item.parts
+                      or "manual-notices" in item.parts
+                  ):
                       archive.write(item, item.relative_to(root))
           print(f"Packaged {len(indexes)} profile license indexes into {output}")
           PY
@@ -261,9 +269,11 @@ jobs:
           the machine-readable OSV report, and a third-party-license-materials directory.
           Each profile's license-material directory contains the license-like files embedded in
           its installed distributions and an index.json with package versions and SHA-256 hashes.
-          These files are a capture aid, not legal clearance or proof that all native-component
-          notices have been collected. A separate THIRD_PARTY_LICENSE_MATERIALS.zip is included
-          for easier human review.
+          The manual-notices directory contains separately sourced upstream license documents for
+          a dependency whose installed wheel did not embed a copy; each has a README recording its
+          upstream tag and source hash. These files are review evidence, not legal clearance or
+          proof that all native-component notices have been collected. A separate
+          THIRD_PARTY_LICENSE_MATERIALS.zip is included for easier human review.
 
           The `committed-locks/ubuntu-py311` directory contains the six exact-version reference
           locks used by the workflow. They target Ubuntu Linux x86_64 / CPython 3.11 and were
