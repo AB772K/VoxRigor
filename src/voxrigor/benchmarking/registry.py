@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import date
 from enum import StrEnum
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal
 from urllib.parse import urlparse
 
@@ -103,6 +104,10 @@ class DatasetLicenseRecord(BaseModel):
     @model_validator(mode="after")
     def validate_review_evidence(self) -> DatasetLicenseRecord:
         if self.review_status is LicenseReviewStatus.QUALIFIED_REVIEWED:
+            if self.license_name.lower() == "unspecified" or self.terms_url is None:
+                raise ValueError(
+                    "qualified review requires an identified license and terms URL"
+                )
             required = {
                 "reviewer_name": self.reviewer_name,
                 "reviewer_qualifications": self.reviewer_qualifications,
@@ -162,8 +167,11 @@ class DatasetSourceRecord(BaseModel):
             DatasetAccessMethod.LOCAL_CONSENT,
             DatasetAccessMethod.USER_SUPPLIED,
         }
-        if self.access_method not in local_methods and self.source_url is None:
-            raise ValueError("source_url is required for non-local dataset access methods")
+        if self.access_method not in local_methods:
+            if self.source_url is None:
+                raise ValueError("source_url is required for non-local dataset access methods")
+            if self.accessed_on is None:
+                raise ValueError("accessed_on is required for non-local dataset access methods")
         return self
 
 
@@ -207,6 +215,22 @@ class DatasetProtocolRecord(BaseModel):
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise ValueError("official_protocol_url must be an http or https URL")
         return value
+
+    @field_validator("split_manifest_file")
+    @classmethod
+    def require_relative_split_manifest_path(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = value.replace("\\\\", "/")
+        if (
+            "\\x00" in normalized
+            or PurePosixPath(normalized).is_absolute()
+            or PureWindowsPath(normalized).is_absolute()
+            or PureWindowsPath(value).drive
+            or ".." in PurePosixPath(normalized).parts
+        ):
+            raise ValueError("split_manifest_file must be a safe relative path")
+        return normalized
 
     @model_validator(mode="after")
     def validate_split_manifest_pair(self) -> DatasetProtocolRecord:
