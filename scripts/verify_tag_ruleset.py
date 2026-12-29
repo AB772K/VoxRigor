@@ -63,9 +63,7 @@ def _ruleset_for_ref(ruleset: dict[str, Any], ref_name: str) -> frozenset[str] |
     )
 
 
-def verify_tag_ruleset(
-    rulesets: list[dict[str, Any]], tag_name: str
-) -> dict[str, Any]:
+def verify_tag_ruleset(rulesets: list[dict[str, Any]], tag_name: str) -> dict[str, Any]:
     if not tag_name.startswith("v"):
         raise ValueError("Release tag must begin with 'v'.")
 
