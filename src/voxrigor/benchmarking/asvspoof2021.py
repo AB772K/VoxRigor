@@ -269,6 +269,11 @@ def import_asvspoof2021_cm(
             "Refusing to overwrite scores.csv or benchmark.json in the output directory"
         )
 
+    temporary_score_path = resolved_output_dir / ".scores.csv.tmp"
+    temporary_manifest_path = resolved_output_dir / ".benchmark.json.tmp"
+    if temporary_score_path.exists() or temporary_manifest_path.exists():
+        raise ScoreFileError("Temporary import output already exists; inspect it before retrying")
+
     score_rows: list[dict[str, str | float | None]] = []
     for row in protocol_rows:
         trial_id = row["trial_id"]
@@ -286,8 +291,6 @@ def import_asvspoof2021_cm(
             }
         )
 
-    temporary_score_path = resolved_output_dir / ".scores.csv.tmp"
-    temporary_manifest_path = resolved_output_dir / ".benchmark.json.tmp"
     try:
         with temporary_score_path.open("x", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=_SCORE_COLUMNS, lineterminator="\n")
