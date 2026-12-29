@@ -25,7 +25,7 @@ voxrigor validate .\my-voice-research\voxrigor.json
 
 See [BENCHMARK_DATA_FORMAT.md](BENCHMARK_DATA_FORMAT.md) for the CSV and manifest formats.
 
-For ASVspoof 2021 LA, PA and DF countermeasure score files, see the [ASVspoof 2021 import guide](ASVSPOOF2021_ADAPTER.md). The adapter accepts local files only and does not verify dataset rights or implement the official min t-DCF evaluator.
+For ASVspoof 2021 LA, PA and DF countermeasure score files, see the [ASVspoof 2021 import and pooled min t-DCF guide](ASVSPOOF2021_ADAPTER.md). The importer reads local files only; pooled LA/PA min t-DCF requires an operator-supplied, hash-bound C012 provenance record. DF remains EER-only, and dataset rights are not verified.
 
 ## Phase 3: optional biometric model adapters
 
