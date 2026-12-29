@@ -28,12 +28,7 @@ def test_la_import_joins_by_trial_id_and_preserves_split_provenance(tmp_path: Pa
             "SPK3 LA_P_01 none loc_tx - bonafide trim progress\n"
             "SPK4 LA_P_02 none loc_tx A10 spoof trim progress\n"
         ),
-        (
-            "LA_E_02 -0.5\n"
-            "LA_P_02 -0.8\n"
-            "LA_E_01 1.2\n"
-            "LA_P_01 0.8\n"
-        ),
+        ("LA_E_02 -0.5\nLA_P_02 -0.8\nLA_E_01 1.2\nLA_P_01 0.8\n"),
     )
 
     result = import_asvspoof2021_cm(
@@ -73,7 +68,11 @@ def test_pa_import_maps_physical_access_conditions(tmp_path: Path) -> None:
     )
 
     result = import_asvspoof2021_cm(
-        protocol, scores, tmp_path / "imported", track="PA", subset="eval",
+        protocol,
+        scores,
+        tmp_path / "imported",
+        track="PA",
+        subset="eval",
         operating_threshold=0.1,
     )
     dataset = load_score_dataset(result.manifest_path)
@@ -98,7 +97,11 @@ def test_df_import_preserves_source_and_attack_metadata(tmp_path: Path) -> None:
     )
 
     result = import_asvspoof2021_cm(
-        protocol, scores, tmp_path / "imported", track="DF", subset="eval",
+        protocol,
+        scores,
+        tmp_path / "imported",
+        track="DF",
+        subset="eval",
         operating_threshold=0.0,
     )
     dataset = load_score_dataset(result.manifest_path)
@@ -122,7 +125,11 @@ def test_protocol_score_join_rejects_missing_and_unexpected_trials(tmp_path: Pat
 
     with pytest.raises(ScoreFileError, match="trial IDs do not match"):
         import_asvspoof2021_cm(
-            protocol, scores, tmp_path / "imported", track="LA", subset="eval",
+            protocol,
+            scores,
+            tmp_path / "imported",
+            track="LA",
+            subset="eval",
             operating_threshold=0.0,
         )
 
@@ -208,13 +215,22 @@ def test_subset_must_exist_and_threshold_must_not_use_evaluation_subset(tmp_path
 
     with pytest.raises(ScoreFileError, match="absent from the protocol"):
         import_asvspoof2021_cm(
-            protocol, scores, tmp_path / "missing", track="LA", subset="hidden",
+            protocol,
+            scores,
+            tmp_path / "missing",
+            track="LA",
+            subset="hidden",
             operating_threshold=0.0,
         )
     with pytest.raises(ScoreFileError, match="must differ"):
         import_asvspoof2021_cm(
-            protocol, scores, tmp_path / "same-split", track="LA", subset="eval",
-            operating_threshold=0.0, threshold_selection_split="eval",
+            protocol,
+            scores,
+            tmp_path / "same-split",
+            track="LA",
+            subset="eval",
+            operating_threshold=0.0,
+            threshold_selection_split="eval",
         )
 
 
@@ -233,7 +249,11 @@ def test_import_refuses_to_overwrite_existing_output(tmp_path: Path) -> None:
 
     with pytest.raises(ScoreFileError, match="Refusing to overwrite"):
         import_asvspoof2021_cm(
-            protocol, scores, output_dir, track="LA", subset="eval",
+            protocol,
+            scores,
+            output_dir,
+            track="LA",
+            subset="eval",
             operating_threshold=0.0,
         )
     assert (output_dir / "scores.csv").read_text(encoding="utf-8") == "preserve me\n"
@@ -250,7 +270,11 @@ def test_output_manifest_is_explicit_about_unverified_dataset_terms(tmp_path: Pa
     )
 
     result = import_asvspoof2021_cm(
-        protocol, scores, tmp_path / "imported", track="LA", subset="eval",
+        protocol,
+        scores,
+        tmp_path / "imported",
+        track="LA",
+        subset="eval",
         operating_threshold=0.0,
     )
     manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
