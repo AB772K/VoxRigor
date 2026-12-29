@@ -140,6 +140,7 @@ class DatasetSourceRecord(BaseModel):
     access_method: DatasetAccessMethod
     accessed_on: date | None = None
     release_revision: str = Field(min_length=1, max_length=200)
+    archive_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
     @field_validator("source_url")
     @classmethod
@@ -181,7 +182,7 @@ class DatasetProtocolRecord(BaseModel):
     protocol_id: str = Field(min_length=1, max_length=120)
     protocol_version: str = Field(min_length=1, max_length=80)
     split_names: list[str] = Field(min_length=1, max_length=32)
-    split_manifest_file: str | None = Field(default=None, max_length=500)
+    split_manifest_file: str | None = Field(default=None, min_length=1, max_length=500)
     split_manifest_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     official_protocol_url: str | None = Field(default=None, max_length=1000)
     notes: str | None = Field(default=None, max_length=2000)
@@ -221,7 +222,8 @@ class DatasetProtocolRecord(BaseModel):
             return None
         normalized = value.replace("\\", "/")
         if (
-            "\x00" in normalized
+            not normalized.strip()
+            or "\x00" in normalized
             or PurePosixPath(normalized).is_absolute()
             or PureWindowsPath(normalized).is_absolute()
             or PureWindowsPath(value).drive
