@@ -53,9 +53,7 @@ def test_dataset_registry_schema_is_valid_and_accepts_model_output() -> None:
 
 def test_dataset_registry_schema_rejects_permitted_redistribution_without_review() -> None:
     schema = json.loads(
-        (ROOT / "schemas/dataset-registry-entry-0.1.schema.json").read_text(
-            encoding="utf-8"
-        )
+        (ROOT / "schemas/dataset-registry-entry-0.1.schema.json").read_text(encoding="utf-8")
     )
     record = {
         "schema_version": "0.1",
