@@ -12,6 +12,7 @@ import typer
 from pydantic import ValidationError
 
 from voxrigor import __version__
+from voxrigor.benchmarking.asvspoof2021 import import_asvspoof2021_cm
 from voxrigor.benchmarking.dataset import load_score_dataset, sha256_file
 from voxrigor.benchmarking.errors import BenchmarkError, DatasetManifestError, ScoreFileError
 from voxrigor.benchmarking.models import (
@@ -296,6 +297,73 @@ def benchmark_init(
     typer.echo(f"Task: {manifest.task.value.upper()}")
     typer.echo(f"Evaluation trials: {len(dataset.records)} / {dataset.input_rows}")
     typer.echo(f"Labels: {json.dumps(dataset.label_counts, sort_keys=True)}")
+
+
+@benchmark_app.command("import-asvspoof2021-cm")
+def benchmark_import_asvspoof2021_cm(
+    protocol_file: Annotated[
+        Path, typer.Argument(help="Local ASVspoof 2021 CM trial_metadata.txt file.")
+    ],
+    score_file: Annotated[Path, typer.Argument(help="Local two-column ASVspoof CM score file.")],
+    threshold: Annotated[
+        float,
+        typer.Option("--threshold", help="Predeclared CM threshold in the score's original scale."),
+    ],
+    track: Annotated[
+        str, typer.Option("--track", help="ASVspoof 2021 countermeasure track: LA, PA or DF.")
+    ] = "LA",
+    subset: Annotated[
+        str, typer.Option("--subset", help="Protocol subset to evaluate, for example eval.")
+    ] = "eval",
+    threshold_selection_split: Annotated[
+        str | None,
+        typer.Option(
+            "--threshold-selection-split",
+            help="Optional non-evaluation protocol split used to select the threshold.",
+        ),
+    ] = None,
+    output_dir: Annotated[
+        Path,
+        typer.Option(
+            "--output-dir", help="New or empty destination directory for normalized files."
+        ),
+    ] = Path("asvspoof2021-import"),
+    access_date: Annotated[
+        date | None,
+        typer.Option(
+            "--access-date",
+            help="Date the operator obtained/accessed these local files (YYYY-MM-DD); not inferred.",
+        ),
+    ] = None,
+) -> None:
+    """Import an operator-supplied ASVspoof 2021 CM protocol and score file."""
+
+    try:
+        result = import_asvspoof2021_cm(
+            protocol_file,
+            score_file,
+            output_dir,
+            track=track,
+            subset=subset,
+            operating_threshold=threshold,
+            threshold_selection_split=threshold_selection_split,
+            access_date=access_date,
+        )
+    except (BenchmarkError, OSError, ValueError) as exc:
+        _handle_error(exc)
+
+    typer.secho("ASVspoof 2021 CM import validated.", fg=typer.colors.GREEN)
+    typer.echo(f"Track: {result.track}")
+    typer.echo(f"Subset: {result.subset}")
+    typer.echo(f"Trials matched: {result.input_trials}")
+    typer.echo(f"Selected evaluation trials: {result.selected_trials}")
+    typer.echo(f"Labels: {json.dumps(result.label_counts, sort_keys=True)}")
+    typer.echo(f"Score SHA-256: {result.score_file_sha256}")
+    typer.echo(f"Scores: {result.score_path}")
+    typer.echo(f"Manifest: {result.manifest_path}")
+    typer.echo(
+        "Rights note: this importer does not verify dataset access, use, consent or redistribution terms."
+    )
 
 
 @benchmark_app.command("validate")

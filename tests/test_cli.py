@@ -43,3 +43,70 @@ def test_cli_validation_failure_has_nonzero_exit(tmp_path: Path) -> None:
     result = runner.invoke(app, ["validate", str(tmp_path / "missing.json")])
     assert result.exit_code == 2
     assert "not found" in result.output.lower()
+
+
+def test_asvspoof2021_import_cli_creates_normalized_manifest(tmp_path: Path) -> None:
+    protocol = tmp_path / "trial_metadata.txt"
+    scores = tmp_path / "score.txt"
+    output_dir = tmp_path / "imported"
+    protocol.write_text(
+        "SPK1 LA_E_01 alaw ita_tx A07 bonafide notrim eval\n"
+        "SPK2 LA_E_02 gsm loc_tx A08 spoof notrim eval\n",
+        encoding="utf-8",
+    )
+    scores.write_text("LA_E_02 -0.4\nLA_E_01 0.9\n", encoding="utf-8")
+
+    result = runner.invoke(
+        app,
+        [
+            "benchmark",
+            "import-asvspoof2021-cm",
+            str(protocol),
+            str(scores),
+            "--track",
+            "LA",
+            "--subset",
+            "eval",
+            "--threshold",
+            "0.0",
+            "--output-dir",
+            str(output_dir),
+            "--access-date",
+            "2026-12-30",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Trials matched: 2" in result.output
+    assert "Selected evaluation trials: 2" in result.output
+    assert "does not verify dataset access" in result.output
+    assert (output_dir / "scores.csv").is_file()
+    assert (output_dir / "benchmark.json").is_file()
+
+
+def test_asvspoof2021_import_cli_requires_threshold(tmp_path: Path) -> None:
+    protocol = tmp_path / "trial_metadata.txt"
+    scores = tmp_path / "score.txt"
+    protocol.write_text(
+        "SPK1 LA_E_01 alaw ita_tx A07 bonafide notrim eval\n"
+        "SPK2 LA_E_02 gsm loc_tx A08 spoof notrim eval\n",
+        encoding="utf-8",
+    )
+    scores.write_text("LA_E_01 0.9\nLA_E_02 -0.4\n", encoding="utf-8")
+
+    result = runner.invoke(
+        app,
+        [
+            "benchmark",
+            "import-asvspoof2021-cm",
+            str(protocol),
+            str(scores),
+            "--track",
+            "LA",
+            "--subset",
+            "eval",
+        ],
+    )
+
+    assert result.exit_code != 0
+    assert not (tmp_path / "asvspoof2021-import" / "benchmark.json").exists()
