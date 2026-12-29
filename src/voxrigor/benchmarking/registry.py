@@ -120,16 +120,20 @@ class DatasetLicenseRecord(BaseModel):
                     "qualified review requires reviewer identity, qualifications, "
                     "review date and exact artifact revision: " + ", ".join(missing)
                 )
-        if self.redistribution is DatasetRedistributionPermission.PERMITTED:
-            if self.review_status is not LicenseReviewStatus.QUALIFIED_REVIEWED:
-                raise ValueError(
-                    "redistribution cannot be marked permitted without qualified review evidence"
-                )
-        if self.use_permission is DatasetUsePermission.COMMERCIAL_ALLOWED:
-            if self.review_status is not LicenseReviewStatus.QUALIFIED_REVIEWED:
-                raise ValueError(
-                    "commercial use cannot be marked allowed without qualified review evidence"
-                )
+        if (
+            self.redistribution is DatasetRedistributionPermission.PERMITTED
+            and self.review_status is not LicenseReviewStatus.QUALIFIED_REVIEWED
+        ):
+            raise ValueError(
+                "redistribution cannot be marked permitted without qualified review evidence"
+            )
+        if (
+            self.use_permission is DatasetUsePermission.COMMERCIAL_ALLOWED
+            and self.review_status is not LicenseReviewStatus.QUALIFIED_REVIEWED
+        ):
+            raise ValueError(
+                "commercial use cannot be marked allowed without qualified review evidence"
+            )
         return self
 
 
@@ -272,7 +276,7 @@ class DatasetRegistryEntry(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: str = Field(default="0.1", pattern=r"^0\.1$")
+    schema_version: Literal["0.1"] = "0.1"
     dataset_id: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{2,79}$")
     dataset_name: str = Field(min_length=1, max_length=160)
     dataset_version: str = Field(min_length=1, max_length=80)
