@@ -127,6 +127,22 @@ PR #81 merged as `569fca7336097f3c66ced83760533fbbd4301dd1`. The post-merge six-
 These results do not close the remaining release-gate items. The third-party licensing conditions in the conditional assessment, `refs/tags/v*` tag protection, independent security/reproducibility review, explicit final v1.0 scope acceptance, and the first immutable tag-specific validation plus manual draft-release inspection remain open. No version tag, public release or package-index publication has been created. Phase 9 remains blocked.
 
 
-## Embedded dependency notice capture — implementation in progress
+## Embedded dependency notice capture — engineering complete (2026-12-29)
 
-The new collector is designed to retain license-like files present in the installed wheels, alongside package/version/license metadata and SHA-256 hashes. It is not a legal completeness check and does not replace native-library, source-distribution, model, dataset, plugin or worker-image review. The acceptance item remains unchecked until the supply-chain workflow has passed for all six profiles and its output has been inspected.
+The six-profile notice-capture implementation is complete and merged. The pull-request run [#52479840755](https://github.com/AB772K/VoxRigor/actions/runs/52479840755) completed successfully for all six profiles. Inspection of the retained profile archives found 581 license/notice files across 169 profile-to-distribution records; 168 distributions had an embedded notice file. The sole distribution without an embedded notice was `sentencepiece 0.2.3` in the speaker profile. Its separately sourced upstream `v0.2.3` Apache-2.0 `LICENSE`, source tag and blob metadata are retained under `docs/third_party_notices/sentencepiece-0.2.3/` and packaged separately as a manual notice. This does not prove that the installed PyPI wheel was built from that upstream source tag.
+
+- PR #83 merged as `c5c812582fb998e69d5f93acb820b257c6c98122`. Its post-merge CI [#52481119879](https://github.com/AB772K/VoxRigor/actions/runs/52481119879), six-profile dependency/SBOM [#52481119807](https://github.com/AB772K/VoxRigor/actions/runs/52481119807), package validation [#52481119823](https://github.com/AB772K/VoxRigor/actions/runs/52481119823) and live rootless-Podman integration [#52481119819](https://github.com/AB772K/VoxRigor/actions/runs/52481119819) all passed on the same merge commit.
+- PR #84 merged as `955708ed332d348151da8f4c8f7201e93a4c3c2f`. Its post-merge CI [#52483129031](https://github.com/AB772K/VoxRigor/actions/runs/52483129031) and live rootless-Podman integration [#52483129084](https://github.com/AB772K/VoxRigor/actions/runs/52483129084) both passed on that exact commit.
+- The current documentation-only main commit is `ecf4a08eb81635e9121e60fb1d3110228aaae394`; its six-environment CI [#52484393759](https://github.com/AB772K/VoxRigor/actions/runs/52484393759) passed. The comparison from `955708e` to this commit contains documentation changes only.
+
+**Boundary:** the machine-capture engineering subtask is complete. The separate human license/redistribution acceptance item remains unchecked. Captured files and hashes do not establish native-binary component mapping, legal completeness, model/checkpoint rights, dataset permissions, plugin terms or worker-image redistribution permission. A qualified reviewer must resolve those exact items against the artifacts intended for release.
+
+## Remaining Phase 8 exit gates (verified 2026-12-29)
+
+- Qualified human license/redistribution review with reviewer identity/qualifications, exact artifact revisions, item-level findings and resolved notice/permission obligations.
+- Configure and verify the repository ruleset for `refs/tags/v*`; the current GitHub ruleset query returned no rulesets.
+- Independent security/reproducibility review with findings and resolutions recorded.
+- Explicit owner acceptance of the supported v1.0 scope and its documented limitations.
+- Only after those gates: create an authorized immutable pre-release tag, validate all five tag-specific workflows on its exact SHA, then manually dispatch and inspect the unpublished draft release.
+
+No version tag or GitHub release exists. PyPI/package-index publication remains deferred. Phase 9 remains blocked until the Phase 8 exit gates are closed.
