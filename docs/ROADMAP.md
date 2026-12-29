@@ -143,7 +143,7 @@ The last implementation and dependency change is the audited baseline `93fe4d96e
 Build:
 - full regression and integration suite;
 - supported-environment matrix;
-- dependency/SBOM/security review;
+- dependency/SBOM/security review and per-distribution embedded license-material capture;
 - data privacy audit;
 - package and release automation;
 - docs, demos and known-limitations register;

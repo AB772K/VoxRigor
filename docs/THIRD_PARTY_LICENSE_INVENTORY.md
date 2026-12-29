@@ -14,7 +14,7 @@ A reviewer-prepared assessment was supplied to the project owner on 2026-12-29. 
 
 This register summarizes the `pip-licenses` metadata collected from six isolated installation profiles: `core`, `audio`, `speaker`, `pad-onnx`, `dev` and `example-plugin`. The artifacts contain 176 profile-to-distribution records covering 71 unique distributions. Versions and license metadata below describe those exact CI environments at scan time.
 
-The metadata is not a substitute for reading the license text actually shipped with each wheel or source distribution. License names may be non-SPDX labels, composite expressions or full license text. They do not establish that all bundled native libraries, notices, model weights, datasets or redistribution conditions have been identified. No item in this document should be read as legal clearance.
+The metadata is not a substitute for reading the license text actually shipped with each wheel or source distribution. License names may be non-SPDX labels, composite expressions or full license text. They do not establish that all bundled native libraries, notices, model weights, datasets or redistribution conditions have been identified. No item in this document should be read as legal clearance.\n\n### Embedded Python distribution license-material capture\n\nPR preparation now adds `scripts/collect_distribution_licenses.py`, which inspects each isolated installed profile and copies license-like files listed by the distribution metadata or discoverable by license/notice filename and directory into a package/version-preserving folder. The collector writes an `index.json` with distribution name/version, license metadata, source and archive paths, byte counts and SHA-256 hashes. The supply-chain workflow will retain that folder with each profile artifact, and the draft-release workflow will bundle all six profiles into `THIRD_PARTY_LICENSE_MATERIALS.zip` alongside the existing profile-evidence archive.\n\nThis is a capture aid, not a license interpretation or completeness guarantee. It does not prove that every bundled native library notice was found, does not inspect every source distribution, and does not grant permission to redistribute model files, datasets, plugins, or operating-system packages. The new capture workflow must pass CI and a six-profile tag-specific run before its output can be cited as release evidence.
 
 The six CycloneDX SBOMs, exact resolutions, `pip-licenses` JSON and OSV reports are retained by the linked workflows. The later locked-profile verification confirmed the committed six reference locks against the exact installed third-party package sets; it did not provide legal review or redistribution approval. The scan returned no OSV advisory for the exact third-party versions queried at that time; this is not a guarantee against vulnerabilities discovered later.
 
@@ -120,3 +120,24 @@ A conditional assessment is now recorded in [LICENSE_REVIEW_2026-12-29.md](LICEN
 - approval decision and evidence link.
 
 Keep the Phase 8 acceptance item unchecked until the remaining third-party conditions have been checked against the exact materials and the required notices, permissions and source obligations are documented. The conditional assessment is meaningful review evidence, but it is not unconditional legal advice or complete redistribution clearance.
+
+
+## Machine-capture result (2026-12-29)
+
+The six-profile capture completed successfully in [Python dependency audit and SBOM run #52479840755](https://github.com/AB772K/VoxRigor/actions/runs/52479840755), on candidate commit `2344f16b64e829509be0e6c85ee7f2dc43ae33f3`. The run retained a separate artifact for each profile. Inspection of all six `index.json` files and archives produced the following results:
+
+| Profile | Third-party distributions | With captured files | Captured files |
+|---|---:|---:|---:|
+| `core` | 14 | 14 | 66 |
+| `audio` | 19 | 19 | 80 |
+| `speaker` | 50 | 49 | 171 |
+| `pad-onnx` | 36 | 36 | 97 |
+| `dev` | 36 | 36 | 101 |
+| `example-plugin` | 14 | 14 | 66 |
+| **Total profile records/files** | **169** | **168** | **581** |
+
+The sole distribution without a captured document is `sentencepiece 0.2.3` in the `speaker` profile. Its SPDX license expression is `Apache-2.0`, but its installed distribution metadata has no `License` text and the collector found no matching notice file. This must be checked against the exact upstream wheel/source distribution and the relevant upstream license before any redistribution decision.
+
+Archive inspection confirmed that the tightened collector did not include `.py`, `.pyc` or `__pycache__` entries. The collector captures named license/notice documents and text-like documents under `*.dist-info/licenses`; it is not a guarantee that every native component notice is present. It does not cover source-distribution differences, external checkpoints, datasets, plugins or the worker image's OS packages, and it grants no redistribution permission.
+
+The machine-capture engineering item can be considered complete. Keep the separate human licensing and redistribution acceptance item open until all remaining conditions are resolved by the reviewer.
