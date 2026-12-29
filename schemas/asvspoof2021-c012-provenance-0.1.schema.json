@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AB772K/VoxRigor/blob/main/schemas/asvspoof2021-c012-provenance-0.1.schema.json",
+  "title": "VoxRigor ASVspoof 2021 pooled C012 provenance",
+  "description": "Binds pooled LA/PA min t-DCF coefficients to the exact imported protocol, subset and score file. It records operator claims and hashes; it does not authenticate the source or grant dataset rights.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "track",
+    "subset",
+    "protocol_id",
+    "score_file_sha256",
+    "c0",
+    "c1",
+    "c2",
+    "source_kind",
+    "source_name",
+    "source_url",
+    "coefficient_artifact_name",
+    "coefficient_artifact_sha256"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "0.1",
+      "default": "0.1"
+    },
+    "metric": {
+      "const": "asvspoof2021-min-tdcf-pooled",
+      "default": "asvspoof2021-min-tdcf-pooled"
+    },
+    "track": {
+      "enum": ["LA", "PA"]
+    },
+    "subset": {
+      "enum": ["eval", "progress"]
+    },
+    "condition": {
+      "const": "Pooled",
+      "default": "Pooled"
+    },
+    "protocol_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120
+    },
+    "score_file_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "c0": {
+      "type": "number",
+      "minimum": 0
+    },
+    "c1": {
+      "type": "number",
+      "minimum": 0
+    },
+    "c2": {
+      "type": "number",
+      "minimum": 0
+    },
+    "source_kind": {
+      "enum": [
+        "official_precomputed",
+        "recomputed_from_official_asv_scores",
+        "operator_supplied"
+      ]
+    },
+    "source_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "source_url": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https?://"
+    },
+    "evaluation_package_commit": {
+      "const": "9b33f5eca887bd3bf629e3fb79428cd9bb7ac972",
+      "default": "9b33f5eca887bd3bf629e3fb79428cd9bb7ac972"
+    },
+    "coefficient_artifact_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "coefficient_artifact_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  }
+}
