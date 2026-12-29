@@ -189,7 +189,11 @@ def test_non_finite_scores_are_rejected(tmp_path: Path, score: str) -> None:
 
     with pytest.raises(ScoreFileError, match="non-finite"):
         import_asvspoof2021_cm(
-            protocol, scores, tmp_path / "imported", track="LA", subset="eval",
+            protocol,
+            scores,
+            tmp_path / "imported",
+            track="LA",
+            subset="eval",
             operating_threshold=0.0,
         )
 
