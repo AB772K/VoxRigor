@@ -1,0 +1,41 @@
+{
+  "schema_version": "0.1",
+  "dataset_id": "in-the-wild-hf-candidate",
+  "dataset_name": "In-The-Wild audio deepfake detection dataset (Hugging Face repackaging candidate)",
+  "dataset_version": "SpeechAntiSpoofingBenchmarks/InTheWild commit a957f25",
+  "task": "pad",
+  "source": {
+    "source_url": "https://huggingface.co/datasets/SpeechAntiSpoofingBenchmarks/InTheWild",
+    "access_method": "official_download",
+    "accessed_on": "2026-12-30",
+    "release_revision": "a957f25 (Hugging Face repackaging commit; original audio source and file-level hashes not yet reconciled)"
+  },
+  "license": {
+    "license_name": "CONFLICT: original Fraunhofer source page states CC BY-NC 4.0; Hugging Face repackaging states Apache-2.0",
+    "terms_url": "https://deepfake-demo.aisec.fraunhofer.de/in_the_wild",
+    "review_status": "not_reviewed",
+    "use_permission": "permission_required",
+    "redistribution": "not_assumed",
+    "notes": "Do not assume the derivative repository's Apache-2.0 label overrides the original dataset terms or upstream audio rights. Resolve exact audio provenance, dataset release, terms and redistribution rights before use. The candidate is metadata only; no audio has been downloaded or redistributed by this registry work."
+  },
+  "protocols": [
+    {
+      "protocol_id": "hf-in-the-wild-test-split",
+      "protocol_version": "a957f25",
+      "split_names": [
+        "test"
+      ],
+      "official_protocol_url": "https://deepfake-demo.aisec.fraunhofer.de/in_the_wild",
+      "notes": "Candidate split label from the pinned Hugging Face repackaging. This is not an official ASVspoof protocol. Verify sample identity, audio hashes, speaker/source metadata, preprocessing and compatibility before evaluating."
+    }
+  ],
+  "privacy": {
+    "contains_raw_audio": true,
+    "contains_identifiable_voice": true,
+    "consent_status": "not_verified",
+    "retention_policy": "Do not download or retain until source terms and access permissions are verified. If later authorized, keep local and access-controlled; do not commit audio, upload it to public CI or include it in public artifacts.",
+    "privacy_notes": "The source dataset describes recordings of public figures gathered from publicly available media. Public availability does not remove privacy, publicity, consent or platform terms concerns. Keep voice-identifying metadata out of public results."
+  },
+  "citation": "Müller, N. M., Czempin, P., Dieckmann, F., Froghyar, A., & Böttinger, K. (2022). Does Audio Deepfake Detection Generalize? Interspeech.",
+  "registry_notes": "Candidate record only. Not approved for research use or redistribution. Source license conflict requires human resolution; see docs/DATASET_REGISTRY.md and docs/DATASET_AND_MODEL_POLICY.md."
+}
