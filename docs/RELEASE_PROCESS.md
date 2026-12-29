@@ -30,7 +30,7 @@ The workflow does not upload to PyPI or any other package index. The GitHub-host
 The draft release assets include:
 - the wheel;
 - the source distribution;
-- the six-profile dependency evidence archive (`VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip`), containing SBOMs, exact dependency versions, package license metadata, OSV audit reports, the six committed Ubuntu/Python 3.11 reference version locks and per-profile embedded license-material folders;\n- `THIRD_PARTY_LICENSE_MATERIALS.zip`, containing the captured license-like files and the package/version/hash indexes for each profile;
+- the six-profile dependency evidence archive (`VOXRIGOR_PYTHON_PROFILE_EVIDENCE.zip`), containing SBOMs, exact dependency versions, package license metadata, OSV audit reports, the six committed Ubuntu/Python 3.11 reference version locks and per-profile embedded license-material folders;\n- `THIRD_PARTY_LICENSE_MATERIALS.zip`, containing the captured license-like files and package/version/hash indexes for each profile, plus separately identified upstream notice documents (with source tag and blob hash) where an installed wheel did not embed a copy;
 - `SHA256SUMS`; and
 - `BUILD_PROVENANCE.json`.
 
