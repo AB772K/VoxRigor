@@ -309,13 +309,6 @@ def benchmark_import_asvspoof2021_cm(
         Path, typer.Argument(help="Local ASVspoof 2021 CM trial_metadata.txt file.")
     ],
     score_file: Annotated[Path, typer.Argument(help="Local two-column ASVspoof CM score file.")],
-    threshold: Annotated[
-        float | None,
-        typer.Option(
-            "--threshold",
-            help="Optional predeclared CM threshold; needed only for generic PAD operating-point metrics.",
-        ),
-    ] = None,
     score_direction: Annotated[
         ScoreDirection,
         typer.Option(
@@ -323,6 +316,13 @@ def benchmark_import_asvspoof2021_cm(
             help="Required score orientation: higher_is_genuine or lower_is_genuine.",
         ),
     ],
+    threshold: Annotated[
+        float | None,
+        typer.Option(
+            "--threshold",
+            help="Optional predeclared CM threshold; needed only for generic PAD operating-point metrics.",
+        ),
+    ] = None,
     track: Annotated[
         str, typer.Option("--track", help="ASVspoof 2021 countermeasure track: LA, PA or DF.")
     ] = "LA",
