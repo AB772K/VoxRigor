@@ -1,12 +1,12 @@
-# ASVspoof 2021 Countermeasure Score Import
+# ASVspoof 2021 Countermeasure Score Import and Pooled min t-DCF
 
-VoxRigor can import operator-supplied ASVspoof 2021 countermeasure (CM) score files for the LA, PA and DF tracks into its normalized score-trial format.
+VoxRigor imports operator-supplied ASVspoof 2021 countermeasure (CM) score files for the LA, PA and DF tracks into its normalized score-trial format. It also provides a narrowly scoped pooled normalized min t-DCF evaluator for LA and PA when the operator supplies matching C012 coefficients and their provenance.
 
-This adapter is an **offline format importer**, not a dataset downloader, challenge certification or implementation of the official ASVspoof min t-DCF evaluator.
+This is not a dataset downloader, challenge certification or a complete reproduction of the official decomposed evaluation tables.
 
 ## Input files
 
-Provide the track's official `trial_metadata.txt` and the corresponding two-column CM `score.txt` file.
+Provide the track's official trial_metadata.txt and corresponding two-column CM score.txt file.
 
 The protocol file is whitespace-separated and uses a track-specific field layout:
 
@@ -20,47 +20,57 @@ The score file contains the trial ID and one numeric CM score per row. The impor
 
 The importer preserves the official subset, speaker ID, attack code and available condition metadata. The PA track is explicitly labelled as a physical-access condition; the importer does not claim to reproduce a physical setup or recording path.
 
-## Command
+## Import command
 
-Install VoxRigor and run the command using the local paths supplied by the dataset operator:
+Install VoxRigor and use local paths supplied by the dataset operator:
 
-```powershell
-voxrigor benchmark import-asvspoof2021-cm .\keys\LA\CM\trial_metadata.txt .\scores\score.txt --track LA --subset eval --threshold 0.0 --score-direction higher_is_genuine --threshold-selection-split progress --access-date 2026-12-30 --output-dir .\runs\asvspoof2021-la
-```
+    voxrigor benchmark import-asvspoof2021-cm .\keys\LA\CM\trial_metadata.txt .\scores\score.txt --track LA --subset eval --score-direction higher_is_genuine --output-dir .\runs\asvspoof2021-la
 
-For another track, change `--track` to `PA` or `DF` and use that track's matching protocol and score files.
+For another track, change --track to PA or DF and use that track's matching protocol and score files.
 
-- `--threshold` is required. It must be declared in the score's original scale.
-- `--score-direction` is required and must match the producer's actual score semantics: `higher_is_genuine` or `lower_is_genuine`. Do not infer this from the track name. The official reference tooling exposes score inversion for some LA/PA evaluation paths, so verify the scoring convention for the system that produced the file.
-- `--threshold-selection-split` is optional. When supplied, it must differ from the evaluation subset and contain both bona-fide and spoof trials. This records development-split threshold provenance; it does not select the threshold automatically.
-- Without `--threshold-selection-split`, the threshold is recorded as externally supplied.
-- `--access-date` is optional and records the date the operator actually accessed/obtained the files. It is never inferred by the importer.
-- The output directory must not already contain `scores.csv` or `benchmark.json`.
+- --score-direction is required and must match the score producer: higher_is_genuine or lower_is_genuine.
+- --threshold is optional during import. Supply it when you also want VoxRigor's generic PAD operating-point report. Omit it for a threshold-free ASVspoof min t-DCF workflow.
+- --threshold-selection-split is optional and requires --threshold. It records the distinct development split from which an operator selected the threshold; it does not select a threshold automatically.
+- --access-date records the date the operator actually obtained/accessed the files. It is never inferred.
+- The output directory must not already contain scores.csv or benchmark.json.
 
-The importer produces:
-- `scores.csv`: normalized VoxRigor score-trial records;
-- `benchmark.json`: manifest containing source/protocol details, score hash, threshold provenance and the operator-supplied access date (when provided).
+The importer produces scores.csv and benchmark.json. The normalized score file is SHA-256-bound to the manifest.
 
-Then run the normal PAD evaluator:
+## Pooled LA/PA min t-DCF
 
-```powershell
-voxrigor benchmark validate .\runs\asvspoof2021-la\benchmark.json
-voxrigor benchmark run .\runs\asvspoof2021-la\benchmark.json --output .\runs\benchmarks
-```
+The official ASVspoof 2021 evaluation package computes normalized min t-DCF from the organizer's C0/C1/C2 coefficients and a stepwise detection curve. The official configuration enables this metric for LA and PA; DF is EER-only. VoxRigor pins the reference semantics to organizer repository commit 9b33f5eca887bd3bf629e3fb79428cd9bb7ac972.
 
-## Interpretation and limitations
+VoxRigor currently supports the **pooled** LA/PA metric only. It does not compute C012 from ASV scores, fetch official keys, or implement the official condition-decomposed LA/PA tables. For every run, the supplied coefficients must match the exact track, subset, pooled condition, official ASV setup and cost model.
 
-The ASVspoof 2021 evaluator and protocol definitions are challenge-specific. This adapter imports countermeasure scores and retains the track metadata; it does **not** currently reproduce the official challenge's min t-DCF pipeline, its ASV-score/C012 coefficient handling, or every challenge-specific aggregation rule. Do not compare VoxRigor's generic PAD report directly with official challenge leaderboard values unless the protocol, metric definition, trial population and operating-point assumptions have been reconciled.
+Create a C012 provenance JSON using schema schemas/asvspoof2021-c012-provenance-0.1.schema.json. It must include:
+- track (LA or PA), subset (eval or progress), condition Pooled and exact protocol_id;
+- SHA-256 of the imported scores.csv;
+- C0, C1 and C2 copied from the matching official C012 record;
+- how the coefficients were obtained, source name and URL;
+- the exact coefficient artifact filename and its SHA-256; and
+- the pinned official evaluation-package commit.
 
-The threshold and score direction are explicit inputs. VoxRigor does not select a threshold from the evaluation subset, and it does not assume that every system's raw CM scores share one orientation. The operator must select the direction documented by the score producer; the manifest records that choice. The official ASVspoof evaluation tooling and baseline code include score-inversion handling, so direction must be checked rather than inferred from LA, PA or DF alone.
+The original C012 artifact must be retained locally. Do not substitute a checksum of the JSON file for the checksum of the original coefficient artifact. The CLI checks that the artifact on disk has the declared SHA-256 and binds the provenance record to the manifest's exact score-file hash.
+
+Run the evaluator:
+
+    voxrigor benchmark asvspoof2021-min-tdcf .\runs\asvspoof2021-la\benchmark.json .\keys\LA\LA-C012-eval-provenance.json .\keys\LA\LA-C012-eval.npy --output .\runs\asvspoof2021-la\min-tdcf.json
+
+Use the corresponding PA artifacts and manifest for PA. DF is intentionally rejected for this command. The output records normalized min t-DCF, the selected normalized score threshold, stepwise EER, class counts, coefficient provenance, score/manifest hashes and limitations.
+
+The score orientation is normalized so larger values mean bona fide, but the declared orientation must still match the model's real score semantics. The reference package uses a stable, stepwise DET curve and an initial minimum-score-minus-0.001 sentinel threshold; VoxRigor mirrors those conventions for the pooled computation.
+
+### Important validation boundary
+
+The algorithm is tested against hand-calculated fixtures derived from the pinned official reference semantics. This is not yet a real-data parity claim. Exact organizer-score/reference-output reconciliation, protocol-specific C012 provenance, and the condition-decomposed outputs remain pending. VoxRigor checks the hashes and consistency of operator-provided values; it cannot independently prove that a coefficient file is authentic or that a coefficient set is correct for an experiment. Do not call a result an official leaderboard result until those checks are complete.
 
 ## Rights, privacy and data handling
 
-The command reads local files only. It does not fetch keys, metadata, scores or audio; it does not verify account agreements, dataset terms, participant consent, permitted research use or redistribution rights. The generated manifest deliberately identifies the dataset terms as requiring operator verification.
+The commands read local files only. They do not fetch keys, metadata, scores or audio; they do not verify account agreements, dataset terms, participant consent, permitted research use or redistribution rights. The dataset registry therefore keeps each candidate unapproved until its terms, content rights, protocol and privacy conditions are reviewed.
 
-Before using ASVspoof files, read the current official challenge terms and obtain the files through an authorized channel. Do not commit score files, protocol metadata containing sensitive identifiers, raw audio or derived participant data to the public repository. Do not redistribute any of those materials unless the applicable terms permit it.
+Before using ASVspoof files, read the current official challenge terms and obtain the files through an authorized channel. Do not commit score files, protocol metadata containing sensitive identifiers, raw audio or derived participant data to the public repository. Do not redistribute these materials unless the applicable terms permit it.
 
 ## Reference sources
 
-- [ASVspoof 2021 official evaluation package](https://github.com/asvspoof-challenge/2021/tree/main/eval-package)
-- [ASVspoof challenge website](https://www.asvspoof.org/index2021.html)
+- ASVspoof 2021 official evaluation package: https://github.com/asvspoof-challenge/2021/tree/9b33f5eca887bd3bf629e3fb79428cd9bb7ac972/eval-package
+- ASVspoof challenge website: https://www.asvspoof.org/index2021.html

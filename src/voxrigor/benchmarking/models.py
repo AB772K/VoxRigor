@@ -190,8 +190,8 @@ class DatasetManifest(BaseModel):
             elif self.threshold_selection_split is not None:
                 raise ValueError("external threshold must not specify a selection split")
 
-        if self.task is BenchmarkTask.PAD and self.operating_threshold is None:
-            raise ValueError("PAD evaluation requires a predeclared operating_threshold")
+        # Some challenge-specific metrics (for example pooled ASVspoof min t-DCF)
+        # are threshold-free. The selected evaluator enforces any threshold it needs.
         if len(set(self.group_columns)) != len(self.group_columns):
             raise ValueError("group_columns must not contain duplicates")
         if self.require_group_disjointness and not self.group_columns:
