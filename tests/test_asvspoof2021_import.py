@@ -146,7 +146,11 @@ def test_duplicate_protocol_trial_ids_are_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(ScoreFileError, match="duplicate trial ID"):
         import_asvspoof2021_cm(
-            protocol, scores, tmp_path / "imported", track="LA", subset="eval",
+            protocol,
+            scores,
+            tmp_path / "imported",
+            track="LA",
+            subset="eval",
             operating_threshold=0.0,
         )
 
@@ -163,7 +167,11 @@ def test_duplicate_score_trial_ids_are_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(ScoreFileError, match="duplicate trial ID"):
         import_asvspoof2021_cm(
-            protocol, scores, tmp_path / "imported", track="LA", subset="eval",
+            protocol,
+            scores,
+            tmp_path / "imported",
+            track="LA",
+            subset="eval",
             operating_threshold=0.0,
         )
 
@@ -198,7 +206,11 @@ def test_track_specific_protocol_column_count_is_enforced(tmp_path: Path) -> Non
 
     with pytest.raises(ScoreFileError, match="expected 12"):
         import_asvspoof2021_cm(
-            protocol, scores, tmp_path / "imported", track="PA", subset="eval",
+            protocol,
+            scores,
+            tmp_path / "imported",
+            track="PA",
+            subset="eval",
             operating_threshold=0.0,
         )
 
