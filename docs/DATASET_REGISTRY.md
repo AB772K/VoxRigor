@@ -85,3 +85,17 @@ The JSON Schema can be applied with any Draft 2020-12 validator. The Pydantic mo
 ## Current registry state
 
 No real dataset entry is approved yet. Candidate datasets remain listed in [Dataset, Model and Artifact Policy](DATASET_AND_MODEL_POLICY.md), with their permission cautions. The first Phase 9 dataset must be selected only after its exact release, official terms, access method, protocol and consent/privacy requirements have been verified. Dataset files remain outside the repository unless their terms explicitly allow redistribution.
+
+
+## First candidate record — In-The-Wild
+
+The initial candidate metadata record is `docs/datasets/in-the-wild-candidate.json`. It is deliberately **not approved for use or redistribution**.
+
+The source check found conflicting license statements: Fraunhofer's original dataset page labels the dataset and associated documentation CC BY-NC 4.0, while the later `SpeechAntiSpoofingBenchmarks/InTheWild` Hugging Face repackaging labels that repository Apache-2.0. A repackaging license does not, by itself, resolve rights in the original audio. Treat use as permission-required and redistribution as not-assumed until exact audio provenance, original source terms, repackaging contributions and any additional rights are reconciled.
+
+The candidate record pins the visible repackaging commit `a957f25`, but the original archive provenance and file-level content hashes have not been independently established. The dataset has not been downloaded, loaded or added to the repository. Do not start a benchmark run until the source, access conditions, protocol and privacy/consent requirements are resolved.
+
+Public source pages:
+- Original Fraunhofer dataset page: https://deepfake-demo.aisec.fraunhofer.de/in_the_wild
+- Repackaged Hugging Face dataset card: https://huggingface.co/datasets/SpeechAntiSpoofingBenchmarks/InTheWild
+- Repackaged dataset revision/file tree: https://huggingface.co/datasets/SpeechAntiSpoofingBenchmarks/InTheWild/tree/a957f25
