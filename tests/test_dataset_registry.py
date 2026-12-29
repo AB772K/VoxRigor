@@ -12,10 +12,6 @@ from voxrigor.benchmarking.registry import (
     DatasetProtocolRecord,
     DatasetRedistributionPermission,
     DatasetRegistryEntry,
-    DatasetSourceRecord,
-    DatasetTask,
-    DatasetUsePermission,
-    LicenseReviewStatus,
 )
 
 VALID_ENTRY = {
@@ -194,3 +190,28 @@ def test_identifiable_voice_data_requires_explicit_consent_state() -> None:
 def test_registry_entry_rejects_unknown_fields() -> None:
     with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
         DatasetRegistryEntry.model_validate({**VALID_ENTRY, "redistribution_allowed": True})
+
+
+def test_commercial_use_requires_qualified_review_evidence() -> None:
+    with pytest.raises(ValidationError, match="qualified review evidence"):
+        DatasetLicenseRecord.model_validate(
+            {
+                "license_name": "Example terms",
+                "use_permission": "commercial_allowed",
+                "review_status": "owner_reviewed",
+            }
+        )
+
+
+def test_review_identity_fields_must_not_be_whitespace_only() -> None:
+    with pytest.raises(ValidationError, match="review identity fields"):
+        DatasetLicenseRecord.model_validate(
+            {
+                "license_name": "Example terms",
+                "review_status": "qualified_reviewed",
+                "reviewer_name": "Reviewer",
+                "reviewer_qualifications": "  ",
+                "reviewed_on": "2026-12-30",
+                "reviewed_artifact_revision": "release-1",
+            }
+        )
