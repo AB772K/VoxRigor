@@ -32,6 +32,20 @@ jobs:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
 
+      - name: Verify active version-tag protection ruleset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/rulesets?includes_parents=true&per_page=100" \
+            --jq '.[]' | jq -s '.' > tag-rulesets.json
+          python scripts/verify_tag_ruleset.py \
+            --rulesets tag-rulesets.json \
+            --tag "$TAG_NAME"
+
       - name: Verify tag format and record exact commit
         id: tag
         shell: bash

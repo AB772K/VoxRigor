@@ -39,9 +39,24 @@ The reference locks target Ubuntu Linux x86_64 / CPython 3.11; they are version 
 
 ## 4. Tag protection
 
-Before creating any release candidate, repository maintainers should configure a GitHub tag ruleset for `refs/tags/v*` that restricts creation/update/deletion to authorized maintainers and prevents tag movement or reuse. The repository currently has no tag ruleset recorded in GitHub. This control is an owner-side repository setting, not something the release workflow can enforce from its read-only verification job.
+As of 2026-12-29, the repository has no active version-tag ruleset. Before creating any release candidate, configure two active repository tag rulesets matching `refs/tags/v*`:
 
-Never force-push or move an existing version tag. Create a new patch/pre-release tag for corrections.
+1. **Authorized creation:** target `tag`, include `refs/tags/v*`, and enable the `creation` rule. Add only explicitly authorized release maintainers to this ruleset's bypass list.
+2. **Permanent immutability:** target `tag`, include `refs/tags/v*`, and enable both `update` and `deletion`. Leave this ruleset's bypass list empty so even the authorized creators cannot move or delete an existing version tag.
+
+GitHub applies multiple matching rulesets cumulatively, so separating creation permission from update/deletion protection preserves immutability while still allowing an authorized maintainer to create a new tag. See [GitHub's ruleset layering documentation](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets#about-rule-layering).
+
+The manually dispatched draft-release workflow now reads the effective repository/parent rulesets before checking tag workflow runs. It fails closed unless it finds two distinct active rulesets for the selected tag: one with the exact `refs/tags/v*` include pattern and a `creation` rule, and another with the same pattern plus `update` and `deletion`. If GitHub exposes the bypass-actor data, the verifier also rejects an empty creation allowlist or a non-empty immutability allowlist. GitHub may omit `bypass_actors` for read-only callers; a maintainer must therefore inspect both allowlists in repository Settings and confirm that only authorized maintainers can bypass the creation rule and nobody can bypass immutability.
+
+The two importable JSON templates are:
+- [Authorized version-tag creation](rulesets/version-tag-creation.json), with the repository owner account `AB772K` as the only configured creation bypass actor.
+- [Immutable version tags](rulesets/version-tag-immutability.json), with an empty bypass list and both update/deletion protection.
+
+Import both files from repository **Settings → Rules → Rulesets → New ruleset → Import a ruleset**, then save them as active. After importing, verify the creation bypass actor is the intended maintainer account and that the immutability ruleset has no bypass actors. Add other maintainers to the creation ruleset only after confirming their GitHub account IDs and approval; do not add bypass actors to the immutability ruleset.
+
+These files are configuration templates, not active repository controls. The repository currently has no ruleset. The connected repository interface can inspect rulesets but cannot create or import them, so a repository administrator must complete this Settings action.
+
+Never force-push or move an existing version tag. The `update` and `deletion` rules protect the ref; create a new patch/pre-release tag for corrections.
 
 ## 5. Rollback and retraction
 
