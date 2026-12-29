@@ -188,7 +188,8 @@ def test_rulesets_without_visible_bypass_lists_are_accepted_with_warning(
     result = _invoke(tmp_path, rulesets)
 
     assert result.returncode == 0, result.stderr
-    assert "must confirm" in result.stdout
+    assert "Maintainer check required" in result.stdout
+    assert "GitHub did not expose all bypass_actors" in result.stdout
 
 
 def test_non_version_tag_is_rejected(tmp_path: Path) -> None:
