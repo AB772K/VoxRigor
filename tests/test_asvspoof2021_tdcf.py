@@ -2,19 +2,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
-
 import pytest
 from typer.testing import CliRunner
 
-from voxrigor.benchmarking.dataset import ScoreTrial
-from voxrigor.benchmarking.errors import MetricError
-from voxrigor.benchmarking.models import ScoreDirection
 from voxrigor.benchmarking.asvspoof2021_tdcf import (
     ASVSPOOF2021_EVALUATION_PACKAGE_COMMIT,
     ASVspoofC012Provenance,
     compute_asvspoof2021_min_tdcf,
 )
+from voxrigor.benchmarking.dataset import ScoreTrial
+from voxrigor.benchmarking.errors import MetricError
+from voxrigor.benchmarking.models import ScoreDirection
 from voxrigor.cli import app
 
 
