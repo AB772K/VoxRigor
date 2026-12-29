@@ -284,7 +284,5 @@ def test_in_the_wild_candidate_is_conservatively_unapproved() -> None:
 
     assert candidate.license.review_status is LicenseReviewStatus.NOT_REVIEWED
     assert candidate.license.use_permission is DatasetUsePermission.PERMISSION_REQUIRED
-    assert (
-        candidate.license.redistribution is DatasetRedistributionPermission.NOT_ASSUMED
-    )
+    assert candidate.license.redistribution is DatasetRedistributionPermission.NOT_ASSUMED
     assert "CONFLICT" in candidate.license.license_name
