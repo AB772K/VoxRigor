@@ -221,9 +221,9 @@ class DatasetProtocolRecord(BaseModel):
     def require_relative_split_manifest_path(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        normalized = value.replace("\\\\", "/")
+        normalized = value.replace("\\", "/")
         if (
-            "\\x00" in normalized
+            "\x00" in normalized
             or PurePosixPath(normalized).is_absolute()
             or PureWindowsPath(normalized).is_absolute()
             or PureWindowsPath(value).drive
