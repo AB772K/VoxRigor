@@ -51,7 +51,7 @@ Phase 9 addresses documented gaps carried forward from Phases 2–6. It does not
 
 ## Milestones and exit criteria
 
-- [ ] **P9.1 — Dataset registry:** at least one candidate dataset has a complete provenance/terms record and a protocol manifest; no dataset is assumed licensed merely because it is downloadable.
+- [ ] **P9.1 — Dataset registry:** model/schema/tests and a first In-The-Wild candidate metadata record are present. The candidate pins the repackaging commit but exposes conflicting original/repackaged license statements; rights, provenance and original audio hashes remain unresolved. P9.1 stays incomplete until one exact candidate release has verified terms, permissions and protocol evidence.
 - [ ] **P9.2 — Reference adapters:** each newly supported score format has deterministic fixtures, strict validation and reference comparisons.
 - [ ] **P9.3 — Empirical baseline:** at least one approved ASV dataset/protocol and one approved PAD dataset/protocol have reproducible baseline results, or a documented blocker if suitable permissions/data are unavailable.
 - [ ] **P9.4 — Cross-dataset study:** compatible experiments quantify transfer/calibration/condition effects with uncertainty and complete sample accounting.
