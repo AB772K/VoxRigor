@@ -156,7 +156,7 @@ def test_min_tdcf_cli_binds_coefficients_to_exact_imported_scores(tmp_path: Path
         ],
     )
     assert imported.exit_code == 0, imported.output
-    assert "No threshold supplied" in imported.output
+    assert "Threshold: not supplied" in imported.output
 
     normalized_scores = imported_dir / "scores.csv"
     coefficient_artifact = tmp_path / "C012-fixture.bin"
