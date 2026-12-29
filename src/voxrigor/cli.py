@@ -259,8 +259,9 @@ def benchmark_init(
     if task is BenchmarkTask.PAD and threshold is None:
         _handle_error(
             DatasetManifestError(
-                "PAD benchmark init requires --threshold; use the ASVspoof min-tDCF "
-                "command for threshold-free challenge evaluation"
+                "PAD benchmark init requires a predeclared operating_threshold "
+                "(--threshold); use the ASVspoof min-tDCF command for threshold-free "
+                "challenge evaluation"
             )
         )
     # Keep the manifest beside its score CSV by default so the relative
