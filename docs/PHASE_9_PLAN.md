@@ -51,7 +51,7 @@ Phase 9 addresses documented gaps carried forward from Phases 2–6. It does not
 
 ## Milestones and exit criteria
 
-- [ ] **P9.1 — Dataset registry:** model/schema/tests and a first In-The-Wild candidate metadata record are present. The candidate pins the repackaging commit but exposes conflicting original/repackaged license statements; rights, provenance and original audio hashes remain unresolved. P9.1 stays incomplete until one exact candidate release has verified terms, permissions and protocol evidence.
+- [ ] **P9.1 — Dataset registry:** model/schema/tests and candidate metadata records for In-The-Wild plus ASVspoof 2021 PA and DF are present. PA has a database-level ODC-By declaration, but individual audio-content rights/consent remain unverified; DF has an ODC-By vs ODbL metadata discrepancy. No candidate audio archive has been downloaded or hash-pinned. P9.1 stays incomplete until a specific exact release has verified access, content-level permission, privacy/consent and protocol evidence.
 - [ ] **P9.2 — Reference adapters:** each newly supported score format has deterministic fixtures, strict validation and reference comparisons.
 - [ ] **P9.3 — Empirical baseline:** at least one approved ASV dataset/protocol and one approved PAD dataset/protocol have reproducible baseline results, or a documented blocker if suitable permissions/data are unavailable.
 - [ ] **P9.4 — Cross-dataset study:** compatible experiments quantify transfer/calibration/condition effects with uncertainty and complete sample accounting.
@@ -77,4 +77,4 @@ Phase 9 addresses documented gaps carried forward from Phases 2–6. It does not
 
 ## Progress accounting
 
-The Phase 9 plan and first dataset-registry model, JSON Schema and tests have been added on the kickoff branch. No Phase 9 milestone is complete yet: P9.1 remains pending passing CI and a real candidate dataset record with verified source/terms/protocol metadata. Milestone acceptance is currently **0/7**; this is not the same as saying no code has been written.
+The Phase 9 plan and registry model/schema/tests are present. In-The-Wild and ASVspoof 2021 PA/DF candidate metadata records are now documented, but none is approved for research execution or redistribution. PA's ODC-By database-level licence does not clear individual audio-content rights/consent; DF has an official-index/Zenodo licence discrepancy. No dataset audio was downloaded or hashed. P9.1 remains incomplete pending qualified rights/privacy clearance and an exact permitted protocol. P9.2's separate importer branch must pass CI and reference reconciliation. No Phase 9 milestone is accepted complete yet; milestone acceptance remains **0/7**.
