@@ -48,6 +48,14 @@ GitHub applies multiple matching rulesets cumulatively, so separating creation p
 
 The manually dispatched draft-release workflow now reads the effective repository/parent rulesets before checking tag workflow runs. It fails closed unless it finds two distinct active rulesets for the selected tag: one with the exact `refs/tags/v*` include pattern and a `creation` rule, and another with the same pattern plus `update` and `deletion`. If GitHub exposes the bypass-actor data, the verifier also rejects an empty creation allowlist or a non-empty immutability allowlist. GitHub may omit `bypass_actors` for read-only callers; a maintainer must therefore inspect both allowlists in repository Settings and confirm that only authorized maintainers can bypass the creation rule and nobody can bypass immutability.
 
+The two importable JSON templates are:
+- [Authorized version-tag creation](rulesets/version-tag-creation.json), with the repository owner account `AB772K` as the only configured creation bypass actor.
+- [Immutable version tags](rulesets/version-tag-immutability.json), with an empty bypass list and both update/deletion protection.
+
+Import both files from repository **Settings → Rules → Rulesets → New ruleset → Import a ruleset**, then save them as active. After importing, verify the creation bypass actor is the intended maintainer account and that the immutability ruleset has no bypass actors. Add other maintainers to the creation ruleset only after confirming their GitHub account IDs and approval; do not add bypass actors to the immutability ruleset.
+
+These files are configuration templates, not active repository controls. The repository currently has no ruleset. The connected repository interface can inspect rulesets but cannot create or import them, so a repository administrator must complete this Settings action.
+
 Never force-push or move an existing version tag. The `update` and `deletion` rules protect the ref; create a new patch/pre-release tag for corrections.
 
 ## 5. Rollback and retraction
