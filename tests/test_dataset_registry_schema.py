@@ -86,3 +86,17 @@ def test_dataset_registry_schema_rejects_permitted_redistribution_without_review
         },
     }
     assert list(Draft202012Validator(schema).iter_errors(record))
+
+
+def test_in_the_wild_candidate_file_validates_against_schema() -> None:
+    schema = json.loads(
+        (ROOT / "schemas/dataset-registry-entry-0.1.schema.json").read_text(encoding="utf-8")
+    )
+    candidate = json.loads(
+        (ROOT / "docs/datasets/in-the-wild-candidate.json").read_text(encoding="utf-8")
+    )
+    model = DatasetRegistryEntry.model_validate(candidate)
+
+    assert model.license.review_status == "not_reviewed"
+    assert model.license.redistribution == "not_assumed"
+    Draft202012Validator(schema).validate(model.model_dump(mode="json"))
