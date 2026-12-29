@@ -100,3 +100,22 @@ def test_in_the_wild_candidate_file_validates_against_schema() -> None:
     assert model.license.review_status == "not_reviewed"
     assert model.license.redistribution == "not_assumed"
     Draft202012Validator(schema).validate(model.model_dump(mode="json"))
+
+
+def test_asvspoof_candidate_records_validate_conservatively() -> None:
+    schema = json.loads(
+        (ROOT / "schemas/dataset-registry-entry-0.1.schema.json").read_text(encoding="utf-8")
+    )
+    validator = Draft202012Validator(schema)
+    for name in (
+        "asvspoof2021-pa-candidate.json",
+        "asvspoof2021-df-candidate.json",
+    ):
+        candidate = json.loads((ROOT / "docs/datasets" / name).read_text(encoding="utf-8"))
+        model = DatasetRegistryEntry.model_validate(candidate)
+        assert model.license.review_status == "not_reviewed"
+        assert model.license.use_permission == "permission_required"
+        assert model.license.redistribution == "not_assumed"
+        assert model.privacy.consent_status == "not_verified"
+        assert model.source.archive_sha256 is None
+        validator.validate(model.model_dump(mode="json"))
