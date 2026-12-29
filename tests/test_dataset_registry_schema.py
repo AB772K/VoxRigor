@@ -111,9 +111,7 @@ def test_asvspoof_candidate_records_validate_conservatively() -> None:
         "asvspoof2021-pa-candidate.json",
         "asvspoof2021-df-candidate.json",
     ):
-        candidate = json.loads(
-            (ROOT / "docs/datasets" / name).read_text(encoding="utf-8")
-        )
+        candidate = json.loads((ROOT / "docs/datasets" / name).read_text(encoding="utf-8"))
         model = DatasetRegistryEntry.model_validate(candidate)
         assert model.license.review_status == "not_reviewed"
         assert model.license.use_permission == "permission_required"
