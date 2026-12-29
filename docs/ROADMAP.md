@@ -53,7 +53,7 @@ Build:
 - per-condition result breakdowns;
 - reproducibility report.
 
-Exit gate: fixed fixtures reproduce hand-calculated and/or official reference outputs within documented tolerance; no silent sample loss; invalid protocol combinations are rejected. Current implementation supports the normalized CSV score format and generic ASV/PAD metrics only; official challenge formats and challenge-specific cost metrics remain deferred until implemented and independently validated.
+Exit gate: fixed fixtures reproduce hand-calculated and/or official reference outputs within documented tolerance; no silent sample loss; invalid protocol combinations are rejected. Current implementation supports the normalized CSV score format, an ASVspoof 2021 LA/PA/DF CM score importer, and pooled LA/PA normalized min t-DCF with an operator-supplied, hash-bound C012 sidecar. The importer/evaluator are covered by synthetic regression fixtures and CI; exact official score/C012 parity, decomposed LA/PA tables, approved dataset rights and independently validated empirical baselines remain open.
 
 **Phase 2 implementation note:** the first implementation is score-only. It does not read audio or run models. This boundary keeps the metrics implementation independently testable and avoids coupling score evaluation to model frameworks.
 
