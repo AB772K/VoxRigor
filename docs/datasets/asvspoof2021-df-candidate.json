@@ -1,0 +1,43 @@
+{
+  "schema_version": "0.1",
+  "dataset_id": "asvspoof2021-df-candidate",
+  "dataset_name": "ASVspoof 2021 Speech Deepfake evaluation database",
+  "dataset_version": "Zenodo version 1.0; DOI 10.5281/zenodo.4835108",
+  "task": "pad",
+  "source": {
+    "source_url": "https://zenodo.org/records/4835108",
+    "access_method": "official_download",
+    "accessed_on": "2026-12-30",
+    "release_revision": "Zenodo record 4835108, version 1.0, DOI 10.5281/zenodo.4835108; page/metadata checked 2026-12-30, audio archive not downloaded"
+  },
+  "license": {
+    "license_name": "Conflict: official index ODC-By; Zenodo record ODbL v1.0",
+    "terms_url": "https://zenodo.org/records/4835108",
+    "review_status": "not_reviewed",
+    "use_permission": "permission_required",
+    "redistribution": "not_assumed",
+    "notes": "The ASVspoof 2021 official index describes all LA/PA/DF databases as ODC Attribution, while the DF Zenodo record metadata lists ODbL v1.0. These are distinct licences with different obligations; do not pick one or combine them by assumption. Confirm the authoritative licence for this exact version with the dataset publisher. Independently establish whether individual audio contents carry separate rights, privacy, data-protection or personality constraints. No content-level releases or participant-consent evidence has been independently verified."
+  },
+  "protocols": [
+    {
+      "protocol_id": "asvspoof2021-df-cm",
+      "protocol_version": "official ASVspoof 2021 eval-package; repository branch main not commit-pinned",
+      "split_names": [
+        "eval",
+        "progress",
+        "hidden"
+      ],
+      "official_protocol_url": "https://github.com/asvspoof-challenge/2021/tree/main/eval-package",
+      "notes": "DF CM trial_metadata.txt field layout and subset names are documented by the challenge README. The DF challenge is a standalone speech deepfake detection track and does not itself include ASV; do not conflate its PAD metrics with LA/PA or ASV metrics. No local protocol archive or checksum has yet been recorded."
+    }
+  ],
+  "privacy": {
+    "contains_raw_audio": true,
+    "contains_identifiable_voice": true,
+    "consent_status": "not_verified",
+    "retention_policy": "Audio archive has not been downloaded. If a lawful, authorized study proceeds, keep raw voice recordings in access-controlled local storage outside the public repository and public CI; follow the applicable source terms and approved retention schedule.",
+    "privacy_notes": "The dataset consists of bona-fide and spoofed/deepfake speech. Database rights/licence metadata do not independently establish participant consent, privacy compliance or permission to redistribute individual audio files."
+  },
+  "citation": "ASVspoof 2021 challenge summary: Liu et al., ASVspoof 2021: Towards Spoofed and Deepfake Speech Detection in the Wild, 2022, DOI 10.48550/arXiv.2210.02437.",
+  "registry_notes": "Candidate metadata only, not approved for research execution or redistribution. accessed_on records the date the public source/metadata page was checked, not a dataset-download date. No dataset files have been downloaded; archive_sha256 is therefore absent. The official-index/Zenodo licence discrepancy must be resolved before use."
+}
