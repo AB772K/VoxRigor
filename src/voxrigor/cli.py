@@ -304,9 +304,7 @@ def benchmark_import_asvspoof2021_cm(
     protocol_file: Annotated[
         Path, typer.Argument(help="Local ASVspoof 2021 CM trial_metadata.txt file.")
     ],
-    score_file: Annotated[
-        Path, typer.Argument(help="Local two-column ASVspoof CM score file.")
-    ],
+    score_file: Annotated[Path, typer.Argument(help="Local two-column ASVspoof CM score file.")],
     track: Annotated[
         str, typer.Option("--track", help="ASVspoof 2021 countermeasure track: LA, PA or DF.")
     ] = "LA",
@@ -314,7 +312,8 @@ def benchmark_import_asvspoof2021_cm(
         str, typer.Option("--subset", help="Protocol subset to evaluate, for example eval.")
     ] = "eval",
     threshold: Annotated[
-        float, typer.Option("--threshold", help="Predeclared CM threshold in the score's original scale.")
+        float,
+        typer.Option("--threshold", help="Predeclared CM threshold in the score's original scale."),
     ] = ...,
     threshold_selection_split: Annotated[
         str | None,
@@ -324,7 +323,10 @@ def benchmark_import_asvspoof2021_cm(
         ),
     ] = None,
     output_dir: Annotated[
-        Path, typer.Option("--output-dir", help="New or empty destination directory for normalized files.")
+        Path,
+        typer.Option(
+            "--output-dir", help="New or empty destination directory for normalized files."
+        ),
     ] = Path("asvspoof2021-import"),
     access_date: Annotated[
         date | None,
