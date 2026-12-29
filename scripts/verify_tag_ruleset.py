@@ -29,9 +29,7 @@ def read_rulesets(path: Path) -> list[dict[str, Any]]:
     return rulesets
 
 
-def _ruleset_for_ref(
-    ruleset: dict[str, Any], ref_name: str
-) -> frozenset[str] | None:
+def _ruleset_for_ref(ruleset: dict[str, Any], ref_name: str) -> frozenset[str] | None:
     if ruleset.get("target") != "tag" or ruleset.get("enforcement") != "active":
         return None
 
@@ -78,13 +76,9 @@ def verify_tag_ruleset(
         if rule_types is not None:
             applicable.append((ruleset, rule_types))
 
-    creation_rulesets = [
-        ruleset for ruleset, types in applicable if "creation" in types
-    ]
+    creation_rulesets = [ruleset for ruleset, types in applicable if "creation" in types]
     immutability_rulesets = [
-        ruleset
-        for ruleset, types in applicable
-        if IMMUTABILITY_RULES.issubset(types)
+        ruleset for ruleset, types in applicable if IMMUTABILITY_RULES.issubset(types)
     ]
 
     for creation_ruleset in creation_rulesets:
@@ -97,10 +91,7 @@ def verify_tag_ruleset(
                 continue
 
             visible_immutability_bypass = immutable_ruleset.get("bypass_actors")
-            if (
-                isinstance(visible_immutability_bypass, list)
-                and visible_immutability_bypass
-            ):
+            if isinstance(visible_immutability_bypass, list) and visible_immutability_bypass:
                 continue
 
             return {
