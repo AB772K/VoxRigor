@@ -23,7 +23,10 @@ def normalize_distribution_name(value: str) -> str:
 def _is_license_material(path: PurePosixPath) -> bool:
     lowered_parts = tuple(part.lower() for part in path.parts)
     filename = path.name.lower()
-    named_notice = any(
+    named_notice = (
+        path.suffix.lower() in _LICENSE_TEXT_SUFFIXES
+        or not path.suffix
+    ) and any(
         filename == prefix
         or filename.startswith(prefix + ".")
         or filename.startswith(prefix + "-")
