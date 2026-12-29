@@ -12,9 +12,7 @@ SCRIPT = Path(__file__).parents[1] / "scripts" / "verify_tag_ruleset.py"
 TAG = "v0.3.0rc1"
 
 
-def _ruleset(
-    name: str, rules: list[str], **overrides: Any
-) -> dict[str, Any]:
+def _ruleset(name: str, rules: list[str], **overrides: Any) -> dict[str, Any]:
     value: dict[str, Any] = {
         "id": 42,
         "name": name,
@@ -47,9 +45,7 @@ def _valid_rulesets() -> list[dict[str, Any]]:
     ]
 
 
-def _invoke(
-    tmp_path: Path, rulesets: Any, tag: str = TAG
-) -> subprocess.CompletedProcess[str]:
+def _invoke(tmp_path: Path, rulesets: Any, tag: str = TAG) -> subprocess.CompletedProcess[str]:
     rules_path = tmp_path / "rulesets.json"
     rules_path.write_text(json.dumps(rulesets), encoding="utf-8")
     return subprocess.run(
