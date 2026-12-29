@@ -39,9 +39,11 @@ The reference locks target Ubuntu Linux x86_64 / CPython 3.11; they are version 
 
 ## 4. Tag protection
 
-Before creating any release candidate, repository maintainers should configure a GitHub tag ruleset for `refs/tags/v*` that restricts creation/update/deletion to authorized maintainers and prevents tag movement or reuse. The repository currently has no tag ruleset recorded in GitHub. This control is an owner-side repository setting, not something the release workflow can enforce from its read-only verification job.
+Before creating any release candidate, repository maintainers must configure an active GitHub tag ruleset for `refs/tags/v*` that requires the `creation`, `update` and `deletion` rules. Limit the bypass list to authorized maintainers and verify it in repository settings. This remains an owner-side repository setting; the repository automation does not create or modify it.
 
-Never force-push or move an existing version tag. Create a new patch/pre-release tag for corrections.
+The manually dispatched draft-release workflow now reads the effective repository/parent rulesets before checking tag workflow runs. It fails closed unless it finds an active ruleset with target `tag`, the exact `refs/tags/v*` include pattern, no exclusion matching the requested tag, and all three required rules. The automated read-only gate does not validate the identity of bypass actors because GitHub may omit `bypass_actors` for callers without write access to the ruleset. A maintainer must still inspect that allowlist in GitHub Settings and confirm that only authorized maintainers can bypass it.
+
+Never force-push or move an existing version tag. The `update` and `deletion` rules protect the ref; create a new patch/pre-release tag for corrections.
 
 ## 5. Rollback and retraction
 
