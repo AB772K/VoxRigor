@@ -215,3 +215,48 @@ def test_review_identity_fields_must_not_be_whitespace_only() -> None:
                 "reviewed_artifact_revision": "release-1",
             }
         )
+
+
+def test_remote_access_requires_an_access_date() -> None:
+    payload = {
+        **VALID_ENTRY,
+        "source": {
+            "source_url": "https://example.org/dataset",
+            "access_method": "official_download",
+            "release_revision": "release-1",
+        },
+    }
+
+    with pytest.raises(ValidationError, match="accessed_on is required"):
+        DatasetRegistryEntry.model_validate(payload)
+
+
+@pytest.mark.parametrize(
+    "split_path",
+    ["/private/split.json", "../split.json", "C:\\\\private\\\\split.json"],
+)
+def test_protocol_split_manifest_path_must_be_relative(split_path: str) -> None:
+    with pytest.raises(ValidationError, match="safe relative path"):
+        DatasetProtocolRecord.model_validate(
+            {
+                "protocol_id": "eval",
+                "protocol_version": "1",
+                "split_names": ["eval"],
+                "split_manifest_file": split_path,
+                "split_manifest_sha256": "a" * 64,
+            }
+        )
+
+
+def test_qualified_license_review_requires_terms_url() -> None:
+    with pytest.raises(ValidationError, match="identified license and terms URL"):
+        DatasetLicenseRecord.model_validate(
+            {
+                "license_name": "Example license",
+                "review_status": "qualified_reviewed",
+                "reviewer_name": "Reviewer Example",
+                "reviewer_qualifications": "Licensing qualification record",
+                "reviewed_on": "2026-12-30",
+                "reviewed_artifact_revision": "release-1",
+            }
+        )
