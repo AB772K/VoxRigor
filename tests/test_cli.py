@@ -69,6 +69,8 @@ def test_asvspoof2021_import_cli_creates_normalized_manifest(tmp_path: Path) -> 
             "eval",
             "--threshold",
             "0.0",
+            "--score-direction",
+            "higher_is_genuine",
             "--output-dir",
             str(output_dir),
             "--access-date",
@@ -84,7 +86,7 @@ def test_asvspoof2021_import_cli_creates_normalized_manifest(tmp_path: Path) -> 
     assert (output_dir / "benchmark.json").is_file()
 
 
-def test_asvspoof2021_import_cli_requires_threshold(tmp_path: Path) -> None:
+def test_asvspoof2021_import_cli_requires_score_direction(tmp_path: Path) -> None:
     protocol = tmp_path / "trial_metadata.txt"
     scores = tmp_path / "score.txt"
     protocol.write_text(
@@ -105,8 +107,11 @@ def test_asvspoof2021_import_cli_requires_threshold(tmp_path: Path) -> None:
             "LA",
             "--subset",
             "eval",
+            "--threshold",
+            "0.0",
         ],
     )
 
     assert result.exit_code != 0
+    assert "score-direction" in result.output
     assert not (tmp_path / "asvspoof2021-import" / "benchmark.json").exists()
