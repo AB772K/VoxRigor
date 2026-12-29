@@ -12,8 +12,8 @@ import typer
 from pydantic import ValidationError
 
 from voxrigor import __version__
-from voxrigor.benchmarking.dataset import load_score_dataset, sha256_file
 from voxrigor.benchmarking.asvspoof2021 import import_asvspoof2021_cm
+from voxrigor.benchmarking.dataset import load_score_dataset, sha256_file
 from voxrigor.benchmarking.errors import BenchmarkError, DatasetManifestError, ScoreFileError
 from voxrigor.benchmarking.models import (
     BenchmarkTask,
