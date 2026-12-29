@@ -12,9 +12,7 @@ ROOT = Path(__file__).parents[1]
 
 def test_dataset_registry_schema_is_valid_and_accepts_model_output() -> None:
     schema = json.loads(
-        (ROOT / "schemas/dataset-registry-entry-0.1.schema.json").read_text(
-            encoding="utf-8"
-        )
+        (ROOT / "schemas/dataset-registry-entry-0.1.schema.json").read_text(encoding="utf-8")
     )
     Draft202012Validator.check_schema(schema)
     record = {
