@@ -48,6 +48,13 @@ def _is_license_material(path: PurePosixPath) -> bool:
     return path.suffix.lower() in _LICENSE_TEXT_SUFFIXES
 
 
+def _metadata_value(package_metadata: metadata.PackageMetadata, key: str) -> str | None:
+    try:
+        return package_metadata[key]
+    except KeyError:
+        return None
+
+
 def _safe_component(value: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9_.+-]+", "_", value).strip("._")
     return cleaned or "unknown"
@@ -57,15 +64,15 @@ def _distribution_record(
     distribution: metadata.Distribution, site_packages: Path, output_dir: Path
 ) -> dict[str, Any]:
     metadata_map = distribution.metadata
-    name = str(metadata_map.get("Name") or "unknown")
+    name = _metadata_value(metadata_map, "Name") or "unknown"
     version = str(distribution.version or "unknown")
     normalized_name = normalize_distribution_name(name)
     record: dict[str, Any] = {
         "name": name,
         "normalized_name": normalized_name,
         "version": version,
-        "license_expression": metadata_map.get("License-Expression"),
-        "license_metadata": metadata_map.get("License"),
+        "license_expression": _metadata_value(metadata_map, "License-Expression"),
+        "license_metadata": _metadata_value(metadata_map, "License"),
         "license_file_metadata": sorted(metadata_map.get_all("License-File", []) or []),
         "project_urls": sorted(metadata_map.get_all("Project-URL", []) or []),
         "captured_files": [],
@@ -95,7 +102,7 @@ def _distribution_record(
         if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
             continue
         try:
-            source = Path(distribution.locate_file(package_file)).resolve(strict=True)
+            source = Path(str(distribution.locate_file(package_file))).resolve(strict=True)
             source_relative = source.relative_to(base)
         except (OSError, ValueError):
             continue
@@ -131,14 +138,14 @@ def collect_distribution_license_material(
     distributions = list(metadata.distributions(path=[str(site_packages)]))
     distributions.sort(
         key=lambda item: (
-            normalize_distribution_name(str(item.metadata.get("Name") or "unknown")),
+            normalize_distribution_name(_metadata_value(item.metadata, "Name") or "unknown"),
             str(item.version or "unknown"),
         )
     )
 
     records: list[dict[str, Any]] = []
     for distribution in distributions:
-        name = str(distribution.metadata.get("Name") or "unknown")
+        name = _metadata_value(distribution.metadata, "Name") or "unknown"
         if normalize_distribution_name(name) in exclude_distributions:
             continue
         records.append(_distribution_record(distribution, site_packages, output_dir))
