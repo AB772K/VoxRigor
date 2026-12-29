@@ -11,7 +11,7 @@
     "release_revision": "Zenodo record 4834716, version 1.0, DOI 10.5281/zenodo.4834716; page/metadata checked 2026-12-30, audio archive not downloaded"
   },
   "license": {
-    "license_name": "Open Data Commons Attribution License v1.0 (ODC-By); database rights only, individual audio-content rights not verified",
+    "license_name": "Open Data Commons Attribution License v1.0 (ODC-By)",
     "terms_url": "https://opendatacommons.org/licenses/by/1-0/",
     "review_status": "not_reviewed",
     "use_permission": "permission_required",
