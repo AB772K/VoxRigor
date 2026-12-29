@@ -445,6 +445,11 @@
       "allOf": [
         {
           "if": {
+            "properties": {
+              "split_manifest_file": {
+                "type": "string"
+              }
+            },
             "required": [
               "split_manifest_file"
             ]
@@ -467,6 +472,12 @@
         },
         {
           "if": {
+            "properties": {
+              "split_manifest_sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
             "required": [
               "split_manifest_sha256"
             ]
