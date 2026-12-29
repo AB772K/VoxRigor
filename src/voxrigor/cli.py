@@ -256,6 +256,13 @@ def benchmark_init(
 
     if not scores_file.is_file():
         _handle_error(ScoreFileError("Score CSV does not exist"))
+    if task is BenchmarkTask.PAD and threshold is None:
+        _handle_error(
+            DatasetManifestError(
+                "PAD benchmark init requires --threshold; use the ASVspoof min-tDCF "
+                "command for threshold-free challenge evaluation"
+            )
+        )
     # Keep the manifest beside its score CSV by default so the relative
     # manifest path works across Windows drive letters as well as POSIX paths.
     manifest_path = manifest_path or scores_file.with_name("benchmark.json")
