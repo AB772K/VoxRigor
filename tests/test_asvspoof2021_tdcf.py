@@ -72,8 +72,9 @@ def test_pooled_min_tdcf_is_invariant_to_declared_score_orientation() -> None:
         inverted_rows, ScoreDirection.LOWER_IS_GENUINE, c0=0.1, c1=0.3, c2=0.6
     )
     assert lower["minimum_normalized_tdcf"] == higher["minimum_normalized_tdcf"]
-    assert lower["threshold_normalized_higher_is_genuine"] == (
-        higher["threshold_normalized_higher_is_genuine"]
+    assert (
+        lower["threshold_normalized_higher_is_genuine"]
+        == higher["threshold_normalized_higher_is_genuine"]
     )
 
 
