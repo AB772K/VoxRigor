@@ -105,6 +105,7 @@ def test_does_not_capture_source_code_from_a_package_named_licenses(tmp_path: Pa
             "license_parser/licenses/_spdx.py": b"SPDX_DATA = {}\\n",
             "license_parser/licenses/__pycache__/__init__.cpython-311.pyc": b"bytecode",
             "license_parser/LICENSE.txt": b"Actual license notice",
+            "license_parser/LICENSE.py": b"Source file with misleading name",
         },
     )
 
