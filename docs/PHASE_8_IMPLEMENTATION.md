@@ -346,3 +346,10 @@ PR #84 added the separately sourced upstream SentencePiece `v0.2.3` Apache-2.0 `
 - [Linux rootless-Podman integration and actual boundary probe #52483129084](https://github.com/AB772K/VoxRigor/actions/runs/52483129084).
 
 These changes improve notice collection and draft-release evidence only. The conditional licensing assessment's remaining native-component, exact wheel/source, model/checkpoint, dataset, plugin and worker-image obligations still require qualified human review. The `refs/tags/v*` ruleset, independent security/reproducibility review and explicit v1.0 scope acceptance remain open. No version tag or release exists; Phase 9 remains blocked by the Phase 8 exit gates.
+
+
+## Owner scope decision and Phase 9 sequencing (2026-12-30)
+
+The repository owner explicitly accepted the candidate v1.0 supported scope and documented limitations in [V1_0_SCOPE_ACCEPTANCE.md](V1_0_SCOPE_ACCEPTANCE.md), based on merged main commit `b3dd3e8abe30865286fe1f728be2130aad51f214`. Internal Phase 9 research and engineering are authorized to proceed in parallel; see [PHASE_9_PLAN.md](PHASE_9_PLAN.md).
+
+This owner decision closes the candidate-scope approval item only. The qualified third-party licensing review remains conditional, the GitHub ruleset query still reports no active `refs/tags/v*` controls, and independent security/reproducibility review remains outstanding. The manual draft-release workflow continues to require active layered tag protection. No version tag or release was created.
