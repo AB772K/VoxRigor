@@ -12,7 +12,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 DEFAULT_EXCLUDED_DISTRIBUTIONS = frozenset({"voxrigor", "voxrigor-demo-voice-plugin"})
-_LICENSE_PREFIXES = ("license", "licence", "copying", "notice", "patents")
+_LICENSE_PREFIXES = ("license", "licence", "copying", "notice", "patents", "copyright")
+_LICENSE_TEXT_SUFFIXES = frozenset({".html", ".htm", ".md", ".pdf", ".rst", ".rtf", ".txt"})
 
 
 def normalize_distribution_name(value: str) -> str:
@@ -21,13 +22,29 @@ def normalize_distribution_name(value: str) -> str:
 
 def _is_license_material(path: PurePosixPath) -> bool:
     lowered_parts = tuple(part.lower() for part in path.parts)
-    if "licenses" in lowered_parts or "license_files" in lowered_parts:
-        return True
     filename = path.name.lower()
-    return any(
-        filename == prefix or filename.startswith(prefix + ".") or filename.startswith(prefix + "-")
+    named_notice = any(
+        filename == prefix
+        or filename.startswith(prefix + ".")
+        or filename.startswith(prefix + "-")
+        or filename.startswith(prefix + "_")
         for prefix in _LICENSE_PREFIXES
     )
+    if named_notice:
+        return True
+
+    dist_info_license_dir = any(
+        part.endswith(".dist-info") and index + 1 < len(lowered_parts)
+        and lowered_parts[index + 1] in {"licenses", "license_files"}
+        for index, part in enumerate(lowered_parts)
+    )
+    if not dist_info_license_dir:
+        return False
+
+    # PEP 639 stores license documents below *.dist-info/licenses. Restrict this
+    # fallback to document formats so code, bytecode and helper modules inside
+    # unrelated packages named "licenses" are never copied as legal notices.
+    return path.suffix.lower() in _LICENSE_TEXT_SUFFIXES
 
 
 def _safe_component(value: str) -> str:
