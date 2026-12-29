@@ -119,6 +119,13 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "archive_sha256": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[a-f0-9]{64}$"
         }
       },
       "allOf": [
@@ -408,7 +415,8 @@
             "string",
             "null"
           ],
-          "maxLength": 500
+          "maxLength": 500,
+          "minLength": 1
         },
         "split_manifest_sha256": {
           "type": [
