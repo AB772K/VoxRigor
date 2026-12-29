@@ -43,8 +43,9 @@ class ASVspoofC012Provenance(BaseModel):
     ]
     source_name: str = Field(min_length=1, max_length=240)
     source_url: str = Field(min_length=1, max_length=1000)
-    evaluation_package_commit: Literal["9b33f5eca887bd3bf629e3fb79428cd9bb7ac972"] = (
-        ASVSPOOF2021_EVALUATION_PACKAGE_COMMIT
+    evaluation_package_commit: str = Field(
+        default=ASVSPOOF2021_EVALUATION_PACKAGE_COMMIT,
+        pattern=r"^9b33f5eca887bd3bf629e3fb79428cd9bb7ac972$",
     )
     coefficient_artifact_name: str = Field(min_length=1, max_length=240)
     coefficient_artifact_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
