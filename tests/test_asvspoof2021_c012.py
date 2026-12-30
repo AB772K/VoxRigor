@@ -287,10 +287,10 @@ def _write_pa_inputs(tmp_path: Path) -> tuple[Path, Path]:
     protocol.write_text(
         "\n".join(
             [
-                "spk1 t1 R1 M1 d1 r1 m1 s2 c2 target notrim eval",
-                "spk2 t2 R2 M2 d2 r1 m1 s2 c2 target notrim eval",
-                "spk3 n1 R1 M1 d1 r1 m1 s2 c2 nontarget notrim eval",
-                "spk4 n2 R2 M2 d2 r1 m1 s2 c2 nontarget notrim eval",
+                "spk1 t1 R1 M1 D1 r1 m1 s2 c2 target notrim eval",
+                "spk2 t2 R2 M2 D2 r1 m1 s2 c2 target notrim eval",
+                "spk3 n1 R1 M1 D1 r1 m1 s2 c2 nontarget notrim eval",
+                "spk4 n2 R2 M2 D2 r1 m1 s2 c2 nontarget notrim eval",
                 "spk5 s1 R1 M1 d1 r1 m1 s2 c2 spoof notrim eval",
                 "spk6 s2 R1 M1 d1 r2 m1 s2 c2 spoof notrim eval",
             ]
@@ -357,7 +357,7 @@ def test_provenance_builder_requires_exact_artifact_bytes_and_cm_protocol(
     cm_protocol = tmp_path / "LA-CM-protocol.txt"
     cm_scores = tmp_path / "LA-CM-scores.txt"
     cm_protocol.write_text(
-        "spk1 cm1 none ita_tx - bonafide notrim eval\\nspk2 cm2 none ita_tx A07 spoof notrim eval\\n",
+        "spk1 cm1 none ita_tx - bonafide notrim eval\nspk2 cm2 none ita_tx A07 spoof notrim eval\n",
         encoding="utf-8",
     )
     cm_scores.write_text("cm1 0.9\ncm2 0.1\n", encoding="utf-8")
@@ -386,7 +386,7 @@ def test_generated_c012_validator_rejects_tampered_artifact_bytes(tmp_path: Path
     cm_protocol = tmp_path / "LA-CM-protocol.txt"
     cm_scores = tmp_path / "LA-CM-scores.txt"
     cm_protocol.write_text(
-        "spk1 cm1 none ita_tx - bonafide notrim eval\\nspk2 cm2 none ita_tx A07 spoof notrim eval\\n",
+        "spk1 cm1 none ita_tx - bonafide notrim eval\nspk2 cm2 none ita_tx A07 spoof notrim eval\n",
         encoding="utf-8",
     )
     cm_scores.write_text("cm1 0.9\\ncm2 0.1\\n", encoding="utf-8")
