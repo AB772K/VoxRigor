@@ -24,7 +24,7 @@ from voxrigor.benchmarking.asvspoof2021_decomposed import (
 )
 from voxrigor.benchmarking.dataset import ScoreDataset, sha256_file
 from voxrigor.benchmarking.errors import MetricError, ScoreFileError
-from voxrigor.benchmarking.models import ScoreDirection
+from voxrigor.benchmarking.models import BenchmarkTask, ScoreDirection
 
 ASVSPOOF2021_C012_SOURCE_URL = (
     "https://github.com/asvspoof-challenge/2021/tree/"
@@ -423,6 +423,12 @@ def build_decomposed_c012_provenance(
     expected_cm_protocol = (
         f"asvspoof2021-{artifact.track.lower()}-cm-{artifact.subset}"
     )
+    if cm_dataset.manifest.task is not BenchmarkTask.PAD:
+        raise MetricError("C012 build requires an imported PAD/CM score manifest")
+    if cm_dataset.manifest.dataset_id != f"asvspoof2021-{artifact.track.lower()}-cm":
+        raise MetricError("C012 build track does not match the CM score manifest")
+    if cm_dataset.manifest.evaluation_split != artifact.subset:
+        raise MetricError("C012 build subset does not match the CM score manifest")
     if cm_dataset.manifest.protocol_id != expected_cm_protocol:
         raise MetricError("C012 build track/subset does not match the CM score manifest")
     cells = [
