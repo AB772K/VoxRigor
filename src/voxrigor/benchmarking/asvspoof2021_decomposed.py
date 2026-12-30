@@ -149,7 +149,7 @@ class ASVspoofDecomposedC012Provenance(BaseModel):
         return self
 
 
-def expected_c012_pairs(track: Literal["LA", "PA"]) -> tuple[tuple[str, str], ...]:
+def expected_c012_pairs(track: str) -> tuple[tuple[str, str], ...]:
     """Return the full row-major coefficient grid required by the official protocol."""
 
     layout = _factor_layout(track)
