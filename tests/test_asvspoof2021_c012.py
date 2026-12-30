@@ -86,9 +86,7 @@ def test_asv_protocol_and_scores_are_joined_by_trial_id(tmp_path: Path) -> None:
 def test_generated_c012_matches_organizer_cost_equations(tmp_path: Path) -> None:
     _, artifact = _build_la(tmp_path)
     cell = next(
-        item
-        for item in artifact.cells
-        if item.row_factor == "A07" and item.column_factor == "none"
+        item for item in artifact.cells if item.row_factor == "A07" and item.column_factor == "none"
     )
     assert cell.pfa_asv == pytest.approx(0.5)
     assert cell.pmiss_asv == pytest.approx(0.0)
@@ -101,9 +99,7 @@ def test_generated_c012_matches_organizer_cost_equations(tmp_path: Path) -> None
 def test_attack_factor_filters_spoof_trials_only(tmp_path: Path) -> None:
     _, artifact = _build_la(tmp_path)
     attack_cell = next(
-        item
-        for item in artifact.cells
-        if item.row_factor == "A07" and item.column_factor == "none"
+        item for item in artifact.cells if item.row_factor == "A07" and item.column_factor == "none"
     )
     absent_attack_cell = next(
         item for item in artifact.cells if item.row_factor == "A08" and item.column_factor == "none"
@@ -137,9 +133,7 @@ def test_lower_is_genuine_scores_are_normalized_consistently(tmp_path: Path) -> 
     )
     artifact = generate_asvspoof2021_decomposed_c012(dataset)
     cell = next(
-        item
-        for item in artifact.cells
-        if item.row_factor == "A07" and item.column_factor == "none"
+        item for item in artifact.cells if item.row_factor == "A07" and item.column_factor == "none"
     )
     assert cell.asv_eer_threshold_normalized_higher_is_genuine == pytest.approx(-0.8)
     assert cell.c0 == pytest.approx(0.0475)
@@ -171,9 +165,7 @@ def test_organizer_eer_threshold_tie_order_is_stable(tmp_path: Path) -> None:
     )
     artifact = generate_asvspoof2021_decomposed_c012(dataset)
     cell = next(
-        item
-        for item in artifact.cells
-        if item.row_factor == "A07" and item.column_factor == "none"
+        item for item in artifact.cells if item.row_factor == "A07" and item.column_factor == "none"
     )
     # The first minimum-distance point from the organizer's stable DET curve is 0.5.
     assert cell.asv_eer_threshold_normalized_higher_is_genuine == pytest.approx(0.5)
