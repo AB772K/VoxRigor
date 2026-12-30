@@ -294,8 +294,14 @@ def evaluate_asvspoof2021_decomposed(
                             c1=c1,
                             c2=c2,
                         )
-                        min_tdcf = float(metric["minimum_normalized_tdcf"])
-                        tdcf_threshold = float(metric["threshold_normalized_higher_is_genuine"])
+                        minimum_value = metric.get("minimum_normalized_tdcf")
+                        threshold_value = metric.get("threshold_normalized_higher_is_genuine")
+                        if not isinstance(minimum_value, (int, float)) or not isinstance(
+                            threshold_value, (int, float)
+                        ):
+                            raise MetricError("ASVspoof min t-DCF returned invalid numeric values")
+                        min_tdcf = float(minimum_value)
+                        tdcf_threshold = float(threshold_value)
                         tdcf_status = "computed"
                     except MetricError as exc:
                         tdcf_status = f"unavailable: {exc}"
