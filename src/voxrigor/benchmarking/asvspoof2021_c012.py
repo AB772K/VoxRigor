@@ -317,9 +317,7 @@ def generate_asvspoof2021_decomposed_c012(
                 and _factor_matches_asv(trial, column_factor)
             ]
             direction_sign = (
-                1.0
-                if dataset.score_direction is ScoreDirection.HIGHER_IS_GENUINE
-                else -1.0
+                1.0 if dataset.score_direction is ScoreDirection.HIGHER_IS_GENUINE else -1.0
             )
             target_scores = [
                 trial.score * direction_sign for trial in selected if trial.label == "target"
@@ -350,8 +348,7 @@ def generate_asvspoof2021_decomposed_c012(
             pfa_spoof_asv = sum(score >= threshold for score in spoof_scores) / len(spoof_scores)
 
             c0 = (
-                model.p_target * model.c_miss * pmiss_asv
-                + model.p_nontarget * model.c_fa * pfa_asv
+                model.p_target * model.c_miss * pmiss_asv + model.p_nontarget * model.c_fa * pfa_asv
             )
             c1 = model.p_target * model.c_miss - c0
             c2 = model.p_spoof * model.c_fa_spoof * pfa_spoof_asv
@@ -464,6 +461,8 @@ def build_decomposed_c012_provenance(
         coefficient_artifact_name=artifact_path.name,
         coefficient_artifact_sha256=sha256_file(artifact_path),
     )
+
+
 def validate_generated_c012_binding(
     artifact_path: Path, provenance: ASVspoofDecomposedC012Provenance
 ) -> None:
@@ -481,9 +480,7 @@ def validate_generated_c012_binding(
         raise ScoreFileError("Generated C012 artifact is not valid VoxRigor JSON") from exc
     if artifact.track != provenance.track or artifact.subset != provenance.subset:
         raise MetricError("Generated C012 artifact track/subset does not match its provenance")
-    if artifact.protocol_id != (
-        f"asvspoof2021-{provenance.track.lower()}-asv-{provenance.subset}"
-    ):
+    if artifact.protocol_id != (f"asvspoof2021-{provenance.track.lower()}-asv-{provenance.subset}"):
         raise MetricError("Generated C012 artifact ASV protocol does not match its provenance")
     artifact_cells = {
         (cell.row_factor, cell.column_factor): (cell.c0, cell.c1, cell.c2)
