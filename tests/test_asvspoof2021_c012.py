@@ -269,7 +269,7 @@ def test_generated_artifact_and_provenance_are_value_bound(tmp_path: Path) -> No
         protocol_id="asvspoof2021-la-cm-eval",
         score_file_sha256="c" * 64,
         cells=cells,
-        source_kind="recomputed_from_official_asv_scores",
+        source_kind="recomputed_from_asv_scores",
         source_name="synthetic fixture",
         source_url="https://example.invalid",
         evaluation_package_commit="9b33f5eca887bd3bf629e3fb79428cd9bb7ac972",
