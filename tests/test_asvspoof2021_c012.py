@@ -389,7 +389,7 @@ def test_generated_c012_validator_rejects_tampered_artifact_bytes(tmp_path: Path
         "spk1 cm1 none ita_tx - bonafide notrim eval\nspk2 cm2 none ita_tx A07 spoof notrim eval\n",
         encoding="utf-8",
     )
-    cm_scores.write_text("cm1 0.9\\ncm2 0.1\\n", encoding="utf-8")
+    cm_scores.write_text("cm1 0.9\ncm2 0.1\n", encoding="utf-8")
     cm_result = import_asvspoof2021_cm(
         cm_protocol,
         cm_scores,
