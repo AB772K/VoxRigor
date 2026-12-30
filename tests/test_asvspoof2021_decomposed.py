@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import Literal
 
 import pytest
 
@@ -74,7 +75,7 @@ def _dataset(tmp_path: Path) -> ScoreDataset:
 
 
 def _provenance(track: Literal["LA", "PA"] = "LA") -> ASVspoofDecomposedC012Provenance:
-    pairs = expected_c012_pairs(track)  # type: ignore[arg-type]
+    pairs = expected_c012_pairs(track)
     return ASVspoofDecomposedC012Provenance(
         track=track,
         subset="eval",
