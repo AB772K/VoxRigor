@@ -420,9 +420,7 @@ def build_decomposed_c012_provenance(
 ) -> ASVspoofDecomposedC012Provenance:
     """Bind generated ASV coefficients to the exact CM score file and artifact bytes."""
 
-    expected_cm_protocol = (
-        f"asvspoof2021-{artifact.track.lower()}-cm-{artifact.subset}"
-    )
+    expected_cm_protocol = f"asvspoof2021-{artifact.track.lower()}-cm-{artifact.subset}"
     if cm_dataset.manifest.task is not BenchmarkTask.PAD:
         raise MetricError("C012 build requires an imported PAD/CM score manifest")
     if cm_dataset.manifest.dataset_id != f"asvspoof2021-{artifact.track.lower()}-cm":
@@ -431,6 +429,16 @@ def build_decomposed_c012_provenance(
         raise MetricError("C012 build subset does not match the CM score manifest")
     if cm_dataset.manifest.protocol_id != expected_cm_protocol:
         raise MetricError("C012 build track/subset does not match the CM score manifest")
+
+    try:
+        stored_artifact = ASVspoofC012GeneratedArtifact.model_validate_json(
+            artifact_path.read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError) as exc:
+        raise ScoreFileError("Generated C012 artifact is missing or invalid JSON") from exc
+    if stored_artifact.model_dump(mode="json") != artifact.model_dump(mode="json"):
+        raise MetricError("On-disk generated C012 artifact does not match the supplied artifact")
+
     cells = [
         ASVspoofC012Cell(
             row_factor=cell.row_factor,
@@ -449,15 +457,13 @@ def build_decomposed_c012_provenance(
         protocol_id=expected_cm_protocol,
         score_file_sha256=cm_dataset.score_file_sha256,
         cells=cells,
-        source_kind="recomputed_from_official_asv_scores",
-        source_name="VoxRigor C012 recomputation from ASVspoof 2021 ASV scores",
+        source_kind="recomputed_from_asv_scores",
+        source_name="VoxRigor C012 recomputation from operator-supplied ASV scores",
         source_url=ASVSPOOF2021_C012_SOURCE_URL,
         evaluation_package_commit="9b33f5eca887bd3bf629e3fb79428cd9bb7ac972",
         coefficient_artifact_name=artifact_path.name,
         coefficient_artifact_sha256=sha256_file(artifact_path),
     )
-
-
 def validate_generated_c012_binding(
     artifact_path: Path, provenance: ASVspoofDecomposedC012Provenance
 ) -> None:
