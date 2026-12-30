@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voxrigor.dev/schemas/asvspoof2021-generated-c012-0.1.schema.json",
+  "title": "VoxRigor ASVspoof 2021 Recomputed C012 Artifact",
+  "description": "Condition-decomposed C0/C1/C2 values recomputed from operator-supplied ASV protocol and score files using the pinned organizer cost equations. This artifact is not an official organizer coefficient file.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "const": "0.1" },
+    "metric": { "const": "asvspoof2021-decomposed-c012-generation" },
+    "track": { "enum": ["LA", "PA"] },
+    "subset": { "enum": ["eval", "progress"] },
+    "protocol_id": { "type": "string", "minLength": 1, "maxLength": 120 },
+    "evaluation_package_commit": {
+      "const": "9b33f5eca887bd3bf629e3fb79428cd9bb7ac972"
+    },
+    "source_url": { "type": "string", "format": "uri" },
+    "asv_protocol_file_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "asv_score_file_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "score_direction": { "enum": ["higher_is_genuine", "lower_is_genuine"] },
+    "cost_model": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "p_spoof": { "type": "number", "minimum": 0, "maximum": 1 },
+        "p_target": { "type": "number", "minimum": 0, "maximum": 1 },
+        "p_nontarget": { "type": "number", "minimum": 0, "maximum": 1 },
+        "c_miss": { "type": "number", "minimum": 0 },
+        "c_fa": { "type": "number", "minimum": 0 },
+        "c_fa_spoof": { "type": "number", "minimum": 0 }
+      },
+      "required": [
+        "p_spoof",
+        "p_target",
+        "p_nontarget",
+        "c_miss",
+        "c_fa",
+        "c_fa_spoof"
+      ]
+    },
+    "cells": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 475,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "row_factor": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "column_factor": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "target_trials": { "type": "integer", "minimum": 0 },
+          "nontarget_trials": { "type": "integer", "minimum": 0 },
+          "spoof_trials": { "type": "integer", "minimum": 0 },
+          "asv_eer_threshold_normalized_higher_is_genuine": {
+            "type": ["number", "null"]
+          },
+          "pfa_asv": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+          "pmiss_asv": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+          "pfa_spoof_asv": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+          "c0": { "type": ["number", "null"], "minimum": 0 },
+          "c1": { "type": ["number", "null"], "minimum": 0 },
+          "c2": { "type": ["number", "null"], "minimum": 0 },
+          "status": {
+            "enum": ["computed", "missing_class", "invalid_coefficients"]
+          },
+          "reason": { "type": ["string", "null"], "maxLength": 500 }
+        },
+        "required": [
+          "row_factor",
+          "column_factor",
+          "target_trials",
+          "nontarget_trials",
+          "spoof_trials",
+          "asv_eer_threshold_normalized_higher_is_genuine",
+          "pfa_asv",
+          "pmiss_asv",
+          "pfa_spoof_asv",
+          "c0",
+          "c1",
+          "c2",
+          "status",
+          "reason"
+        ],
+        "allOf": [
+          {
+            "if": { "properties": { "status": { "const": "computed" } } },
+            "then": {
+              "properties": {
+                "asv_eer_threshold_normalized_higher_is_genuine": { "type": "number" },
+                "pfa_asv": { "type": "number" },
+                "pmiss_asv": { "type": "number" },
+                "pfa_spoof_asv": { "type": "number" },
+                "c0": { "type": "number" },
+                "c1": { "type": "number" },
+                "c2": { "type": "number" }
+              }
+            },
+            "else": {
+              "properties": {
+                "c0": { "type": "null" },
+                "c1": { "type": "null" },
+                "c2": { "type": "null" }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "limitations": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+  },
+  "required": [
+    "schema_version",
+    "metric",
+    "track",
+    "subset",
+    "protocol_id",
+    "evaluation_package_commit",
+    "source_url",
+    "asv_protocol_file_sha256",
+    "asv_score_file_sha256",
+    "score_direction",
+    "cost_model",
+    "cells",
+    "limitations"
+  ]
+}
