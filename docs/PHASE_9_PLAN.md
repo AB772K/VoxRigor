@@ -1,6 +1,5 @@
 **Status:** Active — P9.1 remains blocked on dataset rights/privacy approval. P9.2's LA/PA/DF CM importer, pooled and condition-decomposed metrics, and operator-input C012 recomputation are merged and CI-validated. Official score/C012 parity, independent review and empirical baseline work remain pending.
 
-**Status:** Active — P9.1 dataset approval is blocked; P9.2's LA/PA/DF importer and pooled LA/PA min t-DCF implementation are merged and CI-validated. Exact official score/C012 parity and empirical baseline work remain pending.  
 **Started:** 30 December 2026  
 **Authorization:** Repository-owner direction recorded in [v1.0 Candidate Scope Acceptance](V1_0_SCOPE_ACCEPTANCE.md).  
 **Release relationship:** Phase 9 internal research may proceed in parallel with Phase 8 publication gates. It does not authorize a version tag, stable release, package-index publication or redistribution of restricted third-party materials.
