@@ -118,6 +118,7 @@ class ASVspoofDecomposedC012Provenance(BaseModel):
     source_kind: Literal[
         "official_precomputed",
         "recomputed_from_official_asv_scores",
+        "recomputed_from_asv_scores",
         "operator_supplied",
     ]
     source_name: str = Field(min_length=1, max_length=240)

@@ -84,6 +84,7 @@
       "enum": [
         "official_precomputed",
         "recomputed_from_official_asv_scores",
+        "recomputed_from_asv_scores",
         "operator_supplied"
       ]
     },

@@ -13,6 +13,13 @@ from pydantic import ValidationError
 
 from voxrigor import __version__
 from voxrigor.benchmarking.asvspoof2021 import import_asvspoof2021_cm
+from voxrigor.benchmarking.asvspoof2021_c012 import (
+    ASVspoofC012CostModel,
+    build_decomposed_c012_provenance,
+    generate_asvspoof2021_decomposed_c012,
+    import_asvspoof2021_asv_scores,
+    validate_generated_c012_binding,
+)
 from voxrigor.benchmarking.asvspoof2021_decomposed import (
     ASVspoofDecomposedC012Provenance,
     evaluate_asvspoof2021_decomposed,
@@ -461,6 +468,99 @@ def benchmark_asvspoof2021_min_tdcf(
         _handle_error(exc)
 
 
+@benchmark_app.command("asvspoof2021-build-c012")
+def benchmark_asvspoof2021_build_c012(
+    asv_protocol_file: Annotated[
+        Path, typer.Argument(help="Local ASVspoof 2021 ASV trial_metadata.txt file.")
+    ],
+    asv_score_file: Annotated[
+        Path,
+        typer.Argument(help="Local three-column ASV score file: ASV speaker, trial ID, score."),
+    ],
+    cm_manifest_path: Annotated[
+        Path, typer.Argument(help="Imported CM benchmark.json for the matching track and subset.")
+    ],
+    score_direction: Annotated[
+        ScoreDirection,
+        typer.Option(
+            "--score-direction",
+            help="Required ASV score orientation: higher_is_genuine or lower_is_genuine.",
+        ),
+    ],
+    track: Annotated[
+        str, typer.Option("--track", help="ASVspoof 2021 ASV track: LA or PA.")
+    ] = "LA",
+    subset: Annotated[
+        str, typer.Option("--subset", help="ASV protocol subset: eval or progress.")
+    ] = "eval",
+    output_dir: Annotated[
+        Path,
+        typer.Option("--output-dir", help="New output folder for C012 artifact and provenance."),
+    ] = Path("asvspoof2021-c012"),
+) -> None:
+    """Recompute condition-specific C012 from ASV scores and bind it to a CM import."""
+
+    artifact_path = output_dir / "asvspoof2021-decomposed-c012.json"
+    provenance_path = output_dir / "asvspoof2021-decomposed-c012-provenance.json"
+    try:
+        cm_dataset = load_score_dataset(cm_manifest_path)
+        asv_dataset = import_asvspoof2021_asv_scores(
+            asv_protocol_file,
+            asv_score_file,
+            track=track,
+            subset=subset,
+            score_direction=score_direction,
+        )
+        artifact = generate_asvspoof2021_decomposed_c012(
+            asv_dataset,
+            cost_model=ASVspoofC012CostModel(),
+        )
+        output_dir.mkdir(parents=True, exist_ok=True)
+        if artifact_path.exists() or provenance_path.exists():
+            raise ScoreFileError(
+                "Refusing to overwrite an existing C012 artifact or provenance file"
+            )
+        artifact_text = (
+            json.dumps(artifact.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+        )
+        try:
+            with artifact_path.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(artifact_text)
+            provenance = build_decomposed_c012_provenance(
+                artifact_path,
+                cm_dataset,
+                artifact,
+            )
+            provenance_text = (
+                json.dumps(provenance.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+            )
+            with provenance_path.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(provenance_text)
+        except (BenchmarkError, OSError, ValueError):
+            artifact_path.unlink(missing_ok=True)
+            provenance_path.unlink(missing_ok=True)
+            raise
+    except (BenchmarkError, OSError, ValueError) as exc:
+        _handle_error(exc)
+
+    computed = sum(cell.status == "computed" for cell in artifact.cells)
+    missing = sum(cell.status == "missing_class" for cell in artifact.cells)
+    invalid = sum(cell.status == "invalid_coefficients" for cell in artifact.cells)
+    typer.secho("ASVspoof 2021 C012 recomputation complete.", fg=typer.colors.GREEN)
+    typer.echo(f"Track / subset: {artifact.track} / {artifact.subset}")
+    typer.echo(f"ASV protocol SHA-256: {artifact.asv_protocol_file_sha256}")
+    typer.echo(f"ASV score SHA-256: {artifact.asv_score_file_sha256}")
+    typer.echo(
+        f"Coefficient cells: computed={computed}, missing-class={missing}, invalid={invalid}"
+    )
+    typer.echo(f"C012 artifact: {artifact_path}")
+    typer.echo(f"CM-bound provenance: {provenance_path}")
+    typer.echo(
+        "Validation note: generated coefficients are recomputed from the supplied ASV scores; "
+        "official real-data parity and dataset-use rights remain unverified."
+    )
+
+
 @benchmark_app.command("asvspoof2021-decomposed")
 def benchmark_asvspoof2021_decomposed(
     manifest_path: Annotated[
@@ -489,6 +589,8 @@ def benchmark_asvspoof2021_decomposed(
             raise ScoreFileError(
                 "Coefficient artifact SHA-256 does not match its provenance manifest"
             )
+        if provenance.source_kind == "recomputed_from_asv_scores":
+            validate_generated_c012_binding(coefficient_artifact, provenance)
         metrics = evaluate_asvspoof2021_decomposed(dataset, provenance)
         report = {
             **metrics,
