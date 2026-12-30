@@ -174,9 +174,7 @@ def import_asvspoof2021_asv_scores(
         try:
             value = float(row["score"])
         except ValueError as exc:
-            raise ScoreFileError(
-                f"ASV score record {line_number} has a non-numeric score"
-            ) from exc
+            raise ScoreFileError(f"ASV score record {line_number} has a non-numeric score") from exc
         if not math.isfinite(value):
             raise ScoreFileError(f"ASV score record {line_number} has a non-finite score")
         score_by_id[trial_id] = value
@@ -212,9 +210,7 @@ def import_asvspoof2021_asv_scores(
 
     available_subsets = {row["subset"] for row in protocol_rows}
     if normalized_subset not in available_subsets:
-        raise ScoreFileError(
-            f"ASV subset {normalized_subset!r} is absent from the protocol"
-        )
+        raise ScoreFileError(f"ASV subset {normalized_subset!r} is absent from the protocol")
 
     records: list[ASVspoofASVTrial] = []
     for trial_id, row in protocol_by_id.items():
@@ -223,8 +219,7 @@ def import_asvspoof2021_asv_scores(
         conditions = {
             name: value
             for name, value in row.items()
-            if name not in {"speaker_id", "trial_id", "label", "subset"}
-            and value not in {"", "-"}
+            if name not in {"speaker_id", "trial_id", "label", "subset"} and value not in {"", "-"}
         }
         records.append(
             ASVspoofASVTrial(
@@ -238,7 +233,10 @@ def import_asvspoof2021_asv_scores(
 
     if not records:
         raise ScoreFileError("Selected ASV evaluation subset contains no trials")
-    counts = {label: sum(row.label == label for row in records) for label in ("target", "nontarget", "spoof")}
+    counts = {
+        label: sum(row.label == label for row in records)
+        for label in ("target", "nontarget", "spoof")
+    }
     missing_classes = [label for label, count in counts.items() if not count]
     if missing_classes:
         raise ScoreFileError(
@@ -266,9 +264,7 @@ def _factor_matches_asv(trial: ASVspoofASVTrial, factor: _Factor) -> bool:
     return trial.conditions.get(field) == factor.value
 
 
-def _official_asv_eer_threshold(
-    target_scores: list[float], nontarget_scores: list[float]
-) -> float:
+def _official_asv_eer_threshold(target_scores: list[float], nontarget_scores: list[float]) -> float:
     """Mirror the organizer's stable, stepwise EER threshold calculation."""
 
     events = [(score, True) for score in target_scores]
@@ -312,7 +308,8 @@ def generate_asvspoof2021_decomposed_c012(
     for row_factor in layout.rows:
         for column_factor in layout.columns:
             selected = [
-                trial for trial in dataset.records
+                trial
+                for trial in dataset.records
                 if _factor_matches_asv(trial, row_factor)
                 and _factor_matches_asv(trial, column_factor)
             ]
