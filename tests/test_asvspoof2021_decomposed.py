@@ -360,3 +360,34 @@ def test_provenance_requires_all_c012_values_to_be_explicit() -> None:
     payload["cells"][0].pop("c2")
     with pytest.raises(ValueError):
         ASVspoofDecomposedC012Provenance.model_validate(payload)
+
+
+def test_decomposed_evaluator_normalizes_lower_is_genuine_scores(tmp_path: Path) -> None:
+    dataset = _dataset(tmp_path)
+    manifest = dataset.manifest.model_copy(
+        update={"score_direction": ScoreDirection.LOWER_IS_GENUINE}
+    )
+    result = evaluate_asvspoof2021_decomposed(
+        replace(dataset, manifest=manifest),
+        _provenance(),
+    )
+    cell = next(
+        item
+        for item in result["cells"]
+        if item["row_factor"] == "A07" and item["column_factor"] == "none"
+    )
+    assert cell["stepwise_eer"] == pytest.approx(0.5)
+    assert cell["minimum_normalized_tdcf"] == pytest.approx(0.625)
+    assert cell["eer_threshold_normalized_higher_is_genuine"] < 0
+
+
+def test_provenance_requires_schema_version_and_metric_identifier() -> None:
+    payload = _provenance().model_dump()
+    payload.pop("schema_version")
+    with pytest.raises(ValueError):
+        ASVspoofDecomposedC012Provenance.model_validate(payload)
+
+    payload = _provenance().model_dump()
+    payload.pop("metric")
+    with pytest.raises(ValueError):
+        ASVspoofDecomposedC012Provenance.model_validate(payload)
