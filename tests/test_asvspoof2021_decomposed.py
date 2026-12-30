@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from voxrigor.benchmarking.asvspoof2021_decomposed import (
     ASVspoofDecomposedC012Provenance,
     evaluate_asvspoof2021_decomposed,
     expected_c012_pairs,
+    _condition_values,
 )
 from voxrigor.benchmarking.dataset import ScoreDataset, ScoreTrial
 from voxrigor.benchmarking.errors import MetricError
@@ -285,3 +287,76 @@ def test_provenance_rejects_duplicate_condition_cells() -> None:
 def test_provenance_requires_explicit_schema_and_coefficient_fields() -> None:
     with pytest.raises(ValueError):
         ASVspoofC012Cell(row_factor="A07", column_factor="none", c0=0.1, c1=0.3)
+
+
+def test_condition_parser_rejects_duplicate_keys() -> None:
+    with pytest.raises(MetricError, match="duplicate key"):
+        _condition_values("codec=none;codec=alaw")
+
+
+def test_condition_parser_preserves_trimmed_values_and_skips_empty_tokens() -> None:
+    assert _condition_values("codec = none;;trim= notrim ") == {
+        "codec": "none",
+        "trim": "notrim",
+    }
+
+
+def test_factor_grid_rejects_unsupported_track() -> None:
+    with pytest.raises(MetricError, match="only ASVspoof 2021 LA and PA"):
+        expected_c012_pairs("DF")
+
+
+def test_tdcf_reports_missing_class_for_empty_spoof_partition(tmp_path: Path) -> None:
+    dataset = _dataset(tmp_path)
+    bona_fide_only = replace(dataset, records=tuple(row for row in dataset.records if row.label == "bonafide"))
+    result = evaluate_asvspoof2021_decomposed(bona_fide_only, _provenance())
+    cell = next(
+        item
+        for item in result["cells"]
+        if item["row_factor"] == "A07" and item["column_factor"] == "none"
+    )
+    assert cell["bonafide_trials"] == 4
+    assert cell["spoof_trials"] == 0
+    assert cell["stepwise_eer"] is None
+    assert cell["minimum_normalized_tdcf"] is None
+    assert cell["tdcf_status"] == "missing_class"
+
+
+def test_decomposed_evaluator_rejects_wrong_task(tmp_path: Path) -> None:
+    dataset = _dataset(tmp_path)
+    manifest = dataset.manifest.model_copy(update={"task": BenchmarkTask.ASV})
+    with pytest.raises(MetricError, match="requires a PAD score manifest"):
+        evaluate_asvspoof2021_decomposed(replace(dataset, manifest=manifest), _provenance())
+
+
+def test_decomposed_evaluator_rejects_wrong_dataset_id(tmp_path: Path) -> None:
+    dataset = _dataset(tmp_path)
+    manifest = dataset.manifest.model_copy(update={"dataset_id": "other-dataset"})
+    with pytest.raises(MetricError, match="track does not match"):
+        evaluate_asvspoof2021_decomposed(replace(dataset, manifest=manifest), _provenance())
+
+
+def test_decomposed_evaluator_rejects_wrong_split(tmp_path: Path) -> None:
+    dataset = _dataset(tmp_path)
+    manifest = dataset.manifest.model_copy(update={"evaluation_split": "progress"})
+    with pytest.raises(MetricError, match="subset does not match"):
+        evaluate_asvspoof2021_decomposed(replace(dataset, manifest=manifest), _provenance())
+
+
+def test_provenance_rejects_invalid_url_and_wrong_reference_revision() -> None:
+    payload = _provenance().model_dump()
+    payload["source_url"] = "not-a-url"
+    with pytest.raises(ValueError, match="source_url"):
+        ASVspoofDecomposedC012Provenance.model_validate(payload)
+
+    payload = _provenance().model_dump()
+    payload["evaluation_package_commit"] = "0" * 40
+    with pytest.raises(ValueError):
+        ASVspoofDecomposedC012Provenance.model_validate(payload)
+
+
+def test_provenance_requires_all_c012_values_to_be_explicit() -> None:
+    payload = _provenance().model_dump()
+    payload["cells"][0].pop("c2")
+    with pytest.raises(ValueError):
+        ASVspoofDecomposedC012Provenance.model_validate(payload)
