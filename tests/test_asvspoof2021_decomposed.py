@@ -365,11 +365,14 @@ def test_provenance_requires_all_c012_values_to_be_explicit() -> None:
 
 def test_decomposed_evaluator_normalizes_lower_is_genuine_scores(tmp_path: Path) -> None:
     dataset = _dataset(tmp_path)
+    # Invert the underlying score values as well as the declared direction so
+    # the normalized higher-is-genuine scores are identical to the first fixture.
+    inverted_records = tuple(replace(row, score=1.0 - row.score) for row in dataset.records)
     manifest = dataset.manifest.model_copy(
         update={"score_direction": ScoreDirection.LOWER_IS_GENUINE}
     )
     result = evaluate_asvspoof2021_decomposed(
-        replace(dataset, manifest=manifest),
+        replace(dataset, records=inverted_records, manifest=manifest),
         _provenance(),
     )
     cell = next(
