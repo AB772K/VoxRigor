@@ -520,9 +520,9 @@ def benchmark_asvspoof2021_build_c012(
                 "Refusing to overwrite an existing C012 artifact or provenance file"
             )
         artifact_text = json.dumps(artifact.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
-        with artifact_path.open("x", encoding="utf-8", newline="\n") as handle:
-            handle.write(artifact_text)
         try:
+            with artifact_path.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(artifact_text)
             provenance = build_decomposed_c012_provenance(
                 artifact_path,
                 cm_dataset,
@@ -535,6 +535,7 @@ def benchmark_asvspoof2021_build_c012(
                 handle.write(provenance_text)
         except (BenchmarkError, OSError, ValueError):
             artifact_path.unlink(missing_ok=True)
+            provenance_path.unlink(missing_ok=True)
             raise
     except (BenchmarkError, OSError, ValueError) as exc:
         _handle_error(exc)
