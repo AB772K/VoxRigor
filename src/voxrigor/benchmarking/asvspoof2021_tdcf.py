@@ -172,7 +172,7 @@ def compute_asvspoof2021_min_tdcf(
         "condition": "Pooled",
         "limitations": [
             "Only pooled LA and PA are supported; DF is EER-only in the official 2021 package.",
-            "Condition-decomposed min t-DCF tables are not implemented.",
+            "This pooled command reports one pooled result; use the decomposed command for per-condition tables.",
             "C012 values must be exact for the selected track, subset and official ASV setup.",
             "VoxRigor verifies file hashes and declared metadata, not the authenticity or correctness of externally supplied C012 values.",
         ],

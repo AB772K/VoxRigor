@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voxrigor.dev/schemas/asvspoof2021-decomposed-c012-0.1.schema.json",
+  "title": "VoxRigor ASVspoof 2021 Decomposed C012 Provenance",
+  "description": "Hash-bound JSON transcription of the full official LA or PA condition-specific C0/C1/C2 coefficient grid. This file does not authenticate coefficient values or grant dataset permissions.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "const": "0.1"
+    },
+    "metric": {
+      "const": "asvspoof2021-min-tdcf-decomposed"
+    },
+    "track": {
+      "enum": ["LA", "PA"]
+    },
+    "subset": {
+      "enum": ["eval", "progress"]
+    },
+    "protocol_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "pattern": "^asvspoof2021-(la|pa)-cm-(eval|progress)$"
+    },
+    "score_file_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "cells": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "row_factor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "column_factor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "c0": {
+            "type": ["number", "null"],
+            "minimum": 0
+          },
+          "c1": {
+            "type": ["number", "null"],
+            "minimum": 0
+          },
+          "c2": {
+            "type": ["number", "null"],
+            "minimum": 0
+          }
+        },
+        "required": ["row_factor", "column_factor"],
+        "anyOf": [
+          {
+            "properties": {
+              "c0": { "type": "null" },
+              "c1": { "type": "null" },
+              "c2": { "type": "null" }
+            },
+            "required": ["c0", "c1", "c2"]
+          },
+          {
+            "properties": {
+              "c0": { "type": "number" },
+              "c1": { "type": "number" },
+              "c2": { "type": "number" }
+            },
+            "required": ["c0", "c1", "c2"]
+          }
+        ]
+      }
+    },
+    "source_kind": {
+      "enum": [
+        "official_precomputed",
+        "recomputed_from_official_asv_scores",
+        "operator_supplied"
+      ]
+    },
+    "source_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "source_url": {
+      "type": "string",
+      "format": "uri",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "evaluation_package_commit": {
+      "const": "9b33f5eca887bd3bf629e3fb79428cd9bb7ac972"
+    },
+    "coefficient_artifact_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240
+    },
+    "coefficient_artifact_sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    }
+  },
+  "required": [
+    "schema_version",
+    "metric",
+    "track",
+    "subset",
+    "protocol_id",
+    "score_file_sha256",
+    "cells",
+    "source_kind",
+    "source_name",
+    "source_url",
+    "evaluation_package_commit",
+    "coefficient_artifact_name",
+    "coefficient_artifact_sha256"
+  ]
+}
