@@ -1,0 +1,158 @@
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import pytest
+
+from voxrigor.benchmarking.asvspoof2021_decomposed import (
+    ASVspoofC012Cell,
+    ASVspoofDecomposedC012Provenance,
+    evaluate_asvspoof2021_decomposed,
+    expected_c012_pairs,
+)
+from voxrigor.benchmarking.dataset import ScoreDataset, ScoreTrial
+from voxrigor.benchmarking.errors import MetricError
+from voxrigor.benchmarking.models import BenchmarkTask, DatasetManifest, ScoreDirection
+
+
+def _dataset(tmp_path: Path) -> ScoreDataset:
+    rows = [
+        ("b1", "bonafide", 0.9, "none", None),
+        ("b2", "bonafide", 0.8, "none", None),
+        ("b3", "bonafide", 0.2, "none", None),
+        ("b4", "bonafide", 0.5, "none", None),
+        ("s1", "spoof", 0.1, "none", "A07"),
+        ("s2", "spoof", 0.3, "none", "A07"),
+        ("s3", "spoof", 0.6, "none", "A07"),
+        ("s4", "spoof", 0.7, "none", "A07"),
+        ("b5", "bonafide", 0.95, "alaw", None),
+        ("s5", "spoof", 0.99, "alaw", "A07"),
+    ]
+    records = tuple(
+        ScoreTrial(
+            trial_id=trial_id,
+            label=label,
+            score=score,
+            split="eval",
+            condition=f"codec={codec};transmission=ita_tx;trim=notrim",
+            attack_species=attack,
+            speaker_id=None,
+            source_id=None,
+        )
+        for trial_id, label, score, codec, attack in rows
+    )
+    manifest = DatasetManifest(
+        dataset_id="asvspoof2021-la-cm",
+        dataset_name="ASVspoof 2021 LA countermeasure score import",
+        dataset_version="2021",
+        task=BenchmarkTask.PAD,
+        protocol_id="asvspoof2021-la-cm-eval",
+        score_file="scores.csv",
+        score_file_sha256="a" * 64,
+        evaluation_split="eval",
+        score_direction=ScoreDirection.HIGHER_IS_GENUINE,
+        source_url="https://www.asvspoof.org/index2021.html",
+        license_name="ASVspoof 2021 terms; operator verified separately",
+    )
+    return ScoreDataset(
+        manifest=manifest,
+        manifest_path=tmp_path / "benchmark.json",
+        score_path=tmp_path / "scores.csv",
+        records=records,
+        input_rows=len(records),
+        other_split_rows=0,
+        split_counts={"eval": len(records)},
+        label_counts={"bonafide": 5, "spoof": 5},
+        split_label_counts={"eval": {"bonafide": 5, "spoof": 5}},
+        condition_counts={"codec=none": 8, "codec=alaw": 2},
+        unknown_columns=(),
+        group_overlap_counts={},
+        score_file_sha256="a" * 64,
+        manifest_sha256="b" * 64,
+    )
+
+
+def _provenance(track: str = "LA") -> ASVspoofDecomposedC012Provenance:
+    pairs = expected_c012_pairs(track)  # type: ignore[arg-type]
+    return ASVspoofDecomposedC012Provenance(
+        track=track,
+        subset="eval",
+        protocol_id=f"asvspoof2021-{track.lower()}-cm-eval",
+        score_file_sha256="a" * 64,
+        cells=[
+            ASVspoofC012Cell(
+                row_factor=row,
+                column_factor=column,
+                c0=0.1,
+                c1=0.3,
+                c2=0.6,
+            )
+            for row, column in pairs
+        ],
+        source_kind="operator_supplied",
+        source_name="Synthetic test coefficient table",
+        source_url="https://example.invalid/coefficients",
+        coefficient_artifact_name="C012-test-fixture.npy",
+        coefficient_artifact_sha256=hashlib.sha256(b"not an official artifact").hexdigest(),
+    )
+
+
+def test_la_decomposed_metrics_match_hand_calculated_cell(tmp_path: Path) -> None:
+    dataset = _dataset(tmp_path)
+    result = evaluate_asvspoof2021_decomposed(dataset, _provenance())
+
+    cell = next(
+        item
+        for item in result["cells"]
+        if item["row_factor"] == "A07" and item["column_factor"] == "none"
+    )
+    assert cell["bonafide_trials"] == 4
+    assert cell["spoof_trials"] == 4
+    assert cell["stepwise_eer"] == pytest.approx(0.5)
+    assert cell["minimum_normalized_tdcf"] == pytest.approx(0.625)
+    assert cell["tdcf_status"] == "computed"
+
+    pooled = next(
+        item
+        for item in result["cells"]
+        if item["row_factor"] == "Pooled" and item["column_factor"] == "Pooled"
+    )
+    assert pooled["bonafide_trials"] == 5
+    assert pooled["spoof_trials"] == 5
+
+
+def test_la_attack_factor_only_filters_spoof_trials(tmp_path: Path) -> None:
+    result = evaluate_asvspoof2021_decomposed(_dataset(tmp_path), _provenance())
+    cell = next(
+        item
+        for item in result["cells"]
+        if item["row_factor"] == "A07" and item["column_factor"] == "none"
+    )
+    # All four bona-fide trials stay in the A07 row; only spoof trials are
+    # restricted by attack species, as in the official LA factor definition.
+    assert cell["bonafide_trials"] == 4
+    assert cell["spoof_trials"] == 4
+
+
+def test_decomposed_evaluator_requires_complete_coefficient_grid(tmp_path: Path) -> None:
+    provenance = _provenance()
+    incomplete = provenance.model_copy(update={"cells": provenance.cells[:-1]})
+    with pytest.raises(MetricError, match="complete official factor grid"):
+        evaluate_asvspoof2021_decomposed(_dataset(tmp_path), incomplete)
+
+
+def test_decomposed_c012_grid_dimensions_match_pinned_protocol() -> None:
+    assert len(expected_c012_pairs("LA")) == 14 * 8
+    assert len(expected_c012_pairs("PA")) == 19 * 25
+
+
+def test_c012_cell_rejects_partial_coefficient_triple() -> None:
+    with pytest.raises(ValueError, match="supplied together"):
+        ASVspoofC012Cell(
+            row_factor="A07",
+            column_factor="none",
+            c0=0.1,
+            c1=None,
+            c2=0.6,
+        )
