@@ -129,7 +129,9 @@ class ASVspoofC012GeneratedArtifact(BaseModel):
         if len(pairs) != len(set(pairs)):
             raise ValueError("Generated C012 factor pairs must be unique")
         if set(pairs) != set(expected_c012_pairs(self.track)):
-            raise ValueError("Generated C012 artifact must contain the complete official factor grid")
+            raise ValueError(
+                "Generated C012 artifact must contain the complete official factor grid"
+            )
         return self
 
 
