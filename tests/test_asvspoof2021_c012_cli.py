@@ -26,17 +26,11 @@ def _write_asvspoof_inputs(tmp_path: Path) -> tuple[Path, Path, Path, Path]:
         encoding="utf-8",
     )
     asv_scores.write_text(
-        "asv1 t1 0.9\n"
-        "asv1 t2 0.8\n"
-        "asv1 n1 0.2\n"
-        "asv1 n2 0.1\n"
-        "asv1 s1 0.3\n"
-        "asv1 s2 0.1\n",
+        "asv1 t1 0.9\nasv1 t2 0.8\nasv1 n1 0.2\nasv1 n2 0.1\nasv1 s1 0.3\nasv1 s2 0.1\n",
         encoding="utf-8",
     )
     cm_protocol.write_text(
-        "spk1 cm1 none ita_tx - bonafide notrim eval\n"
-        "spk2 cm2 none ita_tx A07 spoof notrim eval\n",
+        "spk1 cm1 none ita_tx - bonafide notrim eval\nspk2 cm2 none ita_tx A07 spoof notrim eval\n",
         encoding="utf-8",
     )
     cm_scores.write_text("cm1 0.9\ncm2 0.1\n", encoding="utf-8")
