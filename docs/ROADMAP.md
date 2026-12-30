@@ -53,7 +53,7 @@ Build:
 - per-condition result breakdowns;
 - reproducibility report.
 
-Exit gate: fixed fixtures reproduce hand-calculated and/or official reference outputs within documented tolerance; no silent sample loss; invalid protocol combinations are rejected. Current implementation supports the normalized CSV score format, an ASVspoof 2021 LA/PA/DF CM score importer, pooled LA/PA normalized min t-DCF, condition-decomposed LA/PA evaluation, and a feature-branch generator for condition C012 from operator-supplied ASV trial scores. The pooled and decomposed evaluators are covered by synthetic regression fixtures and CI; C012 generation remains under CI/review, while exact official score/C012 parity, approved dataset rights and independently validated empirical baselines remain open.
+Exit gate: fixed fixtures reproduce hand-calculated and/or official reference outputs within documented tolerance; no silent sample loss; invalid protocol combinations are rejected. Current implementation supports the normalized CSV score format, an ASVspoof 2021 LA/PA/DF CM score importer, pooled LA/PA normalized min t-DCF, condition-decomposed LA/PA evaluation, and operator-input condition-specific C012 recomputation from ASV trial scores. PRs #93, #96 and #97 are merged; their CI passed. The generator and metric tests use synthetic fixtures; exact official score/C012 parity, approved dataset rights and independently validated empirical baselines remain open.
 
 **Phase 2 implementation note:** the first implementation is score-only. It does not read audio or run models. This boundary keeps the metrics implementation independently testable and avoids coupling score evaluation to model frameworks.
 
