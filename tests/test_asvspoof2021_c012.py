@@ -73,9 +73,7 @@ def _build_la(tmp_path: Path, direction: ScoreDirection = ScoreDirection.HIGHER_
 def test_asv_protocol_and_scores_are_joined_by_trial_id(tmp_path: Path) -> None:
     dataset, artifact = _build_la(tmp_path)
     cell = next(
-        item
-        for item in artifact.cells
-        if item.row_factor == "A07" and item.column_factor == "none"
+        item for item in artifact.cells if item.row_factor == "A07" and item.column_factor == "none"
     )
     assert len(dataset.records) == 6
     assert cell.target_trials == 2
@@ -108,9 +106,7 @@ def test_attack_factor_filters_spoof_trials_only(tmp_path: Path) -> None:
         if item.row_factor == "A07" and item.column_factor == "none"
     )
     absent_attack_cell = next(
-        item
-        for item in artifact.cells
-        if item.row_factor == "A08" and item.column_factor == "none"
+        item for item in artifact.cells if item.row_factor == "A08" and item.column_factor == "none"
     )
     assert (attack_cell.target_trials, attack_cell.nontarget_trials, attack_cell.spoof_trials) == (
         2,
@@ -277,9 +273,7 @@ def test_generated_artifact_and_provenance_are_value_bound(tmp_path: Path) -> No
         source_url="https://example.invalid",
         evaluation_package_commit="9b33f5eca887bd3bf629e3fb79428cd9bb7ac972",
         coefficient_artifact_name=artifact_path.name,
-        coefficient_artifact_sha256=hashlib.sha256(
-            artifact_path.read_bytes()
-        ).hexdigest(),
+        coefficient_artifact_sha256=hashlib.sha256(artifact_path.read_bytes()).hexdigest(),
     )
     validate_generated_c012_binding(artifact_path, provenance)
 
@@ -293,7 +287,6 @@ def test_generated_artifact_and_provenance_are_value_bound(tmp_path: Path) -> No
     )
     with pytest.raises(MetricError, match="values do not match"):
         validate_generated_c012_binding(artifact_path, altered)
-
 
 
 def _write_pa_inputs(tmp_path: Path) -> tuple[Path, Path]:
@@ -402,8 +395,7 @@ def test_generated_c012_validator_rejects_tampered_artifact_bytes(tmp_path: Path
     cm_protocol = tmp_path / "LA-CM-protocol.txt"
     cm_scores = tmp_path / "LA-CM-scores.txt"
     cm_protocol.write_text(
-        "spk1 cm1 none ita_tx - bonafide notrim eval\\n"
-        "spk2 cm2 none ita_tx A07 spoof notrim eval\\n",
+        "spk1 cm1 none ita_tx - bonafide notrim eval\\nspk2 cm2 none ita_tx A07 spoof notrim eval\\n",
         encoding="utf-8",
     )
     cm_scores.write_text("cm1 0.9\\ncm2 0.1\\n", encoding="utf-8")
