@@ -474,7 +474,8 @@ def benchmark_asvspoof2021_build_c012(
         Path, typer.Argument(help="Local ASVspoof 2021 ASV trial_metadata.txt file.")
     ],
     asv_score_file: Annotated[
-        Path, typer.Argument(help="Local three-column ASV score file: ASV speaker, trial ID, score.")
+        Path,
+        typer.Argument(help="Local three-column ASV score file: ASV speaker, trial ID, score."),
     ],
     cm_manifest_path: Annotated[
         Path, typer.Argument(help="Imported CM benchmark.json for the matching track and subset.")
@@ -519,7 +520,9 @@ def benchmark_asvspoof2021_build_c012(
             raise ScoreFileError(
                 "Refusing to overwrite an existing C012 artifact or provenance file"
             )
-        artifact_text = json.dumps(artifact.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+        artifact_text = (
+            json.dumps(artifact.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+        )
         try:
             with artifact_path.open("x", encoding="utf-8", newline="\n") as handle:
                 handle.write(artifact_text)
@@ -528,9 +531,9 @@ def benchmark_asvspoof2021_build_c012(
                 cm_dataset,
                 artifact,
             )
-            provenance_text = json.dumps(
-                provenance.model_dump(mode="json"), indent=2, sort_keys=True
-            ) + "\n"
+            provenance_text = (
+                json.dumps(provenance.model_dump(mode="json"), indent=2, sort_keys=True) + "\n"
+            )
             with provenance_path.open("x", encoding="utf-8", newline="\n") as handle:
                 handle.write(provenance_text)
         except (BenchmarkError, OSError, ValueError):
@@ -547,7 +550,9 @@ def benchmark_asvspoof2021_build_c012(
     typer.echo(f"Track / subset: {artifact.track} / {artifact.subset}")
     typer.echo(f"ASV protocol SHA-256: {artifact.asv_protocol_file_sha256}")
     typer.echo(f"ASV score SHA-256: {artifact.asv_score_file_sha256}")
-    typer.echo(f"Coefficient cells: computed={computed}, missing-class={missing}, invalid={invalid}")
+    typer.echo(
+        f"Coefficient cells: computed={computed}, missing-class={missing}, invalid={invalid}"
+    )
     typer.echo(f"C012 artifact: {artifact_path}")
     typer.echo(f"CM-bound provenance: {provenance_path}")
     typer.echo(
