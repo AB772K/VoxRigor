@@ -43,8 +43,7 @@ def _factor_layout(track: str) -> _Layout:
     pooled = _Factor("Pooled", None, "both")
     if track == "LA":
         rows = tuple(
-            _Factor(f"A{attack:02d}", "attack_species", "spoof")
-            for attack in range(7, 20)
+            _Factor(f"A{attack:02d}", "attack_species", "spoof") for attack in range(7, 20)
         ) + (pooled,)
         columns = tuple(
             _Factor(codec, "codec", "both")
@@ -110,9 +109,7 @@ class ASVspoofDecomposedC012Provenance(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal["0.1"] = "0.1"
-    metric: Literal["asvspoof2021-min-tdcf-decomposed"] = (
-        "asvspoof2021-min-tdcf-decomposed"
-    )
+    metric: Literal["asvspoof2021-min-tdcf-decomposed"] = "asvspoof2021-min-tdcf-decomposed"
     track: Literal["LA", "PA"]
     subset: Literal["eval", "progress"]
     protocol_id: str = Field(min_length=1, max_length=120)
@@ -154,11 +151,7 @@ def expected_c012_pairs(track: str) -> tuple[tuple[str, str], ...]:
     """Return the full row-major coefficient grid required by the official protocol."""
 
     layout = _factor_layout(track)
-    return tuple(
-        (row.value, column.value)
-        for row in layout.rows
-        for column in layout.columns
-    )
+    return tuple((row.value, column.value) for row in layout.rows for column in layout.columns)
 
 
 def _condition_values(condition: str) -> dict[str, str]:
@@ -249,7 +242,10 @@ def evaluate_asvspoof2021_decomposed(
         raise MetricError("C012 track does not match the imported ASVspoof dataset")
     if manifest.evaluation_split != provenance.subset:
         raise MetricError("C012 subset does not match the imported evaluation split")
-    if manifest.protocol_id != expected_protocol_id or provenance.protocol_id != expected_protocol_id:
+    if (
+        manifest.protocol_id != expected_protocol_id
+        or provenance.protocol_id != expected_protocol_id
+    ):
         raise MetricError("C012 protocol_id does not match the imported manifest")
     if dataset.score_file_sha256 != provenance.score_file_sha256:
         raise MetricError("C012 provenance is bound to a different score-file SHA-256")
@@ -302,9 +298,7 @@ def evaluate_asvspoof2021_decomposed(
                             c2=c2,
                         )
                         min_tdcf = float(metric["minimum_normalized_tdcf"])
-                        tdcf_threshold = float(
-                            metric["threshold_normalized_higher_is_genuine"]
-                        )
+                        tdcf_threshold = float(metric["threshold_normalized_higher_is_genuine"])
                         tdcf_status = "computed"
                     except MetricError as exc:
                         tdcf_status = f"unavailable: {exc}"
