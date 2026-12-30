@@ -268,8 +268,7 @@ def evaluate_asvspoof2021_decomposed(
             selected = [
                 trial
                 for trial in dataset.records
-                if _matches_factor(trial, row_factor)
-                and _matches_factor(trial, column_factor)
+                if _matches_factor(trial, row_factor) and _matches_factor(trial, column_factor)
             ]
             bona_count = sum(item.label == "bonafide" for item in selected)
             spoof_count = sum(item.label == "spoof" for item in selected)
