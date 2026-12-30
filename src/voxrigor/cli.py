@@ -583,7 +583,7 @@ def benchmark_asvspoof2021_decomposed(
             raise ScoreFileError(
                 "Coefficient artifact SHA-256 does not match its provenance manifest"
             )
-        if provenance.source_kind == "recomputed_from_official_asv_scores":
+        if provenance.source_kind == "recomputed_from_asv_scores":
             validate_generated_c012_binding(coefficient_artifact, provenance)
         metrics = evaluate_asvspoof2021_decomposed(dataset, provenance)
         report = {
