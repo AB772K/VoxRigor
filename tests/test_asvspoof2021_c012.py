@@ -5,10 +5,12 @@ from pathlib import Path
 
 import pytest
 
+from voxrigor.benchmarking.asvspoof2021 import import_asvspoof2021_cm
 from voxrigor.benchmarking.asvspoof2021_c012 import (
+    ASVspoofC012CostModel,
     ASVspoofC012GeneratedArtifact,
     ASVspoofC012GeneratedCell,
-    ASVspoofC012CostModel,
+    build_decomposed_c012_provenance,
     generate_asvspoof2021_decomposed_c012,
     import_asvspoof2021_asv_scores,
     validate_generated_c012_binding,
@@ -17,6 +19,7 @@ from voxrigor.benchmarking.asvspoof2021_decomposed import (
     ASVspoofC012Cell,
     ASVspoofDecomposedC012Provenance,
 )
+from voxrigor.benchmarking.dataset import load_score_dataset
 from voxrigor.benchmarking.errors import MetricError, ScoreFileError
 from voxrigor.benchmarking.models import ScoreDirection
 
@@ -176,7 +179,7 @@ def test_organizer_eer_threshold_tie_order_is_stable(tmp_path: Path) -> None:
         for item in artifact.cells
         if item.row_factor == "A07" and item.column_factor == "none"
     )
-    # The first minimum-distance point from the organizer's stable DET curve is 0.1.
+    # The first minimum-distance point from the organizer's stable DET curve is 0.5.
     assert cell.asv_eer_threshold_normalized_higher_is_genuine == pytest.approx(0.5)
     assert cell.pfa_asv == pytest.approx(0.5)
     assert cell.pmiss_asv == pytest.approx(0.0)
@@ -290,3 +293,102 @@ def test_generated_artifact_and_provenance_are_value_bound(tmp_path: Path) -> No
     )
     with pytest.raises(MetricError, match="values do not match"):
         validate_generated_c012_binding(artifact_path, altered)
+
+
+
+def _write_pa_inputs(tmp_path: Path) -> tuple[Path, Path]:
+    protocol = tmp_path / "PA-ASV-protocol.txt"
+    scores = tmp_path / "PA-ASV-scores.txt"
+    protocol.write_text(
+        "\n".join(
+            [
+                "spk1 t1 R1 M1 d1 r1 m1 s2 c2 target notrim eval",
+                "spk2 t2 R2 M2 d2 r1 m1 s2 c2 target notrim eval",
+                "spk3 n1 R1 M1 d1 r1 m1 s2 c2 nontarget notrim eval",
+                "spk4 n2 R2 M2 d2 r1 m1 s2 c2 nontarget notrim eval",
+                "spk5 s1 R1 M1 d1 r1 m1 s2 c2 spoof notrim eval",
+                "spk6 s2 R1 M1 d1 r2 m1 s2 c2 spoof notrim eval",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    scores.write_text(
+        "\n".join(
+            [
+                "asv1 t1 0.9",
+                "asv1 t2 0.8",
+                "asv1 n1 0.2",
+                "asv1 n2 0.1",
+                "asv1 s1 0.3",
+                "asv1 s2 0.1",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    return protocol, scores
+
+
+def test_pa_factor_applicability_matches_organizer_grouping(tmp_path: Path) -> None:
+    protocol, scores = _write_pa_inputs(tmp_path)
+    dataset = import_asvspoof2021_asv_scores(
+        protocol,
+        scores,
+        track="PA",
+        subset="eval",
+        score_direction=ScoreDirection.HIGHER_IS_GENUINE,
+    )
+    artifact = generate_asvspoof2021_decomposed_c012(dataset)
+
+    asv_room_cell = next(
+        cell for cell in artifact.cells if cell.row_factor == "R1" and cell.column_factor == "r1"
+    )
+    assert (
+        asv_room_cell.target_trials,
+        asv_room_cell.nontarget_trials,
+        asv_room_cell.spoof_trials,
+    ) == (1, 1, 1)
+
+    distance_cell = next(
+        cell for cell in artifact.cells if cell.row_factor == "D1" and cell.column_factor == "r1"
+    )
+    # D1 is a bona-fide-only row factor: target and nontarget are filtered by D1.
+    # The spoof trials are unaffected by D1 and are filtered by the r1 column.
+    assert (
+        distance_cell.target_trials,
+        distance_cell.nontarget_trials,
+        distance_cell.spoof_trials,
+    ) == (1, 1, 1)
+
+
+def test_provenance_builder_requires_exact_artifact_bytes_and_cm_protocol(
+    tmp_path: Path,
+) -> None:
+    _, artifact = _build_la(tmp_path)
+    artifact_path = tmp_path / "generated-c012.json"
+    artifact_path.write_text(artifact.model_dump_json(indent=2), encoding="utf-8")
+
+    cm_protocol = tmp_path / "LA-CM-protocol.txt"
+    cm_scores = tmp_path / "LA-CM-scores.txt"
+    cm_protocol.write_text(
+        "spk1 cm1 none ita_tx - bonafide notrim eval\n"
+        "spk2 cm2 none ita_tx A07 spoof notrim eval\n",
+        encoding="utf-8",
+    )
+    cm_scores.write_text("cm1 0.9\ncm2 0.1\n", encoding="utf-8")
+    cm_result = import_asvspoof2021_cm(
+        cm_protocol,
+        cm_scores,
+        tmp_path / "cm-import",
+        track="LA",
+        subset="eval",
+        score_direction=ScoreDirection.HIGHER_IS_GENUINE,
+    )
+    cm_dataset = load_score_dataset(cm_result.manifest_path)
+    provenance = build_decomposed_c012_provenance(artifact_path, cm_dataset, artifact)
+    assert provenance.source_kind == "recomputed_from_asv_scores"
+
+    altered = artifact.model_copy(update={"asv_score_file_sha256": "f" * 64})
+    with pytest.raises(MetricError, match="does not match the supplied artifact"):
+        build_decomposed_c012_provenance(artifact_path, cm_dataset, altered)
