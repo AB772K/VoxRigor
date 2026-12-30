@@ -101,6 +101,69 @@ def _provenance(track: str = "LA") -> ASVspoofDecomposedC012Provenance:
     )
 
 
+def _pa_dataset(tmp_path: Path) -> ScoreDataset:
+    rows = [
+        ("b1", "bonafide", 0.9, "asv_room=R1;asv_mic=M1;distance_to_asv=D1"),
+        ("b2", "bonafide", 0.4, "asv_room=R2;asv_mic=M2;distance_to_asv=D2"),
+        (
+            "s1",
+            "spoof",
+            0.2,
+            "asv_room=R1;asv_mic=M1;distance_to_asv=d1;"
+            "attacker_room=r1;attacker_mic=m1;attacker_to_talker=c2;attacker_device=s2",
+        ),
+        (
+            "s2",
+            "spoof",
+            0.1,
+            "asv_room=R2;asv_mic=M2;distance_to_asv=d2;"
+            "attacker_room=r2;attacker_mic=m2;attacker_to_talker=c3;attacker_device=s3",
+        ),
+    ]
+    records = tuple(
+        ScoreTrial(
+            trial_id=trial_id,
+            label=label,
+            score=score,
+            split="eval",
+            condition=condition,
+            attack_species="replay" if label == "spoof" else None,
+            speaker_id=None,
+            source_id=None,
+        )
+        for trial_id, label, score, condition in rows
+    )
+    manifest = DatasetManifest(
+        dataset_id="asvspoof2021-pa-cm",
+        dataset_name="ASVspoof 2021 PA countermeasure score import",
+        dataset_version="2021",
+        task=BenchmarkTask.PAD,
+        protocol_id="asvspoof2021-pa-cm-eval",
+        score_file="scores.csv",
+        score_file_sha256="a" * 64,
+        evaluation_split="eval",
+        score_direction=ScoreDirection.HIGHER_IS_GENUINE,
+        source_url="https://www.asvspoof.org/index2021.html",
+        license_name="ASVspoof 2021 terms; operator verified separately",
+    )
+    return ScoreDataset(
+        manifest=manifest,
+        manifest_path=tmp_path / "benchmark.json",
+        score_path=tmp_path / "scores.csv",
+        records=records,
+        input_rows=len(records),
+        other_split_rows=0,
+        split_counts={"eval": len(records)},
+        label_counts={"bonafide": 2, "spoof": 2},
+        split_label_counts={"eval": {"bonafide": 2, "spoof": 2}},
+        condition_counts={"asv_room=R1": 2, "asv_room=R2": 2},
+        unknown_columns=(),
+        group_overlap_counts={},
+        score_file_sha256="a" * 64,
+        manifest_sha256="b" * 64,
+    )
+
+
 def test_la_decomposed_metrics_match_hand_calculated_cell(tmp_path: Path) -> None:
     dataset = _dataset(tmp_path)
     result = evaluate_asvspoof2021_decomposed(dataset, _provenance())
@@ -159,3 +222,66 @@ def test_c012_cell_rejects_partial_coefficient_triple() -> None:
             c1=None,
             c2=0.6,
         )
+
+
+def test_pa_factor_applicability_and_condition_counts(tmp_path: Path) -> None:
+    result = evaluate_asvspoof2021_decomposed(_pa_dataset(tmp_path), _provenance("PA"))
+
+    asv_environment_cell = next(
+        item
+        for item in result["cells"]
+        if item["row_factor"] == "R1" and item["column_factor"] == "r1"
+    )
+    assert asv_environment_cell["bonafide_trials"] == 1
+    assert asv_environment_cell["spoof_trials"] == 1
+
+    bona_fide_distance_cell = next(
+        item
+        for item in result["cells"]
+        if item["row_factor"] == "D1" and item["column_factor"] == "d1"
+    )
+    assert bona_fide_distance_cell["bonafide_trials"] == 1
+    assert bona_fide_distance_cell["spoof_trials"] == 1
+
+
+def test_null_c012_cell_keeps_eer_and_marks_tdcf_unavailable(tmp_path: Path) -> None:
+    provenance = _provenance()
+    cells = [
+        cell.model_copy(update={"c0": None, "c1": None, "c2": None})
+        for cell in provenance.cells
+    ]
+    provenance = provenance.model_copy(update={"cells": cells})
+    result = evaluate_asvspoof2021_decomposed(_dataset(tmp_path), provenance)
+    pooled = next(
+        item
+        for item in result["cells"]
+        if item["row_factor"] == "Pooled" and item["column_factor"] == "Pooled"
+    )
+    assert pooled["stepwise_eer"] is not None
+    assert pooled["minimum_normalized_tdcf"] is None
+    assert pooled["tdcf_status"] == "coefficients_not_available"
+
+
+def test_decomposed_evaluator_rejects_score_hash_mismatch(tmp_path: Path) -> None:
+    provenance = _provenance().model_copy(update={"score_file_sha256": "c" * 64})
+    with pytest.raises(MetricError, match="different score-file SHA-256"):
+        evaluate_asvspoof2021_decomposed(_dataset(tmp_path), provenance)
+
+
+def test_decomposed_evaluator_rejects_protocol_mismatch(tmp_path: Path) -> None:
+    provenance = _provenance().model_copy(update={"protocol_id": "asvspoof2021-pa-cm-eval"})
+    with pytest.raises(MetricError, match="protocol_id"):
+        evaluate_asvspoof2021_decomposed(_dataset(tmp_path), provenance)
+
+
+def test_provenance_rejects_duplicate_condition_cells() -> None:
+    provenance = _provenance()
+    payload = provenance.model_dump()
+    payload["cells"] = [provenance.cells[0].model_dump(), provenance.cells[0].model_dump()]
+    with pytest.raises(ValueError, match="must be unique"):
+        ASVspoofDecomposedC012Provenance.model_validate(payload)
+
+
+def test_provenance_requires_explicit_schema_and_coefficient_fields() -> None:
+    with pytest.raises(ValueError):
+        ASVspoofC012Cell(row_factor="A07", column_factor="none", c0=0.1, c1=0.3)
