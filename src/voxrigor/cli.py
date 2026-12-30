@@ -13,6 +13,10 @@ from pydantic import ValidationError
 
 from voxrigor import __version__
 from voxrigor.benchmarking.asvspoof2021 import import_asvspoof2021_cm
+from voxrigor.benchmarking.asvspoof2021_decomposed import (
+    ASVspoofDecomposedC012Provenance,
+    evaluate_asvspoof2021_decomposed,
+)
 from voxrigor.benchmarking.asvspoof2021_tdcf import (
     ASVspoofC012Provenance,
     evaluate_asvspoof2021_min_tdcf,
@@ -452,6 +456,58 @@ def benchmark_asvspoof2021_min_tdcf(
                 handle.write(serialized)
             typer.secho(
                 f"ASVspoof pooled min t-DCF report written: {output}", fg=typer.colors.GREEN
+            )
+    except (BenchmarkError, OSError, ValueError) as exc:
+        _handle_error(exc)
+
+
+@benchmark_app.command("asvspoof2021-decomposed")
+def benchmark_asvspoof2021_decomposed(
+    manifest_path: Annotated[
+        Path, typer.Argument(help="Imported ASVspoof LA/PA benchmark.json manifest.")
+    ],
+    provenance_path: Annotated[
+        Path, typer.Argument(help="Complete C012 condition-grid JSON provenance manifest.")
+    ],
+    coefficient_artifact: Annotated[
+        Path, typer.Argument(help="Original coefficient artifact whose SHA-256 is recorded.")
+    ],
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", help="Optional JSON report path; omitted writes JSON to stdout."),
+    ] = None,
+) -> None:
+    """Compute condition-decomposed ASVspoof 2021 LA/PA EER and min t-DCF tables."""
+
+    try:
+        dataset = load_score_dataset(manifest_path)
+        provenance = ASVspoofDecomposedC012Provenance.model_validate_json(
+            provenance_path.read_text(encoding="utf-8")
+        )
+        artifact_sha256 = sha256_file(coefficient_artifact)
+        if artifact_sha256 != provenance.coefficient_artifact_sha256:
+            raise ScoreFileError(
+                "Coefficient artifact SHA-256 does not match its provenance manifest"
+            )
+        metrics = evaluate_asvspoof2021_decomposed(dataset, provenance)
+        report = {
+            **metrics,
+            "provenance": {
+                **provenance.model_dump(mode="json"),
+                "coefficient_artifact_verified_sha256": artifact_sha256,
+                "provenance_file_sha256": sha256_file(provenance_path),
+            },
+        }
+        serialized = json.dumps(report, indent=2, sort_keys=True) + "\n"
+        if output is None:
+            typer.echo(serialized, nl=False)
+        else:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with output.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(serialized)
+            typer.secho(
+                f"ASVspoof decomposed metrics report written: {output}",
+                fg=typer.colors.GREEN,
             )
     except (BenchmarkError, OSError, ValueError) as exc:
         _handle_error(exc)
