@@ -40,7 +40,7 @@ The importer produces scores.csv and benchmark.json. The normalized score file i
 
 The official ASVspoof 2021 evaluation package computes normalized min t-DCF from the organizer's C0/C1/C2 coefficients and a stepwise detection curve. The official configuration enables this metric for LA and PA; DF is EER-only. VoxRigor pins the reference semantics to organizer repository commit 9b33f5eca887bd3bf629e3fb79428cd9bb7ac972.
 
-VoxRigor currently supports the **pooled** LA/PA metric only. It does not compute C012 from ASV scores, fetch official keys, or implement the official condition-decomposed LA/PA tables. For every run, the supplied coefficients must match the exact track, subset, pooled condition, official ASV setup and cost model.
+VoxRigor supports both pooled and condition-decomposed LA/PA metrics when the operator supplies the matching C012 coefficients and provenance. Neither command computes C012 from ASV scores or fetches official keys. For the pooled command, the supplied coefficients must match the exact track, subset, pooled condition, official ASV setup and cost model.
 
 Create a C012 provenance JSON using schema schemas/asvspoof2021-c012-provenance-0.1.schema.json. It must include:
 - track (LA or PA), subset (eval or progress), condition Pooled and exact protocol_id;
@@ -81,7 +81,7 @@ The decomposed output is an engineering implementation of the published factor l
 
 ### Important validation boundary
 
-The algorithm is tested against hand-calculated fixtures derived from the pinned official reference semantics. This is not yet a real-data parity claim. Exact organizer-score/reference-output reconciliation, protocol-specific C012 provenance, and the condition-decomposed outputs remain pending. VoxRigor checks the hashes and consistency of operator-provided values; it cannot independently prove that a coefficient file is authentic or that a coefficient set is correct for an experiment. Do not call a result an official leaderboard result until those checks are complete.
+The pooled and decomposed algorithms are tested against synthetic hand-calculated fixtures derived from the pinned official reference semantics. This is not yet a real-data parity claim. Exact organizer-score/reference-output reconciliation and protocol-specific C012 provenance remain pending. VoxRigor checks the hashes and consistency of operator-provided values; it cannot independently prove that a coefficient file is authentic or that a coefficient set is correct for an experiment. Do not call a result an official leaderboard result until those checks are complete.
 
 ## Rights, privacy and data handling
 
