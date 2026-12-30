@@ -357,8 +357,7 @@ def test_provenance_builder_requires_exact_artifact_bytes_and_cm_protocol(
     cm_protocol = tmp_path / "LA-CM-protocol.txt"
     cm_scores = tmp_path / "LA-CM-scores.txt"
     cm_protocol.write_text(
-        "spk1 cm1 none ita_tx - bonafide notrim eval\n"
-        "spk2 cm2 none ita_tx A07 spoof notrim eval\n",
+        "spk1 cm1 none ita_tx - bonafide notrim eval\\nspk2 cm2 none ita_tx A07 spoof notrim eval\\n",
         encoding="utf-8",
     )
     cm_scores.write_text("cm1 0.9\ncm2 0.1\n", encoding="utf-8")
