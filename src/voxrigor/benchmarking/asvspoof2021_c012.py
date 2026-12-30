@@ -16,8 +16,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from voxrigor.benchmarking.asvspoof2021 import _TRACK_COLUMNS, _read_whitespace_records
 from voxrigor.benchmarking.asvspoof2021_decomposed import (
-    ASVspoofDecomposedC012Provenance,
     ASVspoofC012Cell,
+    ASVspoofDecomposedC012Provenance,
     _Factor,
     _factor_layout,
     expected_c012_pairs,
