@@ -76,6 +76,8 @@ def _dataset(tmp_path: Path) -> ScoreDataset:
 def _provenance(track: str = "LA") -> ASVspoofDecomposedC012Provenance:
     pairs = expected_c012_pairs(track)
     return ASVspoofDecomposedC012Provenance(
+        schema_version="0.1",
+        metric="asvspoof2021-min-tdcf-decomposed",
         track=track,
         subset="eval",
         protocol_id=f"asvspoof2021-{track.lower()}-cm-eval",
@@ -90,7 +92,8 @@ def _provenance(track: str = "LA") -> ASVspoofDecomposedC012Provenance:
             )
             for row, column in pairs
         ],
-        source_kind="operator_supplied",\n        evaluation_package_commit="9b33f5eca887bd3bf629e3fb79428cd9bb7ac972",
+        source_kind="operator_supplied",
+        evaluation_package_commit="9b33f5eca887bd3bf629e3fb79428cd9bb7ac972",
         source_name="Synthetic test coefficient table",
         source_url="https://example.invalid/coefficients",
         coefficient_artifact_name="C012-test-fixture.npy",
