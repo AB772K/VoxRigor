@@ -249,8 +249,7 @@ def test_pa_factor_applicability_and_condition_counts(tmp_path: Path) -> None:
 def test_null_c012_cell_keeps_eer_and_marks_tdcf_unavailable(tmp_path: Path) -> None:
     provenance = _provenance()
     cells = [
-        cell.model_copy(update={"c0": None, "c1": None, "c2": None})
-        for cell in provenance.cells
+        cell.model_copy(update={"c0": None, "c1": None, "c2": None}) for cell in provenance.cells
     ]
     provenance = provenance.model_copy(update={"cells": cells})
     result = evaluate_asvspoof2021_decomposed(_dataset(tmp_path), provenance)
@@ -308,7 +307,9 @@ def test_factor_grid_rejects_unsupported_track() -> None:
 
 def test_tdcf_reports_missing_class_for_empty_spoof_partition(tmp_path: Path) -> None:
     dataset = _dataset(tmp_path)
-    bona_fide_only = replace(dataset, records=tuple(row for row in dataset.records if row.label == "bonafide"))
+    bona_fide_only = replace(
+        dataset, records=tuple(row for row in dataset.records if row.label == "bonafide")
+    )
     result = evaluate_asvspoof2021_decomposed(bona_fide_only, _provenance())
     cell = next(
         item
