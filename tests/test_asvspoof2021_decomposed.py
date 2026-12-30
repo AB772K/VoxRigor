@@ -392,3 +392,26 @@ def test_provenance_requires_schema_version_and_metric_identifier() -> None:
     payload.pop("metric")
     with pytest.raises(ValueError):
         ASVspoofDecomposedC012Provenance.model_validate(payload)
+
+
+def test_decomposed_evaluator_rejects_invalid_tdcf_result_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import voxrigor.benchmarking.asvspoof2021_decomposed as decomposed
+
+    monkeypatch.setattr(
+        decomposed,
+        "compute_asvspoof2021_min_tdcf",
+        lambda *args, **kwargs: {
+            "minimum_normalized_tdcf": "not-a-number",
+            "threshold_normalized_higher_is_genuine": 0.5,
+        },
+    )
+    result = evaluate_asvspoof2021_decomposed(_dataset(tmp_path), _provenance())
+    cell = next(
+        item
+        for item in result["cells"]
+        if item["row_factor"] == "A07" and item["column_factor"] == "none"
+    )
+    assert cell["minimum_normalized_tdcf"] is None
+    assert cell["tdcf_status"] == "unavailable: ASVspoof min t-DCF returned invalid numeric values"
