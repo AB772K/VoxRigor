@@ -469,6 +469,10 @@ def validate_generated_c012_binding(
 ) -> None:
     """Verify that a recomputed C012 artifact contains the values in its sidecar."""
 
+    if provenance.source_kind != "recomputed_from_asv_scores":
+        raise MetricError("Generated C012 verification requires recomputed_asv_scores provenance")
+    if sha256_file(artifact_path) != provenance.coefficient_artifact_sha256:
+        raise MetricError("Generated C012 artifact SHA-256 does not match its provenance")
     try:
         artifact = ASVspoofC012GeneratedArtifact.model_validate_json(
             artifact_path.read_text(encoding="utf-8")
