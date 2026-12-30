@@ -91,9 +91,9 @@ class ASVspoofC012Cell(BaseModel):
 
     row_factor: str = Field(min_length=1, max_length=40)
     column_factor: str = Field(min_length=1, max_length=40)
-    c0: float | None = Field(default=None, ge=0.0, allow_inf_nan=False)
-    c1: float | None = Field(default=None, ge=0.0, allow_inf_nan=False)
-    c2: float | None = Field(default=None, ge=0.0, allow_inf_nan=False)
+    c0: float | None = Field(ge=0.0, allow_inf_nan=False)
+    c1: float | None = Field(ge=0.0, allow_inf_nan=False)
+    c2: float | None = Field(ge=0.0, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def validate_coefficient_triple(self) -> ASVspoofC012Cell:
@@ -108,8 +108,8 @@ class ASVspoofDecomposedC012Provenance(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal["0.1"] = "0.1"
-    metric: Literal["asvspoof2021-min-tdcf-decomposed"] = "asvspoof2021-min-tdcf-decomposed"
+    schema_version: Literal["0.1"]
+    metric: Literal["asvspoof2021-min-tdcf-decomposed"]
     track: Literal["LA", "PA"]
     subset: Literal["eval", "progress"]
     protocol_id: str = Field(min_length=1, max_length=120)
