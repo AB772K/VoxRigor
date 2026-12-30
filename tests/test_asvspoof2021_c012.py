@@ -392,3 +392,33 @@ def test_provenance_builder_requires_exact_artifact_bytes_and_cm_protocol(
     altered = artifact.model_copy(update={"asv_score_file_sha256": "f" * 64})
     with pytest.raises(MetricError, match="does not match the supplied artifact"):
         build_decomposed_c012_provenance(artifact_path, cm_dataset, altered)
+
+
+def test_generated_c012_validator_rejects_tampered_artifact_bytes(tmp_path: Path) -> None:
+    _, artifact = _build_la(tmp_path)
+    artifact_path = tmp_path / "generated-c012.json"
+    artifact_path.write_text(artifact.model_dump_json(indent=2), encoding="utf-8")
+
+    cm_protocol = tmp_path / "LA-CM-protocol.txt"
+    cm_scores = tmp_path / "LA-CM-scores.txt"
+    cm_protocol.write_text(
+        "spk1 cm1 none ita_tx - bonafide notrim eval\\n"
+        "spk2 cm2 none ita_tx A07 spoof notrim eval\\n",
+        encoding="utf-8",
+    )
+    cm_scores.write_text("cm1 0.9\\ncm2 0.1\\n", encoding="utf-8")
+    cm_result = import_asvspoof2021_cm(
+        cm_protocol,
+        cm_scores,
+        tmp_path / "cm-import",
+        track="LA",
+        subset="eval",
+        score_direction=ScoreDirection.HIGHER_IS_GENUINE,
+    )
+    cm_dataset = load_score_dataset(cm_result.manifest_path)
+    provenance = build_decomposed_c012_provenance(artifact_path, cm_dataset, artifact)
+
+    tampered = artifact.model_copy(update={"asv_score_file_sha256": "f" * 64})
+    artifact_path.write_text(tampered.model_dump_json(indent=2), encoding="utf-8")
+    with pytest.raises(MetricError, match="SHA-256 does not match"):
+        validate_generated_c012_binding(artifact_path, provenance)
