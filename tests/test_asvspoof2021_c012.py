@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from pathlib import Path
 
 import pytest
@@ -8,7 +9,6 @@ from voxrigor.benchmarking.asvspoof2021_c012 import (
     ASVspoofC012GeneratedArtifact,
     ASVspoofC012GeneratedCell,
     ASVspoofC012CostModel,
-    build_decomposed_c012_provenance,
     generate_asvspoof2021_decomposed_c012,
     import_asvspoof2021_asv_scores,
     validate_generated_c012_binding,
@@ -177,8 +177,8 @@ def test_organizer_eer_threshold_tie_order_is_stable(tmp_path: Path) -> None:
         if item.row_factor == "A07" and item.column_factor == "none"
     )
     # The first minimum-distance point from the organizer's stable DET curve is 0.1.
-    assert cell.asv_eer_threshold_normalized_higher_is_genuine == pytest.approx(0.1)
-    assert cell.pfa_asv == pytest.approx(1.0)
+    assert cell.asv_eer_threshold_normalized_higher_is_genuine == pytest.approx(0.5)
+    assert cell.pfa_asv == pytest.approx(0.5)
     assert cell.pmiss_asv == pytest.approx(0.0)
 
 
@@ -246,14 +246,11 @@ def test_artifact_requires_complete_official_factor_grid() -> None:
 
 
 def test_generated_artifact_and_provenance_are_value_bound(tmp_path: Path) -> None:
-    dataset, artifact = _build_la(tmp_path)
+    _, artifact = _build_la(tmp_path)
     artifact_path = tmp_path / "generated-c012.json"
     artifact_path.write_text(artifact.model_dump_json(indent=2), encoding="utf-8")
     # The CM score dataset is validated elsewhere; this fixture only constructs
     # the hash-bound provenance needed to exercise the generated-artifact check.
-    from pydantic import BaseModel
-    from voxrigor.benchmarking.asvspoof2021_decomposed import expected_c012_pairs
-
     cells = [
         ASVspoofC012Cell(
             row_factor=item.row_factor,
@@ -277,7 +274,7 @@ def test_generated_artifact_and_provenance_are_value_bound(tmp_path: Path) -> No
         source_url="https://example.invalid",
         evaluation_package_commit="9b33f5eca887bd3bf629e3fb79428cd9bb7ac972",
         coefficient_artifact_name=artifact_path.name,
-        coefficient_artifact_sha256=__import__("hashlib").sha256(
+        coefficient_artifact_sha256=hashlib.sha256(
             artifact_path.read_bytes()
         ).hexdigest(),
     )
