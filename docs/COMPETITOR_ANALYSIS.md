@@ -1,6 +1,6 @@
 # Competitor and Related-Work Analysis
 
-**Research snapshot:** 2026-11-07  
+**Research snapshot:** 2026-12-31  
 **Status:** Initial desk research; not an exhaustive market or patent search.
 
 ## 1. Executive finding
@@ -39,6 +39,25 @@ The defensible project strategy is to build an open-source, local-first framewor
 - Overlap: datasets, score protocols, metrics and model baselines.
 - Do not duplicate: the challenge itself or claim our metrics replace its official evaluation package.
 - Potential relationship: support compatible input/output protocols and compare using official evaluation scripts when permitted.
+
+### ASVspoof 5 — current challenge and evaluation reference
+
+- Official evaluation plan: https://www.asvspoof.org/file/ASVspoof5___Evaluation_Plan_Phase2.pdf
+- 2026 resource paper: Wang et al., *Computer Speech & Language*, 95, Article 101825. https://doi.org/10.1016/j.csl.2025.101825
+- 2026 challenge-results paper: Wang et al., arXiv:2601.03944. https://arxiv.org/abs/2601.03944
+- Research significance: the corpus broadens speaker and recording-condition diversity and includes a larger attack set, including adversarial attacks; the challenge-results paper reports that adversarial attacks and neural encoding/compression remain difficult.
+- Overlap: dataset/protocol evaluation, deepfake/PAD and spoofing-aware ASV.
+- Position: ASVspoof 5 is an essential compatibility target for future VoxRigor research. VoxRigor's current ASVspoof adapter is for the 2021 protocol; the 2021 C012/min-tDCF implementation must not be presented as ASVspoof 5 Track 1 minDCF or Track 2 a-DCF.
+- Limitation: exact ASVspoof 5 protocol terms, allowed splits, model-training overlap and evaluation restrictions must be checked before any study.
+
+### ProSDD — recent expressive/emotional spoofing research
+
+- Project: https://prosdd.github.io/ProSDD_website/
+- Preprint: Mahapatra et al., arXiv:2604.13229. https://arxiv.org/abs/2604.13229
+- Status stated by the project: accepted at Interspeech 2026.
+- Focus: speaker-conditioned prosodic representations for improved speech deepfake detection under expressive/emotional attacks.
+- Overlap: deepfake detection generalization and use of ASVspoof 2019/2024 model families and score outputs.
+- Position: a current related-work candidate and possible external baseline for future expressive-attack studies; do not claim reproduction or comparable performance until the authors' exact splits, data terms, preprocessing, checkpoints and evaluation protocol are independently checked.
 
 ### Speech Deepfake Arena
 
