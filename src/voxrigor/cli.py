@@ -673,9 +673,7 @@ def benchmark_asvspoof5_track1(
             output.parent.mkdir(parents=True, exist_ok=True)
             with output.open("x", encoding="utf-8", newline="\n") as handle:
                 handle.write(serialized)
-            typer.secho(
-                f"ASVspoof 5 Track 1 report written: {output}", fg=typer.colors.GREEN
-            )
+            typer.secho(f"ASVspoof 5 Track 1 report written: {output}", fg=typer.colors.GREEN)
     except (BenchmarkError, OSError, ValueError) as exc:
         _handle_error(exc)
 

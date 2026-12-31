@@ -88,9 +88,7 @@ def evaluate_asvspoof5_track1(
     spoof: list[float] = []
     for record in selected:
         if record.label not in {"bonafide", "spoof"}:
-            raise MetricError(
-                "ASVspoof 5 Track 1 labels must be exactly 'bonafide' or 'spoof'"
-            )
+            raise MetricError("ASVspoof 5 Track 1 labels must be exactly 'bonafide' or 'spoof'")
         if not math.isfinite(record.score):
             raise MetricError("ASVspoof 5 Track 1 scores must be finite")
         normalized = _normalize(record.score, score_direction)
@@ -155,10 +153,7 @@ def evaluate_asvspoof5_track1(
         act_threshold = -math.log(beta)
         miss_rate = sum(score < act_threshold for score in bonafide) / len(bonafide)
         false_accept_rate = sum(score >= act_threshold for score in spoof) / len(spoof)
-        act_cost = (
-            miss_cost * (1 - prior) * miss_rate
-            + false_accept_cost * prior * false_accept_rate
-        )
+        act_cost = miss_cost * (1 - prior) * miss_rate + false_accept_cost * prior * false_accept_rate
         cllr = (
             sum(_softplus(-score) for score in bonafide) / len(bonafide)
             + sum(_softplus(score) for score in spoof) / len(spoof)

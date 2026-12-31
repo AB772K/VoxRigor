@@ -143,9 +143,7 @@ def test_asvspoof5_track1_cli_reports_challenge_metrics(tmp_path: Path) -> None:
     )
     assert created.exit_code == 0, created.output
 
-    result = runner.invoke(
-        app, ["benchmark", "asvspoof5-track1", str(manifest)]
-    )
+    result = runner.invoke(app, ["benchmark", "asvspoof5-track1", str(manifest)])
     assert result.exit_code == 0, result.output
     report = json.loads(result.output)
     assert report["metrics"]["track"] == "ASVspoof5-Track1"
@@ -165,8 +163,15 @@ def test_asvspoof5_track1_cli_requires_pad_manifest(tmp_path: Path) -> None:
     created = runner.invoke(
         app,
         [
-            "benchmark", "init", str(scores), "--manifest", str(manifest),
-            "--task", "asv", "--dataset-id", "asvspoof5-asv-cli",
+            "benchmark",
+            "init",
+            str(scores),
+            "--manifest",
+            str(manifest),
+            "--task",
+            "asv",
+            "--dataset-id",
+            "asvspoof5-asv-cli",
         ],
     )
     assert created.exit_code == 0, created.output
