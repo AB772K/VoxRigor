@@ -109,11 +109,11 @@ def test_benchmark_run_uses_new_runner_and_report_command(tmp_path: Path) -> Non
 def test_asvspoof5_track1_cli_reports_challenge_metrics(tmp_path: Path) -> None:
     scores = tmp_path / "asvspoof5_scores.csv"
     scores.write_text(
-        "trial_id,label,score,split\\n"
-        "b1,bonafide,2.0,eval\\n"
-        "b2,bonafide,3.0,eval\\n"
-        "s1,spoof,-2.0,eval\\n"
-        "s2,spoof,-1.0,eval\\n",
+        "trial_id,label,score,split\n"
+        "b1,bonafide,2.0,eval\n"
+        "b2,bonafide,3.0,eval\n"
+        "s1,spoof,-2.0,eval\n"
+        "s2,spoof,-1.0,eval\n",
         encoding="utf-8",
     )
     manifest = tmp_path / "asvspoof5.json"
@@ -158,7 +158,7 @@ def test_asvspoof5_track1_cli_reports_challenge_metrics(tmp_path: Path) -> None:
 def test_asvspoof5_track1_cli_requires_pad_manifest(tmp_path: Path) -> None:
     scores = tmp_path / "asv_scores.csv"
     scores.write_text(
-        "trial_id,label,score\\nt1,target,0.9\\nt2,nontarget,0.1\\n",
+        "trial_id,label,score\nt1,target,0.9\nt2,nontarget,0.1\n",
         encoding="utf-8",
     )
     manifest = tmp_path / "asv.json"
