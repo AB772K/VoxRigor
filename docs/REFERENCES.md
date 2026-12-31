@@ -13,7 +13,7 @@
 
 ## Challenge and evaluation resources
 
-7. ASVspoof 2025 challenge / ASVspoof 5 official evaluation plan and resources. https://www.asvspoof.org/file/ASVspoof5___Evaluation_Plan_Phase2.pdf
+7. ASVspoof 5 official evaluation plan and resources (challenge edition launched in 2024; resource paper published in 2026). https://www.asvspoof.org/file/ASVspoof5___Evaluation_Plan_Phase2.pdf
 8. ASVspoof 5 organizer baselines and evaluation package. https://github.com/asvspoof-challenge/asvspoof5
 9. ASVspoof 2021 official evaluation package (VoxRigor pins commit `9b33f5eca887bd3bf629e3fb79428cd9bb7ac972`). https://github.com/asvspoof-challenge/2021/tree/9b33f5eca887bd3bf629e3fb79428cd9bb7ac972/eval-package
 10. Speech Anti-Spoofing Benchmarks / AASIST model card. https://huggingface.co/SpeechAntiSpoofingBenchmarks/AASIST
