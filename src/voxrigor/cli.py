@@ -12,8 +12,8 @@ import typer
 from pydantic import ValidationError
 
 from voxrigor import __version__
-from voxrigor.benchmarking.asvspoof2021 import import_asvspoof2021_cm
 from voxrigor.benchmarking.asvspoof5 import evaluate_asvspoof5_track1
+from voxrigor.benchmarking.asvspoof2021 import import_asvspoof2021_cm
 from voxrigor.benchmarking.asvspoof2021_c012 import (
     ASVspoofC012CostModel,
     build_decomposed_c012_provenance,
