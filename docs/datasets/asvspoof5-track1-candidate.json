@@ -6,7 +6,7 @@
   "task": "pad",
   "source": {
     "source_url": "https://zenodo.org/records/14498691",
-    "access_method": "account_required",
+    "access_method": "official_download",
     "accessed_on": "2026-12-31",
     "release_revision": "Zenodo record 14498691, version 0.1; public metadata and license text inspected 2026-12-31; no archive downloaded or hashed"
   },
@@ -21,8 +21,12 @@
   "protocols": [
     {
       "protocol_id": "asvspoof5-track1",
-      "protocol_version": "Official ASVspoof 5 evaluation plan Phase 2; metric reference package pinned to fe23d3053a0889b305d98c9e4cadf418c213d972",
-      "split_names": ["train", "dev", "eval"],
+      "protocol_version": "Official ASVspoof 5 Evaluation Plan Phase 2",
+      "split_names": [
+        "train",
+        "dev",
+        "eval"
+      ],
       "official_protocol_url": "https://www.asvspoof.org/file/ASVspoof5___Evaluation_Plan_Phase2.pdf",
       "notes": "Track 1 is standalone speech deepfake detection. Keep official splits intact; do not pool train/dev to create replacement evaluation splits; do not tune thresholds or normalization on eval; enforce speaker/utterance non-overlap and the open-condition restrictions. Score each evaluation sample independently. Record exact key/protocol revisions and sample accounting. No protocol archives or keys are stored in this repository."
     }
