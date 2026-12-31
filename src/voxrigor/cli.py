@@ -13,6 +13,7 @@ from pydantic import ValidationError
 
 from voxrigor import __version__
 from voxrigor.benchmarking.asvspoof2021 import import_asvspoof2021_cm
+from voxrigor.benchmarking.asvspoof5 import evaluate_asvspoof5_track1
 from voxrigor.benchmarking.asvspoof2021_c012 import (
     ASVspoofC012CostModel,
     build_decomposed_c012_provenance,
@@ -610,6 +611,70 @@ def benchmark_asvspoof2021_decomposed(
             typer.secho(
                 f"ASVspoof decomposed metrics report written: {output}",
                 fg=typer.colors.GREEN,
+            )
+    except (BenchmarkError, OSError, ValueError) as exc:
+        _handle_error(exc)
+
+
+@benchmark_app.command("asvspoof5-track1")
+def benchmark_asvspoof5_track1(
+    manifest_path: Annotated[
+        Path, typer.Argument(help="PAD score-dataset manifest with bonafide/spoof labels.")
+    ],
+    scores_are_llr: Annotated[
+        bool,
+        typer.Option(
+            "--scores-are-llr",
+            help="Assert normalized scores are log-likelihood ratios; enables actDCF and Cllr.",
+        ),
+    ] = False,
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", help="Optional JSON output path; omitted writes JSON to stdout."),
+    ] = None,
+) -> None:
+    """Evaluate score-only ASVspoof 5 Track 1 metrics on an imported PAD score dataset."""
+
+    try:
+        dataset = load_score_dataset(manifest_path)
+        if dataset.manifest.task is not BenchmarkTask.PAD:
+            raise ScoreFileError("ASVspoof 5 Track 1 requires a PAD score-dataset manifest")
+        metrics = evaluate_asvspoof5_track1(
+            dataset.records,
+            dataset.manifest.score_direction,
+            scores_are_llr=scores_are_llr,
+        )
+        report = {
+            "dataset": {
+                "dataset_id": dataset.manifest.dataset_id,
+                "dataset_name": dataset.manifest.dataset_name,
+                "dataset_version": dataset.manifest.dataset_version,
+                "protocol_id": dataset.manifest.protocol_id,
+                "evaluation_split": dataset.manifest.evaluation_split,
+                "source_url": dataset.manifest.source_url,
+                "score_direction": dataset.manifest.score_direction.value,
+                "score_file_sha256": dataset.score_file_sha256,
+                "manifest_sha256": dataset.manifest_sha256,
+                "input_rows": dataset.input_rows,
+                "evaluated_rows": len(dataset.records),
+                "label_counts": dataset.label_counts,
+            },
+            "metrics": metrics,
+            "scope_note": (
+                "Score-only evaluation. This result is not an official challenge submission "
+                "or real-data parity claim; dataset/model rights and score provenance are "
+                "operator responsibilities."
+            ),
+        }
+        serialized = json.dumps(report, indent=2, sort_keys=True) + "\n"
+        if output is None:
+            typer.echo(serialized, nl=False)
+        else:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            with output.open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(serialized)
+            typer.secho(
+                f"ASVspoof 5 Track 1 report written: {output}", fg=typer.colors.GREEN
             )
     except (BenchmarkError, OSError, ValueError) as exc:
         _handle_error(exc)
