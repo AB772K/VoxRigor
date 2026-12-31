@@ -153,7 +153,7 @@ def evaluate_asvspoof5_track1(
         act_threshold = -math.log(beta)
         miss_rate = sum(score < act_threshold for score in bonafide) / len(bonafide)
         false_accept_rate = sum(score >= act_threshold for score in spoof) / len(spoof)
-        act_cost = miss_cost * (1 - prior) * miss_rate + false_accept_cost * prior * false_accept_rate
+        act_cost = (\n            miss_cost * (1 - prior) * miss_rate + false_accept_cost * prior * false_accept_rate\n        )
         cllr = (
             sum(_softplus(-score) for score in bonafide) / len(bonafide)
             + sum(_softplus(score) for score in spoof) / len(spoof)
