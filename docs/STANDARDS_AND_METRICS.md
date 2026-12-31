@@ -10,6 +10,7 @@
 | ISO/IEC 30107-1:2023 | PAD framework, terms and definitions | Vocabulary and classification of capture-device presentation attacks | Does not cover overall system-level security or attacks outside capture-device presentation. |
 | ISO/IEC 30107-3:2023 | PAD performance assessment and reporting | PAD test protocol/report design and attack classification | Excludes overall system security/vulnerability assessment; covered attacks occur at the biometric capture device. |
 | ISO/IEC 19792:2025 | General principles, requirements and guidance for biometric-system security evaluation | Overall biometric security evaluation context: recognition performance, PAD and privacy | Does not cover non-biometric parts such as databases or communication channels. |
+| ISO/IEC 24745:2022 | Biometric information protection: confidentiality, integrity, renewability/revocability and privacy-compliant management/processing | Protect biometric references, templates and associated identity links during storage and transfer; inform privacy requirements for reports and research artifacts | Does not replace application, infrastructure or physical-security standards; obtain the standard and assess the exact deployment context. |
 | ISO/IEC 19795-1:2021 (corrected 2024) | Biometric performance testing/reporting, error and throughput rates, test protocols | Ordinary ASV performance methodology, sample reporting, bias and limitations | Explicitly excludes measurement of deliberate attempts to subvert the system, such as presentation attacks. |
 | ISO/IEC DIS 19795-1, Edition 3 (2026 draft) | Proposed revision of 19795-1 | Monitor during development | Draft/enquiry status; do not treat it as a published replacement until ISO updates its status. |
 | ISO/IEC 2382-37:2022 | Biometrics vocabulary | Terminology reference | Check for a newer edition/draft at release. |
@@ -110,6 +111,7 @@ Examples include stale challenge rejection, one-time challenge consumption, auth
 - ISO/IEC 30107-1:2023: https://www.iso.org/standard/83828.html
 - ISO/IEC 30107-3:2023: https://www.iso.org/standard/79520.html
 - ISO/IEC 19792:2025: https://committee.iso.org/standard/84753.html
+- ISO/IEC 24745:2022: https://www.iso.org/standard/75302.html
 - ISO/IEC 19795-1:2021: https://www.iso.org/standard/73515.html
 - ISO/IEC DIS 19795-1 (2026): https://www.iso.org/standard/93355.html
 - ISO/IEC 2382-37:2022: https://www.iso.org/standard/73514.html

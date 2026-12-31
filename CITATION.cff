@@ -3,16 +3,23 @@ message: "If you use VoxRigor in research, please cite this software and the spe
 title: "VoxRigor: Open-Source Voice Authentication Security Testing and Evaluation Framework"
 authors:
   - name: "AB772K"
-version: "0.1.0.dev0"
+version: "0.2.0.dev0"
 license: "Apache-2.0"
 repository-code: "https://github.com/AB772K/VoxRigor"
 abstract: >-
-  VoxRigor is an early-stage, local-first framework for reproducible research
-  and authorized security evaluation of voice-authentication systems. The
-  current Phase 1 prototype provides project manifests, a diagnostic test
-  runner, provenance metadata, and JSON/HTML reporting. Biometric evaluation,
-  audio testing, model adapters, and target-application testing are planned
-  roadmap capabilities and are not yet implemented.
+  VoxRigor is a local-first, open-source framework for reproducible research
+  and authorized security evaluation of voice-authentication systems. Current
+  capabilities include offline ASV and PAD score evaluation, dataset and score
+  provenance validation, optional speaker-verification and anti-spoofing model
+  adapters, digital audio-condition generation, controlled loopback protocol
+  and API testing, and score-only cross-dataset ASV calibration and comparison.
+  It also imports ASVspoof 2021 LA/PA/DF countermeasure scores and implements
+  pooled and condition-decomposed LA/PA metrics, including C012 recomputation
+  from operator-supplied ASV score files. The Linux rootless-Podman plugin
+  worker is experimental. Automated tests and CI validate software behavior;
+  they do not establish biometric accuracy, official challenge parity, dataset
+  permissions, certification, or production sandbox guarantees. Empirical
+  evaluation on approved datasets and independent research review remain open.
 keywords:
   - voice biometrics
   - speaker verification
