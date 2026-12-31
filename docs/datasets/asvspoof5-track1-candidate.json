@@ -1,0 +1,43 @@
+{
+  "schema_version": "0.1",
+  "dataset_id": "asvspoof5-track1-candidate",
+  "dataset_name": "ASVspoof 5 Track 1 speech deepfake detection dataset",
+  "dataset_version": "Zenodo record 14498691, version 0.1; exact local archive revision not acquired",
+  "task": "pad",
+  "source": {
+    "source_url": "https://zenodo.org/records/14498691",
+    "access_method": "official_download",
+    "accessed_on": "2026-12-31",
+    "release_revision": "Zenodo record 14498691, version 0.1; public metadata and license text inspected 2026-12-31; no archive downloaded or hashed"
+  },
+  "license": {
+    "license_name": "Open Data Commons Attribution License v1.0 (database rights only; individual audio-content rights remain separate)",
+    "terms_url": "https://opendatacommons.org/licenses/by/1-0/",
+    "review_status": "not_reviewed",
+    "use_permission": "permission_required",
+    "redistribution": "not_assumed",
+    "notes": "The dataset package LICENSE.txt states that the ODC-By license covers database rights but does not itself license individual contents or resolve privacy, data-protection or personality rights. The official challenge evaluation plan imposes additional access, split, speaker/utterance-overlap and evaluation-isolation conditions. No qualified review or organizer permission for this project's intended use has been recorded."
+  },
+  "protocols": [
+    {
+      "protocol_id": "asvspoof5-track1",
+      "protocol_version": "Official ASVspoof 5 Evaluation Plan Phase 2",
+      "split_names": [
+        "train",
+        "dev",
+        "eval"
+      ],
+      "official_protocol_url": "https://www.asvspoof.org/file/ASVspoof5___Evaluation_Plan_Phase2.pdf",
+      "notes": "Track 1 is standalone speech deepfake detection. Keep official splits intact; do not pool train/dev to create replacement evaluation splits; do not tune thresholds or normalization on eval; enforce speaker/utterance non-overlap and the open-condition restrictions. Score each evaluation sample independently. Record exact key/protocol revisions and sample accounting. No protocol archives or keys are stored in this repository."
+    }
+  ],
+  "privacy": {
+    "contains_raw_audio": true,
+    "contains_identifiable_voice": true,
+    "consent_status": "not_verified",
+    "retention_policy": "No archive has been downloaded. For an authorized study, retain audio only in access-controlled storage under documented source and institutional retention rules; never place raw audio or identity-bearing metadata in public GitHub or CI.",
+    "privacy_notes": "The dataset contains crowdsourced human speech. Database licensing does not prove individual content rights, consent, privacy compliance or permission to redistribute audio. A separate qualified rights/privacy review and confirmation of the official access terms are required before execution."
+  },
+  "citation": "Wang, X. et al. (2026). ASVspoof 5: Design, collection and validation of resources for spoofing, deepfake, and adversarial attack detection using crowdsourced speech. Computer Speech & Language, 95, Article 101825. https://doi.org/10.1016/j.csl.2025.101825",
+  "registry_notes": "Candidate metadata only; not approved for research execution or redistribution. The accessed_on date records public metadata/terms inspection, not download. No archive_sha256 is present because the dataset was not downloaded."
+}

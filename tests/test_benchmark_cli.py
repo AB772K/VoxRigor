@@ -104,3 +104,77 @@ def test_benchmark_run_uses_new_runner_and_report_command(tmp_path: Path) -> Non
     assert executed.exit_code == 0, executed.output
     report_path = next((tmp_path / "runs").glob("*/report.json"))
     assert "Local score dataset" in report_path.read_text(encoding="utf-8")
+
+
+def test_asvspoof5_track1_cli_reports_challenge_metrics(tmp_path: Path) -> None:
+    scores = tmp_path / "asvspoof5_scores.csv"
+    scores.write_text(
+        "trial_id,label,score,split,attack_species\n"
+        "b1,bonafide,2.0,eval,\n"
+        "b2,bonafide,3.0,eval,\n"
+        "s1,spoof,-2.0,eval,replay\n"
+        "s2,spoof,-1.0,eval,replay\n",
+        encoding="utf-8",
+    )
+    manifest = tmp_path / "asvspoof5.json"
+    created = runner.invoke(
+        app,
+        [
+            "benchmark",
+            "init",
+            str(scores),
+            "--manifest",
+            str(manifest),
+            "--task",
+            "pad",
+            "--dataset-id",
+            "asvspoof5-cli",
+            "--dataset-name",
+            "Synthetic ASVspoof 5 Track 1 fixture",
+            "--protocol-id",
+            "synthetic-track1",
+            "--evaluation-split",
+            "eval",
+            "--threshold",
+            "0.0",
+            "--threshold-source",
+            "external",
+        ],
+    )
+    assert created.exit_code == 0, created.output
+
+    result = runner.invoke(app, ["benchmark", "asvspoof5-track1", str(manifest)])
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.output)
+    assert report["metrics"]["track"] == "ASVspoof5-Track1"
+    assert report["metrics"]["eer"]["value"] == 0.0
+    assert report["metrics"]["min_dcf"]["value"] == 0.0
+    assert report["metrics"]["act_dcf"] is None
+    assert report["metrics"]["cllr_bits"] is None
+
+
+def test_asvspoof5_track1_cli_requires_pad_manifest(tmp_path: Path) -> None:
+    scores = tmp_path / "asv_scores.csv"
+    scores.write_text(
+        "trial_id,label,score\nt1,target,0.9\nt2,nontarget,0.1\n",
+        encoding="utf-8",
+    )
+    manifest = tmp_path / "asv.json"
+    created = runner.invoke(
+        app,
+        [
+            "benchmark",
+            "init",
+            str(scores),
+            "--manifest",
+            str(manifest),
+            "--task",
+            "asv",
+            "--dataset-id",
+            "asvspoof5-asv-cli",
+        ],
+    )
+    assert created.exit_code == 0, created.output
+    result = runner.invoke(app, ["benchmark", "asvspoof5-track1", str(manifest)])
+    assert result.exit_code == 2
+    assert "requires a PAD score-dataset manifest" in result.output
